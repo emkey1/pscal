@@ -28,8 +28,20 @@ function ExcludeTrailingPathDelimiter(const S: string): string;
 function GetEnvironmentVariable(const Name: string): string;
 
 // --- Conversions ---
-// function StrToIntDef(S: string; Default: Longint): Longint; // Needs TryStrToInt built-in
-// function FloatToStr(Value: Extended): string; // Needs complex formatting support
+// IntToStr is provided as a VM builtin.
+// StrToInt, StrToInt64 and StrToFloat raise on a string that is not a number
+// (catch it with try..except); the Def and Try forms never raise. Blanks
+// around the number are allowed, and '$FF' is hexadecimal.
+function TryStrToInt(const S: string; var Value: Integer): Boolean;
+function TryStrToInt64(const S: string; var Value: Int64): Boolean;
+function TryStrToFloat(const S: string; var Value: Real): Boolean;
+function StrToInt(const S: string): Integer;
+function StrToInt64(const S: string): Int64;
+function StrToIntDef(const S: string; ADefault: Integer): Integer;
+function StrToInt64Def(const S: string; ADefault: Int64): Int64;
+function StrToFloat(const S: string): Real;
+function StrToFloatDef(const S: string; ADefault: Real): Real;
+function FloatToStr(Value: Real): string;
 
 // --- Date/Time ---
 // function Now: TDateTime; // Needs built-in support
@@ -44,6 +56,137 @@ implementation
 function GetEnvironmentVariable(const Name: string): string;
 begin
   GetEnvironmentVariable := GetEnv(Name);
+end;
+
+// --- Conversions ---
+
+function TryStrToInt64(const S: string; var Value: Int64): Boolean;
+var
+  T: string;
+  N: Int64;
+  Code, I, Digit: Integer;
+begin
+  T := Trim(S);
+  N := 0;
+  Code := 1;
+  if (Length(T) > 1) and (T[1] = '$') then
+  begin
+    // Hexadecimal, as in '$FF'.
+    Code := 0;
+    for I := 2 to Length(T) do
+    begin
+      Digit := Pos(UpCase(T[I]), '0123456789ABCDEF') - 1;
+      if (Digit < 0) or (I > 17) then
+        Code := I
+      else
+        N := N * 16 + Digit;
+    end;
+  end
+  else if Length(T) > 0 then
+    Val(T, N, Code);
+  if Code = 0 then
+    Value := N;
+  TryStrToInt64 := Code = 0;
+end;
+
+function TryStrToInt(const S: string; var Value: Integer): Boolean;
+var
+  N: Int64;
+begin
+  N := 0;
+  if TryStrToInt64(S, N) and (N >= -2147483648) and (N <= 2147483647) then
+  begin
+    Value := Integer(N);
+    TryStrToInt := True;
+  end
+  else
+    TryStrToInt := False;
+end;
+
+function TryStrToFloat(const S: string; var Value: Real): Boolean;
+var
+  T: string;
+  R: Real;
+  Code: Integer;
+begin
+  T := Trim(S);
+  R := 0.0;
+  Code := 1;
+  if Length(T) > 0 then
+    Val(T, R, Code);
+  if Code = 0 then
+    Value := R;
+  TryStrToFloat := Code = 0;
+end;
+
+function StrToInt64(const S: string): Int64;
+var
+  N: Int64;
+begin
+  N := 0;
+  if not TryStrToInt64(S, N) then
+    raise '''' + S + ''' is not a valid integer value';
+  StrToInt64 := N;
+end;
+
+function StrToInt(const S: string): Integer;
+var
+  N: Integer;
+begin
+  N := 0;
+  if not TryStrToInt(S, N) then
+    raise '''' + S + ''' is not a valid integer value';
+  StrToInt := N;
+end;
+
+function StrToInt64Def(const S: string; ADefault: Int64): Int64;
+var
+  N: Int64;
+begin
+  N := 0;
+  if TryStrToInt64(S, N) then
+    StrToInt64Def := N
+  else
+    StrToInt64Def := ADefault;
+end;
+
+function StrToIntDef(const S: string; ADefault: Integer): Integer;
+var
+  N: Integer;
+begin
+  N := 0;
+  if TryStrToInt(S, N) then
+    StrToIntDef := N
+  else
+    StrToIntDef := ADefault;
+end;
+
+function StrToFloat(const S: string): Real;
+var
+  R: Real;
+begin
+  R := 0.0;
+  if not TryStrToFloat(S, R) then
+    raise '''' + S + ''' is not a valid floating point value';
+  StrToFloat := R;
+end;
+
+function StrToFloatDef(const S: string; ADefault: Real): Real;
+var
+  R: Real;
+begin
+  R := 0.0;
+  if TryStrToFloat(S, R) then
+    StrToFloatDef := R
+  else
+    StrToFloatDef := ADefault;
+end;
+
+// The shortest decimal text that reads back as Value, to 15 digits: 2.5 is
+// '2.5' and 3.0 is '3'.
+function FloatToStr(Value: Real): string;
+begin
+  FloatToStr := Format('%.15g', [Value]);
 end;
 
 // --- String Manipulation ---
