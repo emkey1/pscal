@@ -43,6 +43,13 @@ function StrToFloat(const S: string): Real;
 function StrToFloatDef(const S: string; ADefault: Real): Real;
 function FloatToStr(Value: Real): string;
 
+// --- Comparisons and tests ---
+// SameText compares without regard to case. IsNaN and IsInfinite (Math in
+// Free Pascal) are here so a program needs no uses clause for them.
+function SameText(const S1, S2: string): Boolean;
+function IsNaN(Value: Real): Boolean;
+function IsInfinite(Value: Real): Boolean;
+
 // --- Date/Time ---
 // function Now: TDateTime; // Needs built-in support
 // function Date: TDateTime; // Needs built-in support
@@ -125,7 +132,7 @@ var
 begin
   N := 0;
   if not TryStrToInt64(S, N) then
-    raise '''' + S + ''' is not a valid integer value';
+    raise EConvertError.Create('''' + S + ''' is not a valid integer value');
   StrToInt64 := N;
 end;
 
@@ -135,7 +142,7 @@ var
 begin
   N := 0;
   if not TryStrToInt(S, N) then
-    raise '''' + S + ''' is not a valid integer value';
+    raise EConvertError.Create('''' + S + ''' is not a valid integer value');
   StrToInt := N;
 end;
 
@@ -167,7 +174,7 @@ var
 begin
   R := 0.0;
   if not TryStrToFloat(S, R) then
-    raise '''' + S + ''' is not a valid floating point value';
+    raise EConvertError.Create('''' + S + ''' is not a valid floating point value');
   StrToFloat := R;
 end;
 
@@ -187,6 +194,26 @@ end;
 function FloatToStr(Value: Real): string;
 begin
   FloatToStr := Format('%.15g', [Value]);
+end;
+
+function SameText(const S1, S2: string): Boolean;
+begin
+  SameText := UpperCase(S1) = UpperCase(S2);
+end;
+
+// A NaN is the one value that is not equal to itself.
+function IsNaN(Value: Real): Boolean;
+begin
+  IsNaN := Value <> Value;
+end;
+
+// Infinity less itself is a NaN; a finite value less itself is zero.
+function IsInfinite(Value: Real): Boolean;
+var
+  D: Real;
+begin
+  D := Value - Value;
+  IsInfinite := (Value = Value) and (D <> D);
 end;
 
 // --- String Manipulation ---
