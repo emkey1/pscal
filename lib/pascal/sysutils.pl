@@ -49,6 +49,11 @@ function FloatToStr(Value: Real): string;
 function SameText(const S1, S2: string): Boolean;
 function IsNaN(Value: Real): Boolean;
 function IsInfinite(Value: Real): Boolean;
+// BoolToStr(B) is '-1' or '0', as in Free Pascal; BoolToStr(B, True) is
+// 'True' or 'False'. StrToBool takes those, and 'Yes'/'No', any case, or a
+// number (0 is False); anything else raises EConvertError.
+function BoolToStr(B: Boolean; UseBoolStrs: Boolean = False): string;
+function StrToBool(const S: string): Boolean;
 
 // --- Date/Time ---
 // function Now: TDateTime; // Needs built-in support
@@ -214,6 +219,34 @@ var
 begin
   D := Value - Value;
   IsInfinite := (Value = Value) and (D <> D);
+end;
+
+function BoolToStr(B: Boolean; UseBoolStrs: Boolean = False): string;
+begin
+  if UseBoolStrs then
+  begin
+    if B then BoolToStr := 'True' else BoolToStr := 'False';
+  end
+  else
+  begin
+    if B then BoolToStr := '-1' else BoolToStr := '0';
+  end;
+end;
+
+function StrToBool(const S: string): Boolean;
+var
+  U: string;
+  N: Int64;
+begin
+  U := UpperCase(Trim(S));
+  if (U = 'TRUE') or (U = 'YES') then
+    StrToBool := True
+  else if (U = 'FALSE') or (U = 'NO') then
+    StrToBool := False
+  else if TryStrToInt64(U, N) then
+    StrToBool := N <> 0
+  else
+    raise EConvertError.Create('''' + S + ''' is not a valid boolean value');
 end;
 
 // --- String Manipulation ---
