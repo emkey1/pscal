@@ -46,6 +46,7 @@ The VM reference (overview, builtins, assembler) now lives in the [pscal-core](h
 - [pty_limitations.md](pty_limitations.md): the terminal layer, what it does and what still differs from Linux.
 - [vproc_pty_overview.md](vproc_pty_overview.md): virtual processes, sessions and terminals.
 - [ios_output_pipeline.md](ios_output_pipeline.md): how output gets from a program to the screen, stage by stage.
+- [clean-room/](clean-room/README.md): the specifications the terminal layer and the terminal page were rewritten from, for the licence change.
 - [ios_vproc_kernel_control_plane.md](ios_vproc_kernel_control_plane.md) and [ios_vproc_proc_emulation.md](ios_vproc_proc_emulation.md): the vproc "kernel" and its `/proc`.
 - [ios_terminal_scrollback.md](ios_terminal_scrollback.md): scrollback in the terminal view.
 - [ios_micro_nextvi_integration_contract.md](ios_micro_nextvi_integration_contract.md) and [NextVi.md](NextVi.md): the editors.
