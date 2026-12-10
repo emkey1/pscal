@@ -504,6 +504,9 @@ TESTS: List[Tuple[str, str, Union[None, str, Callable[[Optional[str]], bool]]]] 
     ("shebang_frontend_pipe", f"Examples/clike/base/hello | cat {R}", "Hello World!\n"),
     # An Aether example carries a #! line too, so File Manager and a bare path both run it.
     ("shebang_aether_file", f"Examples/aether/base/hello {R}", "Hello from Aether\n2 * 21 = 42\n"),
+    # Location starts with a reader and not before, so the first line is the proof it starts.
+    ("dev_location", f"head -n 1 /dev/location > loc.out 2>&1 & sleep 8; kill %1 2>/dev/null; wait; cat loc.out {R}",
+     "+37.330000,-122.030000\n"),
     ("shebang_frontend_time", f"time Examples/clike/base/hello | head -1 {R}", "Hello World!\n"),
     # time is a keyword, so it times a function too, and the applet stays one quote away.
     ("time_function", f"tj() {{ echo in; return 3; }}; {{ {{ time tj; }} 2>/dev/null; echo $?; }} {R}", "in\n3\n"),
@@ -2311,6 +2314,10 @@ class Session:
         if installed.returncode:
             raise SetupError(f"install failed: {installed.stderr.strip()}")
         self.installed = True
+        # /dev/location: permission without the alert, and a place to be. The app asks for
+        # neither until something reads the device (the `dev_location` test).
+        simctl("privacy", udid, "grant", "location-always", self.bundle)
+        simctl("location", udid, "set", "37.330000,-122.030000")
         container = simctl("get_app_container", udid, self.bundle, "data")
         if container.returncode:
             raise SetupError(f"no app container: {container.stderr.strip()}")

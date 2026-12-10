@@ -2539,6 +2539,7 @@ final class LocationDeviceProvider: NSObject, CLLocationManagerDelegate {
     private var started = false
     private var userDeviceEnabled = true
     private var deviceEnabled = false
+    /// Whether updates have been asked for. Read and written on `workQueue` only.
     private var locationActive = false
     private var latestCoordinate: CLLocationCoordinate2D?
     private var readerCount: Int = 0
@@ -2551,11 +2552,10 @@ final class LocationDeviceProvider: NSObject, CLLocationManagerDelegate {
         locationManager.distanceFilter = kCLDistanceFilterNone
         locationManager.allowsBackgroundLocationUpdates = true
         locationManager.pausesLocationUpdatesAutomatically = false
-        DispatchQueue.main.async {
-            self.locationManager.requestAlwaysAuthorization()
-            self.locationManager.startUpdatingLocation()
-            self.locationManager.requestLocation()
-        }
+        // Nothing is asked of Core Location here. Updates start with the first reader of
+        // /dev/location and stop with the last (syncDeviceStateImpl), and permission is asked
+        // for when the first reader comes. Starting at launch ran best-accuracy location for
+        // as long as the app lived, whether or not anything read it.
         PSCALRuntimeRegisterLocationReaderObserver(Self.readerObserver,
                                                    Unmanaged.passUnretained(self).toOpaque())
     }
@@ -2696,11 +2696,21 @@ final class LocationDeviceProvider: NSObject, CLLocationManagerDelegate {
         switch status {
         case .denied, .restricted:
             debugLog("authorization restricted/denied; stopping updates")
-            stopLocationUpdates()
+            workQueue.async { [weak self] in
+                self?.stopLocationUpdates()
+            }
         case .authorizedAlways, .authorizedWhenInUse:
-            debugLog("authorization granted; starting updates")
-            startLocationUpdates()
-            requestLocationOnce(force: true)
+            // Granted, perhaps in answer to the question a first reader caused: the updates
+            // that reader is waiting for can start now. With no reader there is nothing to do.
+            workQueue.async { [weak self] in
+                guard let self, self.started, self.deviceEnabled else { return }
+                self.debugLog("authorization granted; starting updates")
+                self.locationActive = true
+                DispatchQueue.main.async {
+                    self.locationManager.startUpdatingLocation()
+                }
+                self.requestLocationOnce(force: true)
+            }
         default:
             break
         }
