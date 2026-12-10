@@ -276,9 +276,9 @@ configure_file(components/pscal-core/src/core/pscal_paths.h.in "${CMAKE_BINARY_D
 include_directories("${CMAKE_BINARY_DIR}/generated")
 
 if(PSCAL_PLATFORM_IOS AND NOT PSCAL_USE_HOST_OPENSSL)
-    set(PSCAL_OPENSSL_SOURCE_DIR "${CMAKE_SOURCE_DIR}/third-party/openssl-3.6.0")
+    set(PSCAL_OPENSSL_SOURCE_DIR "${CMAKE_SOURCE_DIR}/third-party/openssl-4.1.1")
     if(NOT EXISTS "${PSCAL_OPENSSL_SOURCE_DIR}/Configure")
-        message(FATAL_ERROR "third-party/openssl-3.6.0 not found; please add the OpenSSL sources")
+        message(FATAL_ERROR "third-party/openssl-4.1.1 not found; please add the OpenSSL sources")
     endif()
     find_program(PSCAL_PERL_EXECUTABLE perl REQUIRED)
     find_program(PSCAL_MAKE_EXECUTABLE make REQUIRED)
