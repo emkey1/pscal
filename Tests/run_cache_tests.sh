@@ -11,6 +11,18 @@ export REA_BIN="${REA_BIN:-$ROOT_DIR/build/bin/rea}"
 export AETHER_BIN="${AETHER_BIN:-$ROOT_DIR/build/bin/aether}"
 export CLIKE_BIN="${CLIKE_BIN:-$ROOT_DIR/build/bin/clike}"
 export EXSH_BIN="${EXSH_BIN:-$ROOT_DIR/build/bin/exsh}"
+# An entry loads only if it is newer, in whole seconds, than the binary that reads it. Run
+# straight after a build, an entry could land in the second its binary was linked in and be
+# refused, which failed one test now and then. Start in a later second than every binary.
+mtime_of() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo 0; }
+newest=0
+for bin in "$PASCAL_BIN" "$REA_BIN" "$AETHER_BIN" "$CLIKE_BIN" "$EXSH_BIN"; do
+    m=$(mtime_of "$bin")
+    [ "$m" -gt "$newest" ] && newest=$m
+done
+while [ "$(date +%s)" -le "$newest" ] && [ "$(( $(date +%s) - newest ))" -gt -5 ]; do
+    sleep 1
+done
 status=0
 for t in "$ROOT_DIR"/Tests/cache/*.sh; do
     name=$(basename "$t" .sh)
