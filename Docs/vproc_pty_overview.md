@@ -4,7 +4,7 @@ This note summarizes how the virtual process (vproc) and pseudo-tty (vpty) layer
 
 ## High-level architecture
 - **vproc** is a clean-room process abstraction used on iOS/Catalyst when the global syscall shims are active. Each vproc maintains its own fd table, pid/pgid/sid, job-control state, and limited signal delivery. Shimmed libc calls (open/read/write/dup/ioctl/poll/select/kill/waitpid/etc.) route into vproc when a vproc is current on the thread; otherwise they fall back to host syscalls.
-- **vpty** is the pseudo-tty stack used by the shell/runtime to provide interactive terminals. It presents master/slave pairs backed by `pscal_fd` objects (see `src/ios/tty/pscal_pty.c` and `pscal_tty.c`) and is exposed to userland as `/dev/ptmx` + `/dev/pts/N` via the vproc device handlers.
+- **vpty** is the pseudo-tty stack used by the shell/runtime to provide interactive terminals. It presents master/slave pairs backed by `pscal_fd` objects (see `pscal_pty.c` and `pscal_tty.c` in `components/pscal-core/src/runtime/vproc/tty/`) and is exposed to userland as `/dev/ptmx` + `/dev/pts/N` via the vproc device handlers.
 - **Session plumbing**: the PSCAL runtime (Swift side) creates a shell session (exsh) per tab. On startup it sets environment, builds a `VProcSessionStdio` bundle (stdin/stdout/stderr, pty master/slave), and registers output handlers. The session input thread feeds keystrokes into the vpty master; output is drained from the master and pushed to the UI. Foreground pgid tracking is maintained so ^C/^Z can be dispatched to the active job.
 
 ## Execution model by executable class
@@ -25,11 +25,11 @@ This note summarizes how the virtual process (vproc) and pseudo-tty (vpty) layer
 
 ### VM suspend path on iOS (`Ctrl-Z`)
 - iOS cannot suspend the host app process, so local suspend is handled logically.
-- `Ctrl-Z` requests flow through `pscalRuntimeRequestSigtstp()` (`src/backend_ast/builtin.c`):
+- `Ctrl-Z` requests flow through `pscalRuntimeRequestSigtstp()` (`components/pscal-core/src/backend_ast/builtin.c`):
   - If a non-shell foreground process group exists, vproc sends `SIGTSTP` to that foreground pgid.
   - If the shell is foreground (local builtin/VM work), runtime sets a VM-visible suspend request flag instead of stopping the host process.
-- VM and blocking builtin loops consume that flag via `pscalRuntimeConsumeSigtstp()` (`src/vm/vm.c`, `src/backend_ast/builtin.c`) and normalize status to `128 + SIGTSTP` (148) so shell job-control logic can treat it as a cooperative stop.
-- For tool-runner threads, shell builtins also forward pending runtime `SIGTSTP` to worker threads (`src/backend_ast/shell/shell_builtins.inc`).
+- VM and blocking builtin loops consume that flag via `pscalRuntimeConsumeSigtstp()` (`src/vm/vm.c` and `src/backend_ast/builtin.c` in `components/pscal-core`) and normalize status to `128 + SIGTSTP` (148) so shell job-control logic can treat it as a cooperative stop.
+- For tool-runner threads, shell builtins also forward pending runtime `SIGTSTP` to worker threads (`components/pscal-core/src/backend_ast/shell/shell_builtins.inc`).
 - In vproc kill delivery, shell-thread `SIGTSTP` now requests runtime suspend callbacks (`pscalRuntimeRequestSigtstp`) analogously to `SIGINT`, preventing shell-thread deadlocks and dropped local suspend requests.
 
 ## PTY lifecycle

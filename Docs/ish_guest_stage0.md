@@ -41,7 +41,7 @@ like. `smallclue` is statically linked (its own build system's default).
 
 | | |
 |---|---|
-| Host | macOS 26.5.2, Apple M5, 10 cores |
+| Host | macOS 26.5.2, Apple silicon |
 | iSH-AOK | worktree HEAD `f6fe2d30`, `ish` CLI rebuilt from that commit |
 | PSCAL | `d171c274`, all 12 submodules clean |
 | Guest | Devuan 6 "excalibur" aarch64, glibc 2.41, gcc 14.2, Python 3.13.5 |
@@ -50,7 +50,7 @@ like. `smallclue` is statically linked (its own build system's default).
 Guest invocation is the fast local loop, not a device:
 
 ```bash
-./build/ish -f /Users/mke/pscal-ish-stage0/roots/pscal-devuan-arm64 /bin/bash -c '...'
+./build/ish -f ~/pscal-ish-stage0/roots/pscal-devuan-arm64 /bin/bash -c '...'
 ```
 
 ---
@@ -342,7 +342,7 @@ dominated by the large `memcpy`/`strlen`-shaped loops HLE exists for.
 
 Stage 0 deliberately did not cover these:
 
-- **Device hardware.** Everything here is `ish-cli` on an M5. An A-series iPad
+- **Device hardware.** Everything here is `ish-cli` on an Apple silicon Mac. An A-series iPad
   or older iPhone will be slower; the 46 ms figure is a floor, not a promise.
   The 2.4–3.3× emulation ratio should transfer, but absolute latency will not.
 - **SDL/graphics.** Built with `SDL=OFF`, so 45 examples and 3 fixtures went
@@ -359,7 +359,7 @@ Stage 0 deliberately did not cover these:
 ## Reproducing
 
 Scripts used for this pass live outside both repos, in
-`/Users/mke/pscal-ish-stage0/`:
+`~/pscal-ish-stage0/`:
 
 | Script | Does |
 |---|---|

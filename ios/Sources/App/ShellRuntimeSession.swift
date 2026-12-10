@@ -347,8 +347,10 @@ final class ShellRuntimeSession: ObservableObject {
     }
 
     func updateTerminalSize(columns: Int, rows: Int) {
-        let clampedColumns = max(10, columns)
-        let clampedRows = max(4, rows)
+        // The true size, however small: a floor of 10 by 4 here disagreed with what the page
+        // measured, and each corrected the other with a SIGWINCH. TerminalBuffer has its own.
+        let clampedColumns = max(1, columns)
+        let clampedRows = max(1, rows)
         pendingColumns = clampedColumns
         pendingRows = clampedRows
         if terminalBuffer.resize(columns: clampedColumns, rows: clampedRows) {

@@ -1,20 +1,40 @@
-# PSCAL PTY Emulation Notes
+# The terminal layer on iOS and iPadOS
 
-iOS/iPadOS builds cannot fork/exec and cannot open PTYs or even the controlling TTY. The shell therefore always runs in-process on those platforms and uses a virtual TTY built on pipes when `openpty` is unavailable. The virtual TTY emulates a small subset of PTY behavior and still has limitations.
+An iOS app cannot fork, exec or open a host pty, so every tab's terminal is PSCAL's own:
+the code in `components/pscal-core/src/runtime/vproc/tty/`, used through the vproc shims
+(`components/pscal-core/src/runtime/vproc/`). Its target is Linux: a program on it should see
+what it would see on a Linux pty, and a difference is a bug. This page replaces an older one
+that described the first, pipe-based terminal and listed job control, `tcsetattr` and most
+ioctls as missing. None of that is true any more.
 
-## Current behavior
-- Default termios state (ICANON, ECHO, ISIG, CR->NL, ONLCR) applied to the virtual TTY.
-- Minimal line discipline: canonical buffering, erase handling, echo/echonl, and generation of SIGINT/SIGQUIT/SIGTSTP for VINTR/VQUIT/VSUSP.
-- Raw mode honors VMIN>0 to buffer until the threshold is met before delivering to the runtime.
-- Window size updates propagate to the runtime thread and deliver SIGWINCH.
+## What it does
+- **Devices.** `/dev/ptmx`, `/dev/pts/N`, `/dev/tty` and `/dev/console`, with a controlling
+  terminal per session (`TIOCSCTTY`, `TIOCNOTTY`).
+- **termios.** `tcgetattr` and `tcsetattr` in all three modes (`TCSETS`, `TCSETSW`, `TCSETSF`):
+  canonical input with editing and echo, raw input with `VMIN` and `VTIME`, input and output
+  mapping, `tcflush`, `tcflow`, `tcsendbreak` and `tcdrain`. `VTIME` counts elapsed time, not
+  the wall clock.
+- **Job control.** `tcsetpgrp`, `tcgetpgrp` and `tcgetsid`; `SIGINT`, `SIGQUIT` and `SIGTSTP`
+  from the keyboard to the foreground group; `SIGTTIN` and `SIGTTOU` for a background group;
+  `SIGHUP` and `SIGCONT` when the terminal goes away.
+- **Flow control.** Ctrl-S stops output and Ctrl-Q starts it again when `IXON` is set, and a
+  writer waits when the other side is full.
+- **Window size.** `TIOCGWINSZ` and `TIOCSWINSZ`, with `SIGWINCH` to the foreground group. The
+  app sends the size the view really has, however small.
+- **Other ioctls.** `TIOCSTI`, `TIOCOUTQ`, `TIOCEXCL`, `TIOCNXCL`, `TIOCGEXCL`, `TIOCPKT`,
+  `TIOCGPKT`, `TIOCGPTN`, `TIOCSPTLCK` and `TIOCGPTPEER`.
 
-## Known limitations
-- No true controlling TTY: job control (tcsetpgrp/tcgetpgrp), TIOCGPGRP/TIOCSPGRP, and ctty semantics are not implemented.
-- Termios changes via `tcsetattr` on STDIN will not affect the virtual TTY unless explicitly wired through the bridge.
-- Many ioctls are unimplemented (TIOCSTI, tcflush, etc.); behavior may differ from a real PTY.
-- Backpressure is basic; heavy output can still starve the UI without further batching.
+## What still differs
+- Signals reach a program when it next enters one of the shims (a read, a write, a wait),
+  because nothing can interrupt a thread from outside. A loop that makes no such call is not
+  stopped by Ctrl-C until it does.
+- A "process" is a thread with a vproc, so what one program does to state the shims don't
+  own (a libc global, say) can be seen by another.
+- Each release's notes list the differences known at that release under "Differs from Linux
+  on iOS" and "Known Issues".
 
-## Future improvements
-- Stub pgrp/ctty ioctls and propagate foreground process group to improve job control.
-- Bridge tcgetattr/tcsetattr for virtual TTY so tools can adjust echo/raw modes dynamically.
-- Expand ioctl coverage and add better flow control/buffering for large output bursts.
+## Where to look
+- [vproc_pty_overview.md](vproc_pty_overview.md): how sessions, vprocs and the terminal fit
+  together.
+- `Tests/ios_vproc/`: the host tests for this layer, including a differential test that runs
+  the same program on a real Linux pty.

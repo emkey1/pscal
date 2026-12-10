@@ -15,13 +15,12 @@ The CLike language docs now live in the [clike](https://github.com/emkey1/clike)
 
 ## exsh front end
 The exsh docs now live in the [exsh](https://github.com/emkey1/exsh) repo under [`components/exsh/docs/`](../components/exsh/docs).
-- [exsh_debug_log.md](exsh_debug_log.md): enabling and reading the structured debug log.
 
 ## Rea front end
 The Rea language docs now live in the [rea](https://github.com/emkey1/rea) repo under [`components/rea/docs/`](../components/rea/docs).
 
 ## Aether front end
-The Aether language docs now live in the [aether](https://github.com/emkey1/aether) repo under [`components/aether/docs/`](../components/aether/docs); training and benchmark notes are in [aether-infrastructure](https://github.com/emkey1/aether-infrastructure).
+The Aether language docs now live in the [aether](https://github.com/emkey1/aether) repo under [`components/aether/docs/`](../components/aether/docs). Its benchmark and fine-tuning material is in the same repo, under `bench/`, `training/`, `tools/` and `docs/benchmarks/`.
 
 ## Tiny compiler
 - [tools/tiny](../tools/tiny): educational Python-based compiler front end.
@@ -40,3 +39,22 @@ The VM reference (overview, builtins, assembler) now lives in the [pscal-core](h
 
 ## Object model
 - [object_layout.md](../components/pscal-core/docs/object_layout.md): runtime memory layout of objects.
+
+## The iOS and iPadOS app
+- [ios_build.md](ios_build.md) and [xcode.md](xcode.md): building the app.
+- [ipados_scope.md](ipados_scope.md): what the app sets out to be.
+- [pty_limitations.md](pty_limitations.md): the terminal layer, what it does and what still differs from Linux.
+- [vproc_pty_overview.md](vproc_pty_overview.md): virtual processes, sessions and terminals.
+- [ios_output_pipeline.md](ios_output_pipeline.md): how output gets from a program to the screen, stage by stage.
+- [ios_vproc_kernel_control_plane.md](ios_vproc_kernel_control_plane.md) and [ios_vproc_proc_emulation.md](ios_vproc_proc_emulation.md): the vproc "kernel" and its `/proc`.
+- [ios_terminal_scrollback.md](ios_terminal_scrollback.md): scrollback in the terminal view.
+- [ios_micro_nextvi_integration_contract.md](ios_micro_nextvi_integration_contract.md) and [NextVi.md](NextVi.md): the editors.
+- [ios_ssh_debug_race_retest.md](ios_ssh_debug_race_retest.md) and [scp_ios_challenges.md](scp_ios_challenges.md): ssh and scp in the app.
+- [notes_smallclu_ios.md](notes_smallclu_ios.md): SmallCLUE's applets in the app.
+- [ish_guest_stage0.md](ish_guest_stage0.md): PSCAL as a guest under iSH.
+
+## Other notes
+- [threading.md](threading.md): threads in the VM.
+- [pscal_ext_plugin_guide.md](pscal_ext_plugin_guide.md): extension plugins.
+- [pscal_vm2_plan.md](pscal_vm2_plan.md) and [vm2_architecture_diagram.svg](vm2_architecture_diagram.svg): the VM 2 plan.
+- [turing_machine_example.md](turing_machine_example.md) and [the_pitch.md](the_pitch.md).

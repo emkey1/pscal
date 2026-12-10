@@ -1,5 +1,10 @@
 # Changelog
 
+This file ends at v3.0.0. Later releases are described in the release notes beside it:
+`RELEASE_NOTES_v4.0.0.md` for v4.0.0, and `RELEASE_NOTES_V.1R<N>.md` for each build of the
+iOS and iPadOS app. Each component under `components/` that has versions of its own
+(Aether, exsh) keeps a changelog in its repository.
+
 ## v3.0.0 – 2025-10-20
 
 Enhancements

@@ -109,11 +109,9 @@ single call. The results only mean something when the process running it is at
 normal priority. A low-QoS host shows proportional overshoot (macOS timer
 coalescing, 22 Oct 2026), and the harness names that pattern when it sees it.
 
-Early internal testing suggests LLMs given only the Aether reference produce
-correct programs at a higher rate than they produce correct Python for the
-same tasks. [VERIFY: link the eval harness / benchmark scripts when
-published; until then consider softening or omitting this claim in the
-public README]
+The benchmark harness, its suites and the archived results are in the
+[aether](https://github.com/emkey1/aether) repo, under `bench/`, `tools/` and
+`docs/benchmarks/`.
 
 ## Community
 

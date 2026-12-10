@@ -1529,8 +1529,11 @@ final class PscalRuntimeBootstrap: ObservableObject, @unchecked Sendable {
     }
 
     private func updateGeometry(from source: GeometrySource, columns: Int, rows: Int) {
-        let clampedColumns = max(10, columns)
-        let clampedRows = max(4, rows)
+        // The terminal is told the size the view really has, however small. A floor here
+        // (it was 10 by 4) disagreed with what the page measured, and each then corrected
+        // the other with a resize and a SIGWINCH. TerminalBuffer keeps its own floor.
+        let clampedColumns = max(1, columns)
+        let clampedRows = max(1, rows)
         let metrics = TerminalGeometryMetrics(columns: clampedColumns, rows: clampedRows)
         withState {
             geometryBySource[source] = metrics

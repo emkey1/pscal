@@ -211,8 +211,8 @@ private struct ShellTerminalContentView: View {
             for: usableSize,
             font: font
         )
-        let columns = max(10, grid.columns)
-        let rows = max(4, grid.rows)
+        let columns = max(1, grid.columns)
+        let rows = max(1, grid.rows)
         applyTerminalSize(columns: columns, rows: rows, source: "swiftui")
     }
 
