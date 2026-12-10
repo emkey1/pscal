@@ -64,7 +64,7 @@ docker run --rm --platform linux/arm64 \
     ${SMALLCLUE_PIN:+-e "SMALLCLUE_PIN=$SMALLCLUE_PIN"} \
     -v "$OUT_DIR:/out" \
     -v "$PBUILD_ROOT/lib:/pbuild-lib:ro" \
-    -v "$PBUILD_ROOT/third-party/curl-8.17.0:/pbuild-curl:ro" \
+    -v "$PBUILD_ROOT/third-party/curl-8.24.0:/pbuild-curl:ro" \
     -v "$SCRIPT_DIR/build_pscal_pure_glibc_rootfs.sh:/build.sh:ro" \
     "$BASE_IMAGE" \
     bash /build.sh /out

@@ -1,7 +1,7 @@
 #!/bin/sh
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-CURL_SRC="$ROOT/third-party/curl-8.17.0"
+CURL_SRC="$ROOT/third-party/curl-8.24.0"
 BUILD_DIR="$ROOT/build/curl-ios"
 INSTALL_DIR="$ROOT/build/curl-ios-install"
 ARCHS="${ARCHS:-arm64}"
@@ -34,7 +34,19 @@ cmake -S "$CURL_SRC" -B "$BUILD_DIR" \
   -DBUILD_CURL_EXE=OFF \
   -DCMAKE_INSTALL_PREFIX="$INSTALL_DIR" \
   -DCURL_DISABLE_LDAP=ON \
-  -DHTTP_ONLY=ON \
+  -DCURL_DISABLE_DICT=ON \
+  -DCURL_DISABLE_FILE=ON \
+  -DCURL_DISABLE_FTP=ON \
+  -DCURL_DISABLE_GOPHER=ON \
+  -DCURL_DISABLE_IMAP=ON \
+  -DCURL_DISABLE_IPFS=ON \
+  -DCURL_DISABLE_LDAPS=ON \
+  -DCURL_DISABLE_MQTT=ON \
+  -DCURL_DISABLE_POP3=ON \
+  -DCURL_DISABLE_RTSP=ON \
+  -DCURL_DISABLE_SMTP=ON \
+  -DCURL_DISABLE_TELNET=ON \
+  -DCURL_DISABLE_TFTP=ON \
   -DBUILD_TESTING=OFF
 
 cmake --build "$BUILD_DIR" --config Release --parallel

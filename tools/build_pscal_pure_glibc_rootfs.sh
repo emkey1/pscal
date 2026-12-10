@@ -72,7 +72,7 @@ mkdir -p /work/curl-build
     --without-zstd --without-librtmp --without-libssh2 --without-libssh \
     --disable-ldap --disable-ldaps --disable-docs \
     --disable-ftp --disable-file --disable-dict --disable-telnet --disable-tftp \
-    --disable-pop3 --disable-imap --disable-smb --disable-smtp --disable-gopher \
+    --disable-pop3 --disable-imap --disable-smtp --disable-gopher \
     --disable-mqtt --disable-rtsp \
     >/tmp/curl-configure.log 2>&1 \
     || (echo "CONFIGURE FAIL curl"; tail -60 /tmp/curl-configure.log; exit 1) )

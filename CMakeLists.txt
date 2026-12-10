@@ -1062,10 +1062,10 @@ set(_PSCAL_DEFAULT_BUNDLED_CURL OFF)
 if(PSCAL_REAL_IOS)
     set(_PSCAL_DEFAULT_BUNDLED_CURL ON)
 endif()
-option(PSCAL_USE_BUNDLED_CURL "Build libcurl from third-party/curl-8.17.0" ${_PSCAL_DEFAULT_BUNDLED_CURL})
+option(PSCAL_USE_BUNDLED_CURL "Build libcurl from third-party/curl-8.24.0" ${_PSCAL_DEFAULT_BUNDLED_CURL})
 
 if(PSCAL_USE_BUNDLED_CURL)
-    message(STATUS "CURL: building bundled libcurl from third-party/curl-8.17.0")
+    message(STATUS "CURL: building bundled libcurl from third-party/curl-8.24.0")
     # Build a static-only libcurl without the command line tool, docs, or tests.
     set(BUILD_SHARED_LIBS OFF CACHE BOOL "Build shared libraries" FORCE)
     set(BUILD_STATIC_LIBS ON CACHE BOOL "Build static libraries" FORCE)
@@ -1087,7 +1087,16 @@ if(PSCAL_USE_BUNDLED_CURL)
         set(CURL_BROTLI OFF CACHE BOOL "Disable brotli to avoid extra dependencies on iOS" FORCE)
         set(CURL_ZSTD OFF CACHE BOOL "Disable zstd to avoid extra dependencies on iOS" FORCE)
         set(USE_NGHTTP2 OFF CACHE BOOL "Disable nghttp2 on iOS builds" FORCE)
-        set(HTTP_ONLY ON CACHE BOOL "Limit libcurl to HTTP/HTTPS on iOS builds" FORCE)
+        # curl 8.23 dropped HTTP_ONLY; switch off what it used to (SMB is gone upstream).
+        foreach(_pscal_curl_proto DICT FILE FTP GOPHER IMAP IPFS LDAP LDAPS MQTT POP3 RTSP SMTP TELNET TFTP)
+            set(CURL_DISABLE_${_pscal_curl_proto} ON CACHE BOOL "Limit libcurl to HTTP/HTTPS on iOS builds" FORCE)
+        endforeach()
+        set(CURL_USE_LIBSSH2 OFF CACHE BOOL "No libssh2 in bundled libcurl" FORCE)
+        # curl 8.24 keeps an internal wakeup pipe it makes non-blocking with fcntl(),
+        # which the vproc shim does not route, so a read of it blocked for ever (Aether
+        # http_request hung) or set-up failed (curl exit 27). Upstream supports going
+        # without it: the threaded resolver is polled instead.
+        set(CURL_DISABLE_SOCKETPAIR ON CACHE BOOL "No wakeup pipe in bundled libcurl on iOS" FORCE)
         # curl's check_symbol_exists() finds pipe2 when cross-compiling for iOS, but the
         # iOS SDK headers never declare it, so lib/socketpair.c fails to compile with
         # "call to undeclared function 'pipe2'". Same class of cross-compile false
@@ -1107,6 +1116,10 @@ if(PSCAL_USE_BUNDLED_CURL)
         set(OPENSSL_SSL_LIBRARY "${_PSCAL_CURL_OPENSSL_ROOT}/lib/libssl.a" CACHE FILEPATH "OpenSSL libssl for bundled libcurl" FORCE)
         set(OpenSSL_DIR "${_PSCAL_CURL_OPENSSL_ROOT}/lib/cmake/OpenSSL" CACHE PATH "OpenSSL config path for bundled libcurl" FORCE)
         set(OPENSSL_USE_STATIC_LIBS TRUE CACHE BOOL "Link bundled libcurl against static OpenSSL" FORCE)
+        # OpenSSL is built at build time, so at configure time FindOpenSSL has no
+        # opensslv.h to read and curl (8.24+) refuses an unknown version. Tell it.
+        file(STRINGS "${PSCAL_OPENSSL_SOURCE_DIR}/VERSION.dat" _pscal_openssl_vdat REGEX "^(MAJOR|MINOR|PATCH)=")
+        string(REGEX REPLACE "MAJOR=([0-9]+);MINOR=([0-9]+);PATCH=([0-9]+)" "\\1.\\2.\\3" OPENSSL_VERSION "${_pscal_openssl_vdat}")
         set(CURL_USE_SECTRANSPORT OFF CACHE BOOL "Disable SecureTransport when using bundled libcurl" FORCE)
         set(CURL_USE_SCHANNEL OFF CACHE BOOL "Disable Schannel when using bundled libcurl" FORCE)
         set(CURL_USE_MBEDTLS OFF CACHE BOOL "Disable mbedTLS when using bundled libcurl" FORCE)
@@ -1114,7 +1127,7 @@ if(PSCAL_USE_BUNDLED_CURL)
         set(CURL_USE_GNUTLS OFF CACHE BOOL "Disable GnuTLS when using bundled libcurl" FORCE)
         set(CURL_USE_RUSTLS OFF CACHE BOOL "Disable Rustls when using bundled libcurl" FORCE)
     endif()
-    add_subdirectory(third-party/curl-8.17.0 EXCLUDE_FROM_ALL)
+    add_subdirectory(third-party/curl-8.24.0 EXCLUDE_FROM_ALL)
     if(TARGET libcurl_static)
         set(_PSCAL_LIBCURL_TARGET libcurl_static)
     elseif(TARGET libcurl)
@@ -1123,10 +1136,15 @@ if(PSCAL_USE_BUNDLED_CURL)
         set(_PSCAL_LIBCURL_TARGET "")
     endif()
     if(_PSCAL_LIBCURL_TARGET STREQUAL "")
-        message(FATAL_ERROR "Bundled libcurl target not found after configuring third-party/curl-8.17.0.")
+        message(FATAL_ERROR "Bundled libcurl target not found after configuring third-party/curl-8.24.0.")
     endif()
     if(PSCAL_REAL_IOS AND TARGET pscal_openssl)
         add_dependencies(${_PSCAL_LIBCURL_TARGET} pscal_openssl)
+    endif()
+    if(APPLE)
+        # curl 8.24 zeroes secrets with memset_s when configure finds it, but under
+        # this project's strict -std=c11 Apple's string.h declares it only on request.
+        target_compile_definitions(${_PSCAL_LIBCURL_TARGET} PRIVATE __STDC_WANT_LIB_EXT1__=1)
     endif()
     if(NOT TARGET CURL::libcurl)
         add_library(CURL::libcurl ALIAS ${_PSCAL_LIBCURL_TARGET})
@@ -1136,7 +1154,7 @@ if(PSCAL_USE_BUNDLED_CURL)
         set(CURL_INCLUDE_DIRS ${_PSCAL_CURL_INTERFACE_DIRS})
     endif()
     if(NOT CURL_INCLUDE_DIRS)
-        set(CURL_INCLUDE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/third-party/curl-8.17.0/include")
+        set(CURL_INCLUDE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/third-party/curl-8.24.0/include")
     endif()
     set(CURL_INCLUDE_DIRS "${CURL_INCLUDE_DIRS}" CACHE STRING "libcurl include directories" FORCE)
     set(CURL_LIBRARIES CURL::libcurl)
@@ -1235,7 +1253,10 @@ if(PSCAL_USE_BUNDLED_LIBGIT2)
     set(USE_AUTH_NTLM OFF CACHE STRING "libgit2 NTLM auth backend" FORCE)
     set(USE_AUTH_NEGOTIATE OFF CACHE STRING "libgit2 Negotiate auth backend" FORCE)
     set(USE_REGEX builtin CACHE STRING "libgit2 regex backend" FORCE)
-    set(USE_COMPRESSION builtin CACHE STRING "libgit2 compression backend" FORCE)
+    # The system zlib, as everything else links: libgit2's bundled copy is built with
+    # NO_GZIP and, being static, also answered libcurl's inflate calls, so gzip
+    # responses failed (curl exit 61; 27 from curl 8.24 on).
+    set(USE_COMPRESSION zlib CACHE STRING "libgit2 compression backend" FORCE)
     set(USE_I18N OFF CACHE STRING "libgit2 i18n backend" FORCE)
     set(ENABLE_WERROR OFF CACHE BOOL "Enable -Werror in libgit2" FORCE)
     # libgit2's own sources include short header names (eg: "util.h", "errors.h").
