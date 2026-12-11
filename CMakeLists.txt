@@ -1464,6 +1464,8 @@ set(SMALLCLUE_SOURCES
     src/smallclue/src/tput_app.c
     src/smallclue/src/free_app.c
     src/smallclue/src/ip_app.c
+    src/smallclue/src/ifconfig_app.c
+    src/smallclue/src/login_apps.c
     src/smallclue/src/mount_app.c
 )
 
