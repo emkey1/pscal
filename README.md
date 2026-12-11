@@ -19,10 +19,11 @@ drives the full build (graphics, networking, the iOS app). See
 
 ## Front ends
 
-- **Aether** *(new, experimental)*: a compact language designed from the start
-  to be written correctly by LLMs as well as humans. Explicit effect
-  boundaries, lightweight contracts, a deliberately closed builtin surface,
-  and first-class structured-data (TOON/JSON) helpers. See below.
+- **Aether**: a compact, statically typed language designed from the start
+  to be written correctly by LLMs and read and audited by people. Explicit
+  effect boundaries, lightweight contracts, a deliberately closed builtin
+  surface, diagnostics that name their fix, and structured-data (TOON/JSON)
+  helpers. 1.0 since October 2026. See below.
 - **Rea**: an object-oriented language.
 - **Pascal**: a significant subset of classic Pascal.
 - **CLike**: a C-like language with native strings and other enhancements.
@@ -38,29 +39,40 @@ multi-front-end VM described here.
 
 ## Aether: an LLM-first front end
 
-Aether is the newest front end (it is less than a week old — expect rough
-edges and rapid change). Its design goal is unusual: most languages optimize
-for human ergonomics and treat machine generation as a side effect. Aether
-inverts that. The language is specified so that a model given only its
-reference document produces correct programs on the first try:
+Aether is the newest front end. It reached 1.0 in October 2026; the
+[releases page](https://github.com/emkey1/aether/releases) has the current
+release and its notes. Its design goal is unusual: most languages optimize for
+human ergonomics and treat machine generation as a side effect. Aether inverts
+that without giving up on people. It is specified so that a model given only
+its guide writes correct programs as often as possible on the first try, and
+those programs stay easy for a person to read and audit. A benchmark of
+programming tasks run against open-weight models measures the first part, and
+the language changes when the measurement says so.
 
-- **Visible effects**: all output, task launches, and AI calls live inside
-  explicit `fx { ... }` blocks; pure logic stays outside.
-- **Lightweight contracts**: `@pure`, `@pre`, `@post`, and `@cost`
-  annotations with runtime checking.
-- **Closed builtin surface**: the documented helpers are the complete
-  callable surface, which removes the most common LLM failure mode —
-  invented functions.
+- **Visible effects**: anything that touches the world outside the program
+  (printing, files, the network, the clock, randomness) sits inside an
+  explicit `fx { ... }` block; pure logic stays outside.
+- **Lightweight contracts**: `@pre` and `@post` are checked at run time,
+  `@pure` at compile time, and `@cost` budgets with `--check-cost`.
+- **Closed builtin surface**: the documented builtins are the complete
+  callable surface. A call to a name that does not exist is a compile error,
+  usually with a hint naming the builtin that does the job.
+- **Diagnostics that name their fix**: a compile error carries a stable code
+  such as `[FX-001]` and usually a hint, so a model or a person can repair the
+  program from the message alone. `--diagnostics-json` and
+  `--diagnostics-toon` give the same diagnostics as structured records.
+- **Foreign spellings handled on purpose**: a spelling models bring from other
+  languages with one clear meaning (`while`, `and`, `String`) is accepted as an
+  exact synonym; one Aether does not have (`return`, `class`) is rejected with
+  a diagnostic naming the Aether form; one that would mean something else
+  (Python's `//`) is refused rather than guessed at.
 - **Structured data first**: TOON helpers (backed by yyjson) for parsing and
-  traversing JSON-shaped payloads with opaque, type-safe handles.
-- **Canonical forms**: one preferred spelling for each construct, with
-  accepted compatibility forms documented separately, plus repair rules that
-  map diagnostics back to fixes.
+  traversing JSON-shaped payloads.
 
-Aether lowers onto the shared backend through the existing toolchain;
-diagnostics map back to original Aether source lines, with structured output
-available via `--diagnostics-json` / `--diagnostics-toon` and compatibility
-warnings via `--verbose-compat`.
+Aether has no VM of its own. Its front end parses and checks the program, then
+lowers it onto the Rea engine and the shared PSCAL compiler and VM.
+Diagnostics point at the original Aether source lines, and `--verbose-compat`
+adds compatibility warnings.
 
 A quick taste:
 
@@ -82,12 +94,11 @@ fn main() -> Void {
 }
 ```
 
-Documentation and examples now live in the [aether](https://github.com/emkey1/aether) repo:
+Documentation and examples live in the [aether](https://github.com/emkey1/aether) repo:
 
-- Full reference: [`docs/aether_for_llms_and_others.md`](components/aether/docs/aether_for_llms_and_others.md)
-- Small-context LLM guide: [`docs/aether_for_llms_with_small_contexts.md`](components/aether/docs/aether_for_llms_with_small_contexts.md)
-- Examples: [`components/aether/examples/`](components/aether/examples) (`base/`, `showcase/agent_report`, `showcase/release_board`)
-- Training and benchmark notes: [aether-infrastructure](https://github.com/emkey1/aether-infrastructure)
+- The manual, for people learning and using Aether: [`docs/aether_manual.md`](https://github.com/emkey1/aether/blob/main/docs/aether_manual.md)
+- The guides for models: [full](https://github.com/emkey1/aether/blob/main/docs/aether_for_llms_and_others.md), [medium contexts](https://github.com/emkey1/aether/blob/main/docs/aether_for_llms_medium_contexts.md) and [small contexts](https://github.com/emkey1/aether/blob/main/docs/aether_for_llms_with_small_contexts.md)
+- Examples: [`examples/`](https://github.com/emkey1/aether/tree/main/examples) (`base/`, and programs such as `showcase/agent_report` and `showcase/release_board`)
 
 Example usage:
 
@@ -109,9 +120,9 @@ single call. The results only mean something when the process running it is at
 normal priority. A low-QoS host shows proportional overshoot (macOS timer
 coalescing, 22 Oct 2026), and the harness names that pattern when it sees it.
 
-The benchmark harness, its suites and the archived results are in the
-[aether](https://github.com/emkey1/aether) repo, under `bench/`, `tools/` and
-`docs/benchmarks/`.
+The benchmark harness, its task suites and archived results, and the
+fine-tuning work are in the [aether](https://github.com/emkey1/aether) repo,
+under `bench/`, `training/`, `tools/` and `docs/benchmarks/`.
 
 ## Community
 
