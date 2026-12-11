@@ -20,6 +20,8 @@ or stopped making progress; 2 the run could not be set up.
 from __future__ import annotations
 
 import argparse
+import gzip
+import http.server
 import json
 import os
 import plistlib
@@ -27,9 +29,11 @@ import re
 import shutil
 import signal
 import socket
+import ssl
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Callable, List, NamedTuple, Optional, Sequence, Tuple, Union
@@ -57,6 +61,124 @@ VH = "vm.del: delH\nvm.in: inH\nvm.ren: renH\n"
 # A server that never says a word: the system takes the connection, and nothing here reads it.
 SILENT_SERVER = socket.create_server(("127.0.0.1", 0))
 SILENT_PORT = SILENT_SERVER.getsockname()[1]
+
+# A web server on this Mac for the net_ rows: plain HTTP, HTTPS under a certificate made for the run,
+# and a small repository over git's smart HTTP. The ports are taken here because the rows name them;
+# start_web() makes the rest, once a run is certain. No row needs a host beyond this one.
+WEB_SERVER = socket.create_server(("127.0.0.1", 0))
+WEB_PORT = WEB_SERVER.getsockname()[1]
+TLS_SERVER = socket.create_server(("127.0.0.1", 0))
+TLS_PORT = TLS_SERVER.getsockname()[1]
+WEB = f"http://127.0.0.1:{WEB_PORT}"
+TLS = f"https://127.0.0.1:{TLS_PORT}"
+WEB_PLAIN = b"plain ok\n"
+# Long enough that a reply is several TLS records and the stream has more than one deflate block.
+WEB_LONG = b"".join(b"line %06d of the long reply\n" % n for n in range(4000))
+WEB_STATE: dict = {}
+
+
+class WebHandler(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *args) -> None:
+        pass
+
+    def reply(self, status: int, body: bytes, kind: str = "text/plain", encoding: Optional[str] = None) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-cache")
+        if encoding:
+            self.send_header("Content-Encoding", encoding)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def body(self) -> bytes:
+        if "chunked" in self.headers.get("Transfer-Encoding", "").lower():
+            data = b""
+            while True:
+                size = int(self.rfile.readline().split(b";")[0].strip() or b"0", 16)
+                if size == 0:
+                    while self.rfile.readline().strip():
+                        pass
+                    break
+                data += self.rfile.read(size)
+                self.rfile.readline()
+        else:
+            data = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+        return gzip.decompress(data) if self.headers.get("Content-Encoding") == "gzip" else data
+
+    def upload_pack(self, *flags: str, given: bytes = b"") -> bytes:
+        done = subprocess.run(["git", "upload-pack", "--stateless-rpc", *flags, WEB_STATE["repo"]],
+                              input=given, capture_output=True, env={**os.environ, "GIT_PROTOCOL": ""})
+        return done.stdout
+
+    def do_GET(self) -> None:
+        path, _, query = self.path.partition("?")
+        if path == "/plain":
+            self.reply(200, WEB_PLAIN)
+        elif path == "/long":
+            if "gzip" in self.headers.get("Accept-Encoding", ""):
+                self.reply(200, gzip.compress(WEB_LONG), encoding="gzip")
+            else:
+                self.reply(200, WEB_LONG)
+        elif path == "/r.git/info/refs" and query == "service=git-upload-pack":
+            first = b"# service=git-upload-pack\n"
+            self.reply(200, b"%04x%s0000" % (len(first) + 4, first) + self.upload_pack("--advertise-refs"),
+                       "application/x-git-upload-pack-advertisement")
+        else:
+            self.reply(404, b"no such page\n")
+
+    do_HEAD = do_GET
+
+    def do_POST(self) -> None:
+        if self.path == "/r.git/git-upload-pack":
+            self.reply(200, self.upload_pack(given=self.body()), "application/x-git-upload-pack-result")
+        elif self.path == "/echo":
+            self.reply(200, self.body())
+        else:
+            self.reply(404, b"no such page\n")
+
+
+def start_web() -> None:
+    """Make the certificate and the repository, and answer on both ports until the run ends."""
+    if WEB_STATE:
+        return
+    home = Path(tempfile.mkdtemp(prefix="smoke-web-"))
+    WEB_STATE["home"] = home
+    config = home / "tls.cnf"
+    config.write_text("[req]\ndistinguished_name=dn\nx509_extensions=ext\nprompt=no\n[dn]\nCN=127.0.0.1\n"
+                      "[ext]\nsubjectAltName=IP:127.0.0.1\nbasicConstraints=critical,CA:TRUE\n")
+    made = subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-config", str(config),
+                           "-keyout", str(home / "key.pem"), "-out", str(home / "cert.pem")], capture_output=True, text=True)
+    if made.returncode != 0:
+        raise SetupError(f"no certificate for the net_ rows: {made.stderr.strip()[-200:]}")
+
+    work = home / "work"
+    work.mkdir()
+    (work / "hello.txt").write_text("hello from the host\n")
+    (work / "long.txt").write_bytes(WEB_LONG)
+    who = {**os.environ, "GIT_AUTHOR_NAME": "smoke", "GIT_AUTHOR_EMAIL": "smoke@localhost", "GIT_COMMITTER_NAME": "smoke",
+           "GIT_COMMITTER_EMAIL": "smoke@localhost", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    for step in (["init", "-q", "-b", "main"], ["add", "."], ["commit", "-q", "-m", "first"],
+                 ["clone", "-q", "--bare", ".", str(home / "r.git")]):
+        done = subprocess.run(["git", "-C", str(work), *step], capture_output=True, text=True, env=who)
+        if done.returncode != 0:
+            raise SetupError(f"no repository for the net_ rows: git {step[0]}: {done.stderr.strip()[-200:]}")
+    WEB_STATE["repo"] = str(home / "r.git")
+
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(str(home / "cert.pem"), str(home / "key.pem"))
+    for listener, wrap in ((WEB_SERVER, None), (TLS_SERVER, context)):
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), WebHandler, bind_and_activate=False)
+        server.socket.close()
+        server.socket = wrap.wrap_socket(listener, server_side=True) if wrap else listener
+        server.daemon_threads = True
+        # A client that hangs up, as curl does on a certificate it refuses, is not this script's news.
+        server.handle_error = lambda *_: None
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+
 
 PRIMES = "Find all prime numbers up to: Prime numbers found up to 10:\n2 3 5 7 \n\nDone.\n"
 
@@ -492,6 +614,9 @@ TESTS: List[Tuple[str, str, Union[None, str, Callable[[Optional[str]], bool]]]] 
     # The window takes the keyboard away from the terminal. That used to type a space and a delete
     # into the running program.
     ("sdl_no_typed_keys", f"pascal smoke/sdlkeys.pas {R}; sleep 3", "keys 0\n"),
+    # SDL_image and SDL_mixer, by the two calls programs make: a PNG into a texture, a WAV into a chunk and played.
+    ("sdl_image_load", f"pascal smoke/sdlimg.pas {R}; sleep 3", "texture loaded\n"),
+    ("sdl_sound_load", f"pascal smoke/sdlsnd.pas {R}", "sound loaded\nplayed\n"),
     # Aether's SDL demo, as ~/Examples has it: opens a window, draws, closes.
     ("sdl_aether_circles", f"aether --no-cache Examples/aether/sdl/circles.aether {R}; sleep 3",
      "Aether SDL demo: init + draw + present + close, clean.\n"),
@@ -1778,6 +1903,28 @@ TESTS: List[Tuple[str, str, Union[None, str, Callable[[Optional[str]], bool]]]] 
     # /dev/tty went by a table a second tab could take over, and that tab's close could leave this one without.
     ("stty_named_after_tab", f"stty -F /dev/tty size > /dev/null 2>&1; echo $? {R}", "0\n"),
     ("dev_tty_after_tab", f"tty < /dev/tty | sed 's/[0-9]*$//' {R}", "/dev/pts/\n"),
+    # The network, against the web server this script runs (start_web): no host suite reaches curl's or
+    # git's transports, and a build whose every compressed download failed passed all the rows above.
+    ("net_http", f"curl -s {WEB}/plain {R}; echo \"rc=$?\" {A}", "plain ok\nrc=0\n"),
+    ("net_http_head", f"curl -sI {WEB}/plain | head -1 | tr -d '\\r' {R}", "HTTP/1.1 200 OK\n"),
+    ("net_http_404", f"curl -s -o /dev/null -w '%{{http_code}}\\n' {WEB}/nothing {R}; curl -sf {WEB}/nothing > /dev/null 2>&1; echo \"rc=$?\" {A}", "404\nrc=22\n"),
+    ("net_http_file", f"rm -f smoke/nl.txt; curl -s -o smoke/nl.txt {WEB}/long; echo \"rc=$?\" {R}; wc -c < smoke/nl.txt {A}; tail -1 smoke/nl.txt {A}", f"rc=0\n{len(WEB_LONG)}\nline 003999 of the long reply\n"),
+    ("net_http_gzip", f"curl -s --compressed {WEB}/long | cmp - smoke/nl.txt; echo \"rc=$?\" {R}", "rc=0\n"),
+    ("net_http_post", f"curl -s -d 'a=1&b=2' {WEB}/echo {R}; echo {A}", "a=1&b=2\n"),
+    ("net_http_refused", f"curl -s --connect-timeout 5 http://127.0.0.1:1/ > /dev/null 2>&1; echo \"rc=$?\" {R}", "rc=7\n"),
+    # The certificate is this run's own and nothing trusts it: curl refuses it, and -k is the way past.
+    # The applet has no --cacert yet, so no row here checks a certificate that should pass.
+    ("net_https", f"curl -sk {TLS}/plain {R}; echo \"rc=$?\" {A}", "plain ok\nrc=0\n"),
+    ("net_https_untrusted", f"curl -s {TLS}/plain > /dev/null 2>&1; echo \"rc=$?\" {R}", "rc=60\n"),
+    ("net_https_gzip", f"curl -sk --compressed {TLS}/long | cmp - smoke/nl.txt; echo \"rc=$?\" {R}", "rc=0\n"),
+    ("net_https_twice", f"curl -sk {TLS}/plain {TLS}/plain {R}", "plain ok\nplain ok\n"),
+    ("net_wget", f"rm -f smoke/nw.txt; wget -q -O smoke/nw.txt {WEB}/long; echo \"rc=$?\" {R}; cmp smoke/nw.txt smoke/nl.txt; echo \"rc=$?\" {A}", "rc=0\nrc=0\n"),
+    ("net_git_ls_remote", f"git ls-remote {WEB}/r.git 2>&1 | cut -f2 | sort {R}", "HEAD\nrefs/heads/main\n"),
+    ("net_git_clone", f"rm -rf smoke/nc; git clone -q {WEB}/r.git smoke/nc > smoke/nc.log 2>&1; echo \"rc=$?\" {R}; cat smoke/nc/hello.txt {A}; cmp smoke/nc/long.txt smoke/nl.txt; echo \"rc=$?\" {A}", "rc=0\nhello from the host\nrc=0\n"),
+    ("net_git_log", f"(cd smoke/nc && git log --oneline | cut -d' ' -f2-) {R}", "first\n"),
+    ("net_git_fetch", f"(cd smoke/nc && git fetch -q origin > /dev/null 2>&1; echo \"rc=$?\") {R}; rm -rf smoke/nc", "rc=0\n"),
+    ("net_git_missing", f"git ls-remote {WEB}/none.git > /dev/null 2>&1; [ $? -ne 0 ] && echo refused {R}", "refused\n"),
+    ("net_aether_http", "printf 'fn main() -> Void \\173\\n    fx \\173\\n        let s: Int = http_session();\\n        let out: MStream = mstream_new();\\n        println(\"http \", http_request(s, \"GET\", \"" + WEB + "/plain\", \"\", out));\\n        http_close(s);\\n    \\175\\n    ret;\\n\\175\\n' > smoke/nh.aether; aether smoke/nh.aether > {o} 2>&1", "http 200\n"),
 ]
 BY_NAME = {test[0]: test for test in TESTS}
 
@@ -1868,6 +2015,8 @@ FIXTURES = {
     "kp.clike": 'int main() {\n    keypressed();\n    return 0;\n}\n',
     "rawk.clike": 'int main() {\n    keypressed();\n    printf("raw\\n");\n    fflush();\n    delay(60000);\n    return 0;\n}\n',
     "raww.clike": 'void w() {\n    keypressed();\n}\nint main() {\n    int t = spawn w();\n    join t;\n    printf("joined\\n");\n    fflush();\n    delay(60000);\n    return 0;\n}\n',
+    "sdlimg.pas": "program SdlImg;\nvar t: Integer;\nbegin\n  InitGraph(320, 240, 'smoke');\n  t := LoadImageToTexture('Examples/rea/sdl/terrain_explorer_0001.png');\n  CloseGraph;\n  if t >= 0 then writeln('texture loaded') else writeln('no texture ', t);\nend.\n",
+    "sdlsnd.pas": "program SdlSnd;\nvar s: Integer;\nbegin\n  InitSoundSystem;\n  s := LoadSound('bounce_hf.wav');\n  if s >= 0 then writeln('sound loaded') else writeln('no sound ', s);\n  PlaySound(s);\n  Delay(400);\n  FreeSound(s);\n  QuitSoundSystem;\n  writeln('played');\nend.\n",
     "sdlclose.pas": "program SdlClose;\nbegin\n  InitGraph(320, 240, 'smoke');\n  CloseGraph;\n  writeln('closed');\nend.\n",
     "sdlerror.pas": "program SdlError;\nbegin\n  InitGraph(320, 240, 'smoke');\n  GLBegin('no_such_primitive');\nend.\n",
     "glprims.pas": "program GlPrims;\nbegin\n  InitGraph(320, 240, 'smoke');\n  GLBegin('quad_strip');\n  GLEnd;\n  GLBegin('polygon');\n  GLEnd;\n  CloseGraph;\n  writeln('drawn');\nend.\n",
@@ -2583,6 +2732,7 @@ def main() -> int:
         device = find_device(args.device, app)
         built = time.strftime("%Y-%m-%d %H:%M", time.localtime((app / "PSCAL").stat().st_mtime))
         print(f"app: {app} (build {info.get('CFBundleVersion')}, linked {built})\ndevice: {device}")
+        start_web()
         session = Session(app, info, device)
         session.start(args.replace_installed)
         if args.probe:

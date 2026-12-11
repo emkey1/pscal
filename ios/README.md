@@ -99,9 +99,12 @@ xcodebuild -project ios/PSCAL.xcodeproj -scheme PscalApp -configuration Release 
 ios/Tools/app_smoke_test.py
 ```
 
-`app_smoke_test.py` runs about 810 commands inside the app and compares their output:
+`app_smoke_test.py` runs about 1350 commands inside the app and compares their output:
 applets, pipelines, redirections, absolute paths, subshells and background groups,
-every language in sequence and in pipelines, programs reading a file or pipe, scripts, Tiny and local `rsync`. It drives no UI. It installs the app fresh, makes
+every language in sequence and in pipelines, programs reading a file or pipe, scripts, Tiny and local `rsync`.
+The `net_` rows run `curl`, `wget`, `git` and Aether's `http_request` against a web server the script
+itself runs on the Mac (HTTP, HTTPS under a certificate made for the run, and a repository over git's
+smart HTTP), so they need no other host. It drives no UI. It installs the app fresh, makes
 `~/.exshrc` in the app's container run the commands, and reads their result files
 from the host. When it finishes it uninstalls the app and shuts down any simulator
 it booted.
