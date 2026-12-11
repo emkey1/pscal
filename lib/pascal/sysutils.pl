@@ -1,4 +1,6 @@
 unit SysUtils;
+{$H+} { `string` has no length limit here, as in Free Pascal's own units. }
+{$MINFPCONSTPREC 64} { real literals are Doubles here, as the code was written for. }
 
 interface
 
@@ -81,6 +83,13 @@ function Now: TDateTime;
 function Date: TDateTime;
 function Time: TDateTime;
 procedure GetLocalTime(var SystemTime: TSystemTime);
+// FormatDateTime takes Free Pascal's format letters (d..dddddd, m..mmmm, yy,
+// yyyy, h, hh, n, nn, s, ss, z, zzz, t, tt, c, am/pm, a/p, ampm, quoted
+// text) with its default settings: dates as d-m-yy, times as hh:nn:ss.
+function FormatDateTime(const FormatStr: string; DateTime: TDateTime): string;
+function DateToStr(DateTime: TDateTime): string;
+function TimeToStr(DateTime: TDateTime): string;
+function DateTimeToStr(DateTime: TDateTime): string;
 
 implementation
 
@@ -179,6 +188,229 @@ begin
   GetTime(SystemTime.Hour, SystemTime.Minute, SystemTime.Second, hs);
   SystemTime.DayOfWeek := dow;
   SystemTime.MilliSecond := hs * 10;
+end;
+
+function FDTLongMonth(M: Integer): string;
+begin
+  case M of
+    1: FDTLongMonth := 'January';    2: FDTLongMonth := 'February';
+    3: FDTLongMonth := 'March';      4: FDTLongMonth := 'April';
+    5: FDTLongMonth := 'May';        6: FDTLongMonth := 'June';
+    7: FDTLongMonth := 'July';       8: FDTLongMonth := 'August';
+    9: FDTLongMonth := 'September';  10: FDTLongMonth := 'October';
+    11: FDTLongMonth := 'November';  12: FDTLongMonth := 'December';
+  else
+    FDTLongMonth := '';
+  end;
+end;
+
+function FDTLongDay(W: Integer): string;
+begin
+  case W of
+    1: FDTLongDay := 'Sunday';    2: FDTLongDay := 'Monday';
+    3: FDTLongDay := 'Tuesday';   4: FDTLongDay := 'Wednesday';
+    5: FDTLongDay := 'Thursday';  6: FDTLongDay := 'Friday';
+    7: FDTLongDay := 'Saturday';
+  else
+    FDTLongDay := '';
+  end;
+end;
+
+function FDTPad(N, Width: Integer): string;
+var
+  R: string;
+begin
+  R := IntToStr(N);
+  while Length(R) < Width do
+    R := '0' + R;
+  FDTPad := R;
+end;
+
+// Free Pascal's FormatDateTime: a letter that repeats is one token; an m
+// right after an h token is minutes; other characters are copied, letters
+// in capitals, as Free Pascal does.
+function FDTFormat(const Fmt: string; DateTime: TDateTime; Clock12: Boolean): string;
+var
+  Res, U: string;
+  i, k, n, Len, Hour: Integer;
+  c, q, LastTok: Char;
+  Yr, Mon, Dy, Hr, Mn, Sc, Msc: Word;
+begin
+  Res := '';
+  DecodeDate(DateTime, Yr, Mon, Dy);
+  DecodeTime(DateTime, Hr, Mn, Sc, Msc);
+  Hour := Hr;
+  if Clock12 then
+  begin
+    Hour := Hr mod 12;
+    if Hour = 0 then
+      Hour := 12;
+  end;
+  Len := Length(Fmt);
+  i := 1;
+  LastTok := ' ';
+  while i <= Len do
+  begin
+    c := UpCase(Fmt[i]);
+    if (c = '''') or (c = '"') then
+    begin
+      q := Fmt[i];
+      Inc(i);
+      while (i <= Len) and (Fmt[i] <> q) do
+      begin
+        Res := Res + Fmt[i];
+        Inc(i);
+      end;
+      Inc(i);
+    end
+    else if c = 'A' then
+    begin
+      U := UpperCase(Copy(Fmt, i, 5));
+      if Copy(U, 1, 4) = 'AMPM' then
+      begin
+        if Hr < 12 then Res := Res + 'AM' else Res := Res + 'PM';
+        i := i + 4;
+      end
+      else if U = 'AM/PM' then
+      begin
+        if Hr < 12 then Res := Res + Copy(Fmt, i, 2) else Res := Res + Copy(Fmt, i + 3, 2);
+        i := i + 5;
+      end
+      else if Copy(U, 1, 3) = 'A/P' then
+      begin
+        if Hr < 12 then Res := Res + Fmt[i] else Res := Res + Fmt[i + 2];
+        i := i + 3;
+      end
+      else
+      begin
+        Res := Res + c;
+        Inc(i);
+      end;
+    end
+    else if c = '/' then
+    begin
+      Res := Res + '-';
+      Inc(i);
+    end
+    else if (c = ' ') or (c = 'C') or (c = 'D') or (c = 'H') or (c = 'M') or (c = 'N') or
+            (c = 'S') or (c = 'T') or (c = 'Y') or (c = 'Z') then
+    begin
+      n := 1;
+      while (i + n <= Len) and (UpCase(Fmt[i + n]) = c) do
+        Inc(n);
+      i := i + n;
+      case c of
+        ' ':
+          for k := 1 to n do
+            Res := Res + ' ';
+        'C':
+          begin
+            Res := Res + FDTFormat('d/m/yy', DateTime, Clock12);
+            if Frac(DateTime) <> 0 then
+              Res := Res + ' ' + FDTFormat('hh:nn:ss', DateTime, Clock12);
+          end;
+        'D':
+          case n of
+            1: Res := Res + IntToStr(Dy);
+            2: Res := Res + FDTPad(Dy, 2);
+            3: Res := Res + Copy(FDTLongDay(DayOfWeek(DateTime)), 1, 3);
+            4: Res := Res + FDTLongDay(DayOfWeek(DateTime));
+            5: Res := Res + FDTFormat('d/m/yy', DateTime, Clock12);
+          else
+            Res := Res + FDTFormat('dd" "mmmm" "yyyy', DateTime, Clock12);
+          end;
+        'Y':
+          if n <= 2 then
+            Res := Res + FDTPad(Yr mod 100, 2)
+          else
+            Res := Res + FDTPad(Yr, 4);
+        'M':
+          if LastTok = 'H' then
+          begin
+            if n = 1 then Res := Res + IntToStr(Mn) else Res := Res + FDTPad(Mn, 2);
+          end
+          else
+            case n of
+              1: Res := Res + IntToStr(Mon);
+              2: Res := Res + FDTPad(Mon, 2);
+              3: Res := Res + Copy(FDTLongMonth(Mon), 1, 3);
+            else
+              Res := Res + FDTLongMonth(Mon);
+            end;
+        'H':
+          if n = 1 then Res := Res + IntToStr(Hour) else Res := Res + FDTPad(Hour, 2);
+        'N':
+          if n = 1 then Res := Res + IntToStr(Mn) else Res := Res + FDTPad(Mn, 2);
+        'S':
+          if n = 1 then Res := Res + IntToStr(Sc) else Res := Res + FDTPad(Sc, 2);
+        'Z':
+          if n = 1 then Res := Res + IntToStr(Msc) else Res := Res + FDTPad(Msc, 3);
+        'T':
+          if n = 1 then
+            Res := Res + FDTFormat('hh:nn', DateTime, Clock12)
+          else
+            Res := Res + FDTFormat('hh:nn:ss', DateTime, Clock12);
+      end;
+      LastTok := c;
+    end
+    else
+    begin
+      Res := Res + c;
+      Inc(i);
+    end;
+  end;
+  FDTFormat := Res;
+end;
+
+function FormatDateTime(const FormatStr: string; DateTime: TDateTime): string;
+var
+  i, Len: Integer;
+  q: Char;
+  U: string;
+  Clock12: Boolean;
+begin
+  if FormatStr = '' then
+  begin
+    FormatDateTime := FDTFormat('c', DateTime, False);
+    Exit;
+  end;
+  // A 12-hour clock when the format has am/pm, a/p or ampm outside quotes.
+  Clock12 := False;
+  Len := Length(FormatStr);
+  i := 1;
+  while i <= Len do
+  begin
+    if (FormatStr[i] = '''') or (FormatStr[i] = '"') then
+    begin
+      q := FormatStr[i];
+      Inc(i);
+      while (i <= Len) and (FormatStr[i] <> q) do
+        Inc(i);
+    end
+    else if UpCase(FormatStr[i]) = 'A' then
+    begin
+      U := UpperCase(Copy(FormatStr, i, 5));
+      if (Copy(U, 1, 4) = 'AMPM') or (U = 'AM/PM') or (Copy(U, 1, 3) = 'A/P') then
+        Clock12 := True;
+    end;
+    Inc(i);
+  end;
+  FormatDateTime := FDTFormat(FormatStr, DateTime, Clock12);
+end;
+
+function DateToStr(DateTime: TDateTime): string;
+begin
+  DateToStr := FormatDateTime('ddddd', DateTime);
+end;
+
+function TimeToStr(DateTime: TDateTime): string;
+begin
+  TimeToStr := FormatDateTime('tt', DateTime);
+end;
+
+function DateTimeToStr(DateTime: TDateTime): string;
+begin
+  DateTimeToStr := FormatDateTime('c', DateTime);
 end;
 
 // --- Environment ---

@@ -1,4 +1,6 @@
 unit CalculateArea;
+{$H+} { `string` has no length limit here, as in Free Pascal's own units. }
+{$MINFPCONSTPREC 64} { real literals are Doubles here, as the code was written for. }
 interface
 
 { Use 'len' here to avoid clashing with the builtin Length() function }

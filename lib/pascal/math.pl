@@ -1,4 +1,6 @@
 unit Math;
+{$H+} { `string` has no length limit here, as in Free Pascal's own units. }
+{$MINFPCONSTPREC 64} { real literals are Doubles here, as the code was written for. }
 
 { Free Pascal's Math unit, the part PSCAL does not already build in.
   Built in, with no uses clause needed: Power, Log10, Ceil, Floor, Min, Max,
