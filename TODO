@@ -191,3 +191,23 @@ The Rea front end likewise restricts its type keywords to signed integer widths 
 In short, GCC’s extended 128-bit scalars and the family of unsigned C integers are not currently supported by the PSCAL VM or its shipped front ends.
 
 Testing: not run (QA review only).
+
+---
+VM speed: fused and typed instructions (after the release that follows V.1R35's)
+
+Owner 2026-12-11: worth doing, but one more release goes out first. Gathering
+data before then is fine (opcode counts, benchmarks, profiles); changing the
+VM is not.
+
+The 2026-11-05 profile found almost no mispredicted branches and 22 to 35
+cycles per bytecode, so saving a dispatch alone buys little. The gain is in
+fused forms that also drop work:
+- Count the opcode pairs and triples that dominate the Pascal and Aether
+  benchmarks first, and add only the top handful.
+- A store to a local in one instruction, not an address load and a store
+  through it (3 to 13% of time in the profile).
+- Forms that skip the stack round trip, such as local op local to local, and
+  compare a local with a constant and branch.
+- Typed forms where the compiler knows the operand types, so the handler
+  checks no tags.
+Measure each on Apple hardware and on Linux. It does not help shell speed.
