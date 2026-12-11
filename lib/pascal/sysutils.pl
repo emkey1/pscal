@@ -63,11 +63,123 @@ function BoolToStr(B: Boolean; UseBoolStrs: Boolean = False): string;
 function StrToBool(const S: string): Boolean;
 
 // --- Date/Time ---
-// function Now: TDateTime; // Needs built-in support
-// function Date: TDateTime; // Needs built-in support
-// function Time: TDateTime; // Needs built-in support
+// A TDateTime is days since 30 December 1899, the time of day its fraction,
+// as in Free Pascal. The clock has hundredths of a second.
+type
+  TDateTime = Double;
+  TSystemTime = record
+    Year, Month, Day, DayOfWeek: Word;
+    Hour, Minute, Second, MilliSecond: Word;
+  end;
+
+function EncodeDate(Year, Month, Day: Word): TDateTime;
+function EncodeTime(Hour, Min, Sec, MSec: Word): TDateTime;
+procedure DecodeDate(const DateTime: TDateTime; var Year, Month, Day: Word);
+procedure DecodeTime(const DateTime: TDateTime; var Hour, Min, Sec, MSec: Word);
+function DayOfWeek(DateTime: TDateTime): Integer;
+function Now: TDateTime;
+function Date: TDateTime;
+function Time: TDateTime;
+procedure GetLocalTime(var SystemTime: TSystemTime);
 
 implementation
+
+// --- Date/Time ---
+
+function EncodeDate(Year, Month, Day: Word): TDateTime;
+var
+  c, ya, y, m: Integer;
+begin
+  y := Year;
+  m := Month;
+  if m > 2 then
+    m := m - 3
+  else
+  begin
+    m := m + 9;
+    y := y - 1;
+  end;
+  c := y div 100;
+  ya := y - 100 * c;
+  EncodeDate := (146097 * c) div 4 + (1461 * ya) div 4 + (153 * m + 2) div 5 + Day - 693900;
+end;
+
+function EncodeTime(Hour, Min, Sec, MSec: Word): TDateTime;
+begin
+  EncodeTime := (Hour * 3600000.0 + Min * 60000.0 + Sec * 1000.0 + MSec) / 86400000.0;
+end;
+
+procedure DecodeDate(const DateTime: TDateTime; var Year, Month, Day: Word);
+var
+  j, c, d, m, y: Int64;
+begin
+  j := (Trunc(DateTime) + 693900) * 4 - 1;
+  c := j div 146097;
+  j := j - 146097 * c;
+  d := j div 4;
+  j := (d * 4 + 3) div 1461;
+  d := (d * 4 + 7 - 1461 * j) div 4;
+  m := (5 * d - 3) div 153;
+  d := (5 * d + 2 - 153 * m) div 5;
+  y := 100 * c + j;
+  if m < 10 then
+    m := m + 3
+  else
+  begin
+    m := m - 9;
+    y := y + 1;
+  end;
+  Year := Word(y);
+  Month := Word(m);
+  Day := Word(d);
+end;
+
+procedure DecodeTime(const DateTime: TDateTime; var Hour, Min, Sec, MSec: Word);
+var
+  ms: Int64;
+begin
+  ms := Round(Abs(Frac(DateTime)) * 86400000.0);
+  Hour := Word(ms div 3600000);
+  ms := ms mod 3600000;
+  Min := Word(ms div 60000);
+  ms := ms mod 60000;
+  Sec := Word(ms div 1000);
+  MSec := Word(ms mod 1000);
+end;
+
+function DayOfWeek(DateTime: TDateTime): Integer;
+begin
+  DayOfWeek := 1 + (Abs(Trunc(DateTime) - 1) mod 7);
+end;
+
+function Now: TDateTime;
+var
+  y, mo, d, dow, h, mi, s, hs: Word;
+begin
+  GetDate(y, mo, d, dow);
+  GetTime(h, mi, s, hs);
+  Now := EncodeDate(y, mo, d) + EncodeTime(h, mi, s, hs * 10);
+end;
+
+function Date: TDateTime;
+begin
+  Date := Trunc(Now());
+end;
+
+function Time: TDateTime;
+begin
+  Time := Frac(Now());
+end;
+
+procedure GetLocalTime(var SystemTime: TSystemTime);
+var
+  dow, hs: Word;
+begin
+  GetDate(SystemTime.Year, SystemTime.Month, SystemTime.Day, dow);
+  GetTime(SystemTime.Hour, SystemTime.Minute, SystemTime.Second, hs);
+  SystemTime.DayOfWeek := dow;
+  SystemTime.MilliSecond := hs * 10;
+end;
 
 // --- Environment ---
 
