@@ -18,6 +18,12 @@
 #include "ios/tty/pscal_pty.h"
 #include <pthread.h>
 
+/* The shim header this file is built with sends fcntl to the task's descriptor table.
+ * What these tests ask is whether a host descriptor is open, so they ask the host. */
+#ifdef fcntl
+#undef fcntl
+#endif
+
 #if defined(VPROC_ENABLE_STUBS_FOR_TESTS)
 void pscalRuntimeDebugLog(const char *message) {
     (void)message;
