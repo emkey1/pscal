@@ -193,21 +193,44 @@ In short, GCC’s extended 128-bit scalars and the family of unsigned C integers
 Testing: not run (QA review only).
 
 ---
-VM speed: fused and typed instructions (after the release that follows V.1R35's)
+VM speed: register-style and wider instructions (after the release that follows V.1R35's)
 
 Owner 2026-12-11: worth doing, but one more release goes out first. Gathering
 data before then is fine (opcode counts, benchmarks, profiles); changing the
-VM is not.
+VM is not. Direction from the owner: use the frame's local slots as registers
+wherever that helps, and add wider (CISC-style) instructions wherever they
+pay; a bytecode VM gains from doing more per dispatch.
 
 The 2026-11-05 profile found almost no mispredicted branches and 22 to 35
-cycles per bytecode, so saving a dispatch alone buys little. The gain is in
-fused forms that also drop work:
-- Count the opcode pairs and triples that dominate the Pascal and Aether
-  benchmarks first, and add only the top handful.
-- A store to a local in one instruction, not an address load and a store
-  through it (3 to 13% of time in the profile).
-- Forms that skip the stack round trip, such as local op local to local, and
-  compare a local with a constant and branch.
-- Typed forms where the compiler knows the operand types, so the handler
+cycles per bytecode, so the gain is in instructions that drop work (stack
+traffic, tag checks, value copies), not only dispatches.
+
+Measured 2026-12-11 (opcode, pair and triple counts from a scratch counting
+build; the patch and per-program results are in the parity work area): over
+ErdoesNumb, drystone, whetstone, n_body, spectralnorm, matrix, nestloop and
+fibo, the same few shapes dominate.
+- Every store to a local is GET_LOCAL_ADDRESS, SWAP, SET_INDIRECT: 9 to 15%
+  of all executed instructions (drystone 26% counting the three). Only the
+  `x := x + 1` shape is rewritten (INC_LOCAL). SET_LOCAL exists but the
+  Pascal compiler rarely uses it. First target: store to a typed local in
+  one instruction, with the declared-type conversion decided at compile time.
+- GET_LOCAL is 18 to 31% of instructions, and GET_LOCAL GET_LOCAL the top
+  pair (5 to 14%). Wanted: local op local, local op constant, and
+  local op local -> local forms (ADD, SUB, MUL, compares).
+- Compare and branch: LESS/GREATER/... then JUMP_IF_FALSE, often with a
+  TO_BOOL and a JUMP between them (ErdoesNumb line 276). Wanted: compare
+  local with local or constant and branch, in one instruction, and a FOR
+  loop step (add, compare with the limit, branch back).
+- Array element reads: GET_LOCAL (index), GET_LOCAL_ADDRESS (array),
+  LOAD_ELEMENT_VALUE (matrix 26%, ErdoesNumb 8%); writes go through
+  GET_ELEMENT_ADDRESS, SWAP, SET_INDIRECT. Wanted: load and store element
+  of a local array by a local index.
+- Globals: nestloop and whetstone run on GET_GSLOT/GET_GSLOT_ADDRESS the same
+  way; the global forms of the above.
+- Records: GET_LOCAL then LOAD_FIELD_VALUE_BY_NAME is 12% of n_body: field
+  access by a compile-time offset, not by name.
+- Typed forms when the compiler knows the operand types, so the handler
   checks no tags.
-Measure each on Apple hardware and on Linux. It does not help shell speed.
+Then: measure each new instruction on Apple hardware and on Linux, keep the
+verifier and the bytecode cache version in step, and recount. It does not
+help shell speed.
