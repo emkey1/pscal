@@ -203,9 +203,14 @@ Loops 1.4-1.5x in Pascal, CLike and Aether, fib 1.17-1.38x, sieve 1.3x.
 Second step, same day: element load and store by one or two local indices,
 the array in a local or global or reached through a typed pointer (4 more
 opcodes): matrix 2x, sieve 1.65x, orm8 and pairs 1.28x, ot7 1.23x.
+Third step: Double operands and `/` in the arithmetic forms, `OP; SET_LOCAL`
+stores, and two forms whose left operand is on the stack (`x OP local`,
+`x OP constant`): Aether float loop 1.75x, Pascal n-body 1.1x, loops 1.1x;
+fib about 2% slower (the bigger fused runners), accepted.
 Not done yet from the list below: global scalar forms, record fields by
-offset, real (double) operands, string concatenation into a local, a
-FOR-step instruction, element indices that are not plain locals.
+offset (Pascal's by-name field loads after an element, `b[i].x`), string
+concatenation into a local, a FOR-step instruction, element indices that
+are not plain locals.
 
 Owner 2026-12-11: worth doing, but one more release goes out first. Gathering
 data before then is fine (opcode counts, benchmarks, profiles); changing the

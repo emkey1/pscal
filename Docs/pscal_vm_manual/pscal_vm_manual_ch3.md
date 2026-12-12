@@ -16,8 +16,8 @@
 - **106 opcodes** in bytecode (`0x00`–`0x69`. VM 2.0 Phase 2b
   took it from 100/`0x63` to 104/`0x67`, `PUSH_TYPE_DEFAULT` (`0x68`)
   was appended in 2026-09 and `FORMAT_VALUE16` (`0x69`) in 2026-10), and
-  21 load-time fused opcodes after them (`0x6A`–`0x7E`, 2026-12;
-  `OPCODE_COUNT == 0x7F`) that only the VM writes and the verifier
+  23 load-time fused opcodes after them (`0x6A`–`0x80`, 2026-12;
+  `OPCODE_COUNT == 0x81`) that only the VM writes and the verifier
   rejects in bytecode: see §3.7. Opcode values are pinned explicit
   ordinals in `opcodes.def` (not implicit enum-declaration order — that
   changed back in Phase 1a specifically so append-only opcode additions no
@@ -365,7 +365,8 @@ each matching run of ordinary instructions. `-O0`, opcode profiling
 Only the first byte changes. The bytes after it are still the run's original
 instructions, so a jump into the middle of a run executes them as compiled.
 A handler that meets a case its fast path does not take (for the arithmetic
-forms a type other than an integer, or a pointer against `nil` for `=`/`<>`; an overflow; a zero
+forms a type other than an integer or a Double, or than chars or Booleans
+compared or a pointer against `nil` for `=`/`<>`; an overflow; a zero
 divisor; a bad slot) executes the run unfused, starting with its first
 instruction, so its result and any error are those of the unfused code. For
 the same reason a fused opcode decodes and disassembles as the instruction
@@ -373,8 +374,13 @@ it replaced (`pscalFusedFirstOpcode`).
 
 X is the run's second instruction: `GET_LOCAL b` (LOCAL), `CONSTANT k`
 (CONST), `CONSTANT16 K` (CONST16), `CONST_1` (ONE) or `PUSH_IMMEDIATE_INT8 i`
-(IMM8). OP is read from the run: `ADD`, `SUBTRACT`, `MULTIPLY`, `INT_DIV`,
-`MOD` or a comparison; the jump forms take only comparisons.
+(IMM8). OP is read from the run: `ADD`, `SUBTRACT`, `MULTIPLY`, `DIVIDE`,
+`INT_DIV`, `MOD` or a comparison; the jump forms take only comparisons. The
+operands may be integers of any width, or Doubles (with each other or with an
+integer, computed as `BINARY_OP` and the comparisons compute them); Single,
+Extended and Currency run unfused. A store form may end in `SET_LOCAL c`
+instead of `GET_LOCAL_ADDRESS c; SWAP; SET_INDIRECT`; that store is fused
+only into a slot already of the result's type.
 
 | Opcodes | Run | Effect |
 |---------|-----|--------|
@@ -387,6 +393,8 @@ X is the run's second instruction: `GET_LOCAL b` (LOCAL), `CONSTANT k`
 | 0x7C `ELEMENT_LOAD_GLOBAL` | the same with `GET_GSLOT_ADDRESS g` | push `g[i]` or `g[i, j]` |
 | 0x7D `ELEMENT_STORE_LOCAL` | `GET_LOCAL i; [GET_LOCAL j;] GET_LOCAL_ADDRESS a; GET_ELEMENT_ADDRESS n; SWAP; SET_INDIRECT` | `a[i] := pop` or `a[i, j] := pop` |
 | 0x7E `ELEMENT_STORE_GLOBAL` | the same with `GET_GSLOT_ADDRESS g` | `g[i] := pop` or `g[i, j] := pop` |
+| 0x7F `TOP_LOCAL_OP` | `GET_LOCAL b; OP [; SET_LOCAL c]` | top `:= top OP b` (or `c :=` it) |
+| 0x80 `TOP_CONST_OP` | `CONSTANT k; OP [; SET_LOCAL c]` | top `:= top OP k` (or `c :=` it) |
 
 The element forms take one or two index locals (`n` is 1 or 2; the handler
 tells them apart by the run's third byte). Their fast path needs one running
