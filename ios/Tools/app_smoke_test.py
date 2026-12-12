@@ -423,7 +423,7 @@ TESTS: List[Tuple[str, str, Union[None, str, Callable[[Optional[str]], bool]]]] 
     ("applet_bad_option", f"tee -z < /dev/null 2>&1 | head -1 {R}", "tee: invalid option -- 'z'\n"),
     ("applet_missing_arg", f"mknod -m 2>&1 | head -1 {R}", "mknod: option requires an argument -- 'm'\n"),
     # last reads /proc/<pid>/loginuid to tell a live login from one with no logout record; it was always unset.
-    ("last_live_login", f"last | head -1 | grep -c 'still' {R}", "1\n"),
+    ("last_live_login", f"last | grep -q 'still logged in' && echo 1 {R}", "1\n"),
     # /proc/<pid>/stat gave no terminal and CPU time that was a share of the time since boot, which w showed.
     ("proc_stat_own_numbers", f"awk '{{ print ($7 >= 34816 && $7 < 35072), ($14 + $15 < 60000) }}' /proc/$$/stat {R}", "1 1\n"),
     # /proc/uptime and a process's start time count from the app's start, not the device's boot.
