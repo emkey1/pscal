@@ -4675,7 +4675,10 @@ static void assert_proc_self_entries_present(void) {
     assert(strstr(buf, "00000000") != NULL);
 
     assert(read_virtual_file("/proc/self/loginuid", buf, sizeof(buf)) > 0);
-    assert(strstr(buf, "4294967295") != NULL);
+    /* A login's uid, which everything the login starts keeps; the first process, and one
+     * with no parent, has none set, which reads as -1. */
+    assert(strstr(buf, "4294967295") != NULL ||
+           (isdigit((unsigned char)buf[0]) && (uid_t)strtoul(buf, NULL, 10) == getuid()));
 
     assert(read_virtual_file("/proc/self/cpuset", buf, sizeof(buf)) > 0);
     assert(strstr(buf, "/") != NULL);

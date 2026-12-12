@@ -426,6 +426,8 @@ TESTS: List[Tuple[str, str, Union[None, str, Callable[[Optional[str]], bool]]]] 
     ("last_live_login", f"last | head -1 | grep -c 'still' {R}", "1\n"),
     # /proc/<pid>/stat gave no terminal and CPU time that was a share of the time since boot, which w showed.
     ("proc_stat_own_numbers", f"awk '{{ print ($7 >= 34816 && $7 < 35072), ($14 + $15 < 60000) }}' /proc/$$/stat {R}", "1 1\n"),
+    # /proc/uptime and a process's start time count from the app's start, not the device's boot.
+    ("proc_uptime_is_the_apps", f"awk 'NR==FNR {{ up = $1; next }} {{ print (up < 7200), ($22 <= up * 100 + 100) }}' /proc/uptime /proc/$$/stat {R}", "1 1\n"),
     ("rsync_bad_option", f"rsync --nosuch 2>&1 | head -1 {R}", "rsync: bad option '--nosuch'\n"),
     ("group_inner_pipe", f"{{ printf 'b\\na\\n' | sort; echo z; }} | head -2 {R}", "a\nb\n"),
     ("group_merge_stderr", f"{{ echo o; }} |& cat {R}", "o\n"),

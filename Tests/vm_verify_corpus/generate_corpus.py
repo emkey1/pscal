@@ -574,10 +574,21 @@ def add_loader_audit_cases(args, manifest):
     data, pf = compile_fixture(HELLO_SRC)
     proc = bytearray(pf.section(psb3.SEC_PROC))
     name, addr_off, addr, _ = parse_procs(bytes(proc))[0]
-    struct.pack_into("<i", proc, addr_off, addr + 1)
+    # The first address after the routine's own that is inside an instruction.
+    # This was addr + 1 until a function began by clearing its result with a
+    # one-byte CONST_0: addr + 1 was then the next instruction, and the case
+    # failed on that instruction's stack depth instead.
+    hello_code, _ = code_section_payload(pf.section(psb3.SEC_CODE))
+    starts = set(_walk_opcode_positions(hello_code))
+    if addr not in starts:
+        raise RuntimeError(f"routine {name} at {addr} is not at an instruction this walk knows")
+    inside = next((a for a in range(addr + 1, addr + 16) if a < len(hello_code) and a not in starts), None)
+    if inside is None:
+        raise RuntimeError(f"no multi-byte instruction near the start of routine {name}")
+    struct.pack_into("<i", proc, addr_off, inside)
     manifest.append(write_corpus(args.out, "routine_starts_mid_instruction.bc",
                                   pf.with_section(psb3.SEC_PROC, bytes(proc)).to_bytes(), False,
-                                  f"routine {name}'s address moved one byte into its first instruction",
+                                  f"routine {name}'s address moved {inside - addr} bytes on, into an instruction",
                                   expect_stderr="which is not an instruction boundary"))
 
     # GET_FIELD_ADDRESS* read the field name with AS_STRING on whatever
