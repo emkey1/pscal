@@ -243,3 +243,18 @@ fibo, the same few shapes dominate.
 Then: measure each new instruction on Apple hardware and on Linux, keep the
 verifier and the bytecode cache version in step, and recount. It does not
 help shell speed.
+---
+CLike: the rest of C's string functions (owner, 2026-12-12; after build 35)
+
+Build 35 gives CLike `strcmp`, `strcasecmp` and `strerror` (over the VM's
+CompareStr, CompareText and SysErrorMessage), and `strlen` was already
+`length`. Still missing, as its own design:
+- `strncmp`/`strncasecmp`, `strchr`/`strrchr`, `strstr`, `strspn`/`strcspn`
+  over CLike's string values, returning positions or substrings rather than
+  pointers (CLike strings are VM strings, not char arrays).
+- `strcpy`/`strncpy`/`strcat` on `char[]` buffers: either over the Pascal PChar
+  routines (StrCopy, StrLCopy, StrCat take arrays of Char today, but not a
+  string literal as the source) or a C-style family of their own.
+- `memset`/`memcpy`: the Pascal FillChar/Move work on VM cells, not bytes.
+- Docs: `components/clike/docs/clike_language_reference.md`, and the
+  per-language list in `components/pscal-core/docs/pscal_vm_builtins.md`.

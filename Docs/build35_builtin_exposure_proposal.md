@@ -1,9 +1,10 @@
 # Build 35: which Free Pascal parity builtins each front end sees (proposal, revision 2)
 
-Status: **proposal, awaiting the owner's approval** of which builtins each front
-end gets. The owner approved the Pascal documentation on 2026-12-12, and that
-work is done in the same change as this revision. Nothing has been enabled or
-renamed for any other front end.
+Status: **approved by the owner on 2026-12-12 and implemented** (section 9).
+The owner approved decisions 1 to 6 of section 8 as written, with Aether's four
+builtins released as Aether 1.2.1, and asked for every new builtin to be
+assessed for the effect table and for the critical-section routines to be
+tested outside Pascal.
 
 Revision 1 kept everything Pascal-only. The owner rejected that. This revision
 asks, builtin by builtin, whether each one fills a real gap in each language.
@@ -337,3 +338,28 @@ c. `clike/docs/clike_tutorial.md` line 152 uses `strcmp`, which CLike lacks.
    documented.
 6. **Fix 2d (effects) and verify 7b in build 35.** Recommend yes, under the "no
    release until issues are fixed" rule.
+
+## 9. What was done (2026-12-12)
+
+- **CLike and Rea** see the 37 names of decision 1 (`languageOnlyBuiltins` in
+  pscal-core `builtin.c`); CLike also `syserrormessage` and the aliases
+  `strcmp`, `strcasecmp`, `strerror`. A CLike program's own function of an
+  aliased C name (`strcmp`, `strlen`, ...) now keeps its own definition.
+  `assert` takes CLike's integer conditions. The `interlocked*` var-parameter
+  rule in the shared compiler no longer requires Pascal.
+- **BeginThread and the critical sections (7b)** are hidden by name from every
+  front end but Pascal (they have no dispatch id to hide): Rea says "not in
+  scope" and CLike "undefined function", tested in the Rea scope suite (`pascal_only_*`) and
+  `FpcLoweredNames`. A language-only routine hidden from a front end also
+  reports no effect there, so Aether's `assert(...)` keeps its SCOPE-001 hint.
+- **Effect table (7a):** all 25 Pascal-only builtins were assessed. Effectful:
+  `runerror`, `assert`, `getcurrentthreadid`, `closethread`, `threadswitch`,
+  the ten `interlocked*` (FX_PROC), `seek`, `filepos`, `settextbuf` (FX_IO);
+  the rest stay pure, listed in a comment by the table (heap, PChar, bit,
+  radix and comparison routines). `FpcEffectClasses` pins each class.
+- **Aether 1.2.1** (language 2026-12-12-1): `monotonic_ms` (FX_CLOCK),
+  `int_to_hex`, `int_to_bin`, `bit_count`, with did-you-mean hints from the
+  Pascal and C spellings; manual, CHANGELOG and builtin appendix updated.
+- **Docs:** CLike and Rea language references, the per-language list in
+  `pscal_vm_builtins.md`, and the rest of CLike's C-string work in the root
+  `TODO` (decision 4).

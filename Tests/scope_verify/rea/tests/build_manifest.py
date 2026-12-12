@@ -2117,6 +2117,91 @@ add({
     """,
 })
 
+add({
+    "id": "pascal_only_initcriticalsection",
+    "name": "initcriticalsection is Pascal's",
+    "category": "integration",
+    "description": "Pascal's compiler lowers initcriticalsection; it has no dispatch-table entry, so it is hidden from Rea by name.",
+    "expect": "compile_error",
+    "code": """
+        int main() {
+            int cs = 0;
+            initcriticalsection(cs);
+            return 0;
+        }
+    """,
+    "expected_stderr_substring": "identifier 'initcriticalsection' not in scope",
+    "failure_reason": "BeginThread and the critical sections are Pascal-only (build 35 exposure decision 6).",
+})
+
+add({
+    "id": "pascal_only_entercriticalsection",
+    "name": "entercriticalsection is Pascal's",
+    "category": "integration",
+    "description": "Pascal's compiler lowers entercriticalsection; it has no dispatch-table entry, so it is hidden from Rea by name.",
+    "expect": "compile_error",
+    "code": """
+        int main() {
+            int cs = 0;
+            entercriticalsection(cs);
+            return 0;
+        }
+    """,
+    "expected_stderr_substring": "identifier 'entercriticalsection' not in scope",
+    "failure_reason": "BeginThread and the critical sections are Pascal-only (build 35 exposure decision 6).",
+})
+
+add({
+    "id": "pascal_only_leavecriticalsection",
+    "name": "leavecriticalsection is Pascal's",
+    "category": "integration",
+    "description": "Pascal's compiler lowers leavecriticalsection; it has no dispatch-table entry, so it is hidden from Rea by name.",
+    "expect": "compile_error",
+    "code": """
+        int main() {
+            int cs = 0;
+            leavecriticalsection(cs);
+            return 0;
+        }
+    """,
+    "expected_stderr_substring": "identifier 'leavecriticalsection' not in scope",
+    "failure_reason": "BeginThread and the critical sections are Pascal-only (build 35 exposure decision 6).",
+})
+
+add({
+    "id": "pascal_only_donecriticalsection",
+    "name": "donecriticalsection is Pascal's",
+    "category": "integration",
+    "description": "Pascal's compiler lowers donecriticalsection; it has no dispatch-table entry, so it is hidden from Rea by name.",
+    "expect": "compile_error",
+    "code": """
+        int main() {
+            int cs = 0;
+            donecriticalsection(cs);
+            return 0;
+        }
+    """,
+    "expected_stderr_substring": "identifier 'donecriticalsection' not in scope",
+    "failure_reason": "BeginThread and the critical sections are Pascal-only (build 35 exposure decision 6).",
+})
+
+add({
+    "id": "pascal_only_beginthread",
+    "name": "BeginThread is Pascal's",
+    "category": "integration",
+    "description": "Pascal's compiler lowers BeginThread; Rea has spawn and CreateThread.",
+    "expect": "compile_error",
+    "code": """
+        void work() { }
+        int main() {
+            int t = beginthread(work);
+            return 0;
+        }
+    """,
+    "expected_stderr_substring": "not in scope",
+    "failure_reason": "BeginThread is Pascal-only (build 35 exposure decision 6).",
+})
+
 # ---------------------------------------------------------------------------
 # Emit manifest
 # ---------------------------------------------------------------------------
