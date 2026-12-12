@@ -211,6 +211,9 @@ Fourth step: element fields (`a[i].f`, `a[i].f := v`, what `with a[i] do`
 compiles to) and element forms through a pointer local (a `var` array
 parameter): Pascal n-body 1.9x, the Ruth-Aaron program 1.25x; also undoes
 orm8's 1.28x loss from sending every view pointer unfused.
+Fifth step: element-field addresses (`a[i].f op= v`, `a[i].arr[j] := v`),
+`GET_LOCAL_ADDRESS; GET_INDIRECT` as one load, field types remembered by the
+fused stores: Ruth-Aaron 1.27x more (sieve), pairs 1.1x.
 Not done yet from the list below: global scalar forms, record fields by
 offset (the by-name lookup still runs per access, through its hint), string
 concatenation into a local, a FOR-step instruction, element indices that
