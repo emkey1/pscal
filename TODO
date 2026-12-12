@@ -200,9 +200,12 @@ be better done now", and it helps Aether). First step landed 2026-12-12:
 17 load-time fused opcodes (VM manual §3.7): local op local/constant, the
 compare-and-branch and store-to-local forms of it, and stores to a local.
 Loops 1.4-1.5x in Pascal, CLike and Aether, fib 1.17-1.38x, sieve 1.3x.
-Not done yet from the list below: global forms, element load/store by a
-local index, record fields by offset, real (double) operands, string
-concatenation into a local, a FOR-step instruction.
+Second step, same day: element load and store by one or two local indices,
+the array in a local or global or reached through a typed pointer (4 more
+opcodes): matrix 2x, sieve 1.65x, orm8 and pairs 1.28x, ot7 1.23x.
+Not done yet from the list below: global scalar forms, record fields by
+offset, real (double) operands, string concatenation into a local, a
+FOR-step instruction, element indices that are not plain locals.
 
 Owner 2026-12-11: worth doing, but one more release goes out first. Gathering
 data before then is fine (opcode counts, benchmarks, profiles); changing the

@@ -16,8 +16,8 @@
 - **106 opcodes** in bytecode (`0x00`–`0x69`. VM 2.0 Phase 2b
   took it from 100/`0x63` to 104/`0x67`, `PUSH_TYPE_DEFAULT` (`0x68`)
   was appended in 2026-09 and `FORMAT_VALUE16` (`0x69`) in 2026-10), and
-  17 load-time fused opcodes after them (`0x6A`–`0x7A`, 2026-12;
-  `OPCODE_COUNT == 0x7B`) that only the VM writes and the verifier
+  21 load-time fused opcodes after them (`0x6A`–`0x7E`, 2026-12;
+  `OPCODE_COUNT == 0x7F`) that only the VM writes and the verifier
   rejects in bytecode: see §3.7. Opcode values are pinned explicit
   ordinals in `opcodes.def` (not implicit enum-declaration order — that
   changed back in Phase 1a specifically so append-only opcode additions no
@@ -364,8 +364,8 @@ each matching run of ordinary instructions. `-O0`, opcode profiling
 
 Only the first byte changes. The bytes after it are still the run's original
 instructions, so a jump into the middle of a run executes them as compiled.
-A handler that meets a case its fast path does not take (a type other than
-an integer, or a pointer against `nil` for `=`/`<>`; an overflow; a zero
+A handler that meets a case its fast path does not take (for the arithmetic
+forms a type other than an integer, or a pointer against `nil` for `=`/`<>`; an overflow; a zero
 divisor; a bad slot) executes the run unfused, starting with its first
 instruction, so its result and any error are those of the unfused code. For
 the same reason a fused opcode decodes and disassembles as the instruction
@@ -383,4 +383,18 @@ X is the run's second instruction: `GET_LOCAL b` (LOCAL), `CONSTANT k`
 | 0x74–0x78 `LOCAL_*_OP_STORE` | `GET_LOCAL a; X; OP; GET_LOCAL_ADDRESS c; SWAP; SET_INDIRECT` | `c := a OP x` |
 | 0x79 `STORE_LOCAL` | `GET_LOCAL_ADDRESS c; SWAP; SET_INDIRECT` | `c := pop` |
 | 0x7A `DUP_STORE_LOCAL_POP` | `DUP; GET_LOCAL_ADDRESS c; SWAP; SET_INDIRECT; POP` | `c := pop` (Aether's statement assignment) |
+| 0x7B `ELEMENT_LOAD_LOCAL` | `GET_LOCAL i; [GET_LOCAL j;] GET_LOCAL_ADDRESS a; LOAD_ELEMENT_VALUE n` | push `a[i]` or `a[i, j]` |
+| 0x7C `ELEMENT_LOAD_GLOBAL` | the same with `GET_GSLOT_ADDRESS g` | push `g[i]` or `g[i, j]` |
+| 0x7D `ELEMENT_STORE_LOCAL` | `GET_LOCAL i; [GET_LOCAL j;] GET_LOCAL_ADDRESS a; GET_ELEMENT_ADDRESS n; SWAP; SET_INDIRECT` | `a[i] := pop` or `a[i, j] := pop` |
+| 0x7E `ELEMENT_STORE_GLOBAL` | the same with `GET_GSLOT_ADDRESS g` | `g[i] := pop` or `g[i, j] := pop` |
+
+The element forms take one or two index locals (`n` is 1 or 2; the handler
+tells them apart by the run's third byte). Their fast path needs one running
+thread (with more, the array is read through a snapshot, as unfused), ordinal
+indices inside the bounds, and either an array of exactly `n` dimensions in
+the variable, or (Pascal, CLike, one index) a typed pointer into an array,
+`p[i]`. A store takes a scalar or packed-byte element, as
+`GET_ELEMENT_ADDRESS`'s own store shortcut does, and copies a shared static
+array first. Anything else, an index out of range included, runs unfused and
+reports there.
 
