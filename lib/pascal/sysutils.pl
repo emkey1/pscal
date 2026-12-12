@@ -93,8 +93,16 @@ function FormatDateTime(const FormatStr: string; DateTime: TDateTime): string;
 function DateToStr(DateTime: TDateTime): string;
 function TimeToStr(DateTime: TDateTime): string;
 function DateTimeToStr(DateTime: TDateTime): string;
+// Sleep pauses for the given milliseconds, as Free Pascal's; ^C still
+// interrupts it (it is Crt's Delay).
+procedure Sleep(Milliseconds: Cardinal);
 
 implementation
+
+procedure Sleep(Milliseconds: Cardinal);
+begin
+  Delay(Milliseconds);
+end;
 
 // --- Date/Time ---
 
