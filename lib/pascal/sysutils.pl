@@ -44,6 +44,9 @@ function StrToInt64Def(const S: string; ADefault: Int64): Int64;
 function StrToFloat(const S: string): Real;
 function StrToFloatDef(const S: string; ADefault: Real): Real;
 function FloatToStr(Value: Real): string;
+function CurrToStr(Value: Currency): string;
+function StrToCurr(const S: string): Currency;
+function StrToCurrDef(const S: string; ADefault: Currency): Currency;
 
 // --- Comparisons and tests ---
 // SameText compares without regard to case. IsNaN and IsInfinite (Math in
@@ -550,6 +553,41 @@ end;
 function FloatToStr(Value: Real): string;
 begin
   FloatToStr := Format('%.15g', [Value]);
+end;
+
+// A Currency's exact value with no trailing zeros: 3.25 is '3.25', 100 is
+// '100'.
+function CurrToStr(Value: Currency): string;
+var
+  T: string;
+begin
+  Str(Value:0:4, T);
+  while T[Length(T)] = '0' do
+    Delete(T, Length(T), 1);
+  if T[Length(T)] = '.' then
+    Delete(T, Length(T), 1);
+  CurrToStr := T;
+end;
+
+function StrToCurr(const S: string): Currency;
+var
+  R: Real;
+begin
+  R := 0.0;
+  if not TryStrToFloat(S, R) then
+    raise EConvertError.Create('''' + S + ''' is not a valid floating point value');
+  StrToCurr := R;
+end;
+
+function StrToCurrDef(const S: string; ADefault: Currency): Currency;
+var
+  R: Real;
+begin
+  R := 0.0;
+  if TryStrToFloat(S, R) then
+    StrToCurrDef := R
+  else
+    StrToCurrDef := ADefault;
 end;
 
 function SameText(const S1, S2: string): Boolean;
