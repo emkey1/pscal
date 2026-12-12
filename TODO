@@ -193,7 +193,16 @@ In short, GCC’s extended 128-bit scalars and the family of unsigned C integers
 Testing: not run (QA review only).
 
 ---
-VM speed: register-style and wider instructions (after the release that follows V.1R35's)
+VM speed: register-style and wider instructions
+
+Owner 2026-12-12: do it now, not after the release ("useful work that would
+be better done now", and it helps Aether). First step landed 2026-12-12:
+17 load-time fused opcodes (VM manual §3.7): local op local/constant, the
+compare-and-branch and store-to-local forms of it, and stores to a local.
+Loops 1.4-1.5x in Pascal, CLike and Aether, fib 1.17-1.38x, sieve 1.3x.
+Not done yet from the list below: global forms, element load/store by a
+local index, record fields by offset, real (double) operands, string
+concatenation into a local, a FOR-step instruction.
 
 Owner 2026-12-11: worth doing, but one more release goes out first. Gathering
 data before then is fine (opcode counts, benchmarks, profiles); changing the

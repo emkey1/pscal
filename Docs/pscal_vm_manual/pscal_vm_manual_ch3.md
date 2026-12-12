@@ -13,9 +13,12 @@
 
 ### 3.0 ISA Conventions
 
-- **106 opcodes** (`0x00`–`0x69`; `OPCODE_COUNT == 0x6A`. VM 2.0 Phase 2b
+- **106 opcodes** in bytecode (`0x00`–`0x69`. VM 2.0 Phase 2b
   took it from 100/`0x63` to 104/`0x67`, `PUSH_TYPE_DEFAULT` (`0x68`)
-  was appended in 2026-09 and `FORMAT_VALUE16` (`0x69`) in 2026-10). Opcode values are pinned explicit
+  was appended in 2026-09 and `FORMAT_VALUE16` (`0x69`) in 2026-10), and
+  17 load-time fused opcodes after them (`0x6A`–`0x7A`, 2026-12;
+  `OPCODE_COUNT == 0x7B`) that only the VM writes and the verifier
+  rejects in bytecode: see §3.7. Opcode values are pinned explicit
   ordinals in `opcodes.def` (not implicit enum-declaration order — that
   changed back in Phase 1a specifically so append-only opcode additions no
   longer renumber the whole page). `PSCAL_VM_VERSION` (Chapter 2) still
@@ -349,3 +352,35 @@ constant-pool index. See Chapter 2 §2.2.)
 
 Every width in that dump is predicted exactly by the encoding column of the
 tables above — which is the test this chapter's tables were built to pass.
+
+### 3.7 Load-time fused instructions (superinstructions)
+
+These opcodes never appear in a `.bc` file or the bytecode cache: no compiler
+emits them, and the verifier rejects them. When a chunk is first prepared for
+execution (`interpretBytecode`, after the cache is written and before the
+code is protected), `vmFuseChunk` writes one over the first opcode byte of
+each matching run of ordinary instructions. `-O0`, opcode profiling
+(`EXSH_PROFILE_OPCODES`) and instruction tracing skip the pass.
+
+Only the first byte changes. The bytes after it are still the run's original
+instructions, so a jump into the middle of a run executes them as compiled.
+A handler that meets a case its fast path does not take (a type other than
+an integer, or a pointer against `nil` for `=`/`<>`; an overflow; a zero
+divisor; a bad slot) executes the run unfused, starting with its first
+instruction, so its result and any error are those of the unfused code. For
+the same reason a fused opcode decodes and disassembles as the instruction
+it replaced (`pscalFusedFirstOpcode`).
+
+X is the run's second instruction: `GET_LOCAL b` (LOCAL), `CONSTANT k`
+(CONST), `CONSTANT16 K` (CONST16), `CONST_1` (ONE) or `PUSH_IMMEDIATE_INT8 i`
+(IMM8). OP is read from the run: `ADD`, `SUBTRACT`, `MULTIPLY`, `INT_DIV`,
+`MOD` or a comparison; the jump forms take only comparisons.
+
+| Opcodes | Run | Effect |
+|---------|-----|--------|
+| 0x6A–0x6E `LOCAL_{LOCAL,CONST,CONST16,ONE,IMM8}_OP` | `GET_LOCAL a; X; OP` | push `a OP x` |
+| 0x6F–0x73 `LOCAL_*_CMP_JUMP` | `GET_LOCAL a; X; CMP; JUMP_IF_FALSE j` | branch unless `a CMP x` |
+| 0x74–0x78 `LOCAL_*_OP_STORE` | `GET_LOCAL a; X; OP; GET_LOCAL_ADDRESS c; SWAP; SET_INDIRECT` | `c := a OP x` |
+| 0x79 `STORE_LOCAL` | `GET_LOCAL_ADDRESS c; SWAP; SET_INDIRECT` | `c := pop` |
+| 0x7A `DUP_STORE_LOCAL_POP` | `DUP; GET_LOCAL_ADDRESS c; SWAP; SET_INDIRECT; POP` | `c := pop` (Aether's statement assignment) |
+
