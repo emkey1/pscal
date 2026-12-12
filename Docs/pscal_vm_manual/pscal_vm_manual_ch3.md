@@ -16,8 +16,8 @@
 - **106 opcodes** in bytecode (`0x00`–`0x69`. VM 2.0 Phase 2b
   took it from 100/`0x63` to 104/`0x67`, `PUSH_TYPE_DEFAULT` (`0x68`)
   was appended in 2026-09 and `FORMAT_VALUE16` (`0x69`) in 2026-10), and
-  23 load-time fused opcodes after them (`0x6A`–`0x80`, 2026-12;
-  `OPCODE_COUNT == 0x81`) that only the VM writes and the verifier
+  31 load-time fused opcodes after them (`0x6A`–`0x88`, 2026-12;
+  `OPCODE_COUNT == 0x89`) that only the VM writes and the verifier
   rejects in bytecode: see §3.7. Opcode values are pinned explicit
   ordinals in `opcodes.def` (not implicit enum-declaration order — that
   changed back in Phase 1a specifically so append-only opcode additions no
@@ -395,6 +395,9 @@ only into a slot already of the result's type.
 | 0x7E `ELEMENT_STORE_GLOBAL` | the same with `GET_GSLOT_ADDRESS g` | `g[i] := pop` or `g[i, j] := pop` |
 | 0x7F `TOP_LOCAL_OP` | `GET_LOCAL b; OP [; SET_LOCAL c]` | top `:= top OP b` (or `c :=` it) |
 | 0x80 `TOP_CONST_OP` | `CONSTANT k; OP [; SET_LOCAL c]` | top `:= top OP k` (or `c :=` it) |
+| 0x81–0x82 `ELEMENT_{LOAD,STORE}_PTR` | the element forms with `GET_LOCAL p` (a pointer to the array, as a `var` parameter) as the base | `p^[i]` / `p^[i] := pop` |
+| 0x83–0x85 `ELEMFIELD_LOAD_{LOCAL,GLOBAL,PTR}` | an element form's indices and base; `GET_ELEMENT_ADDRESS n; LOAD_FIELD_VALUE_BY_NAME[16] f` | push `a[i].f` |
+| 0x86–0x88 `ELEMFIELD_STORE_{LOCAL,GLOBAL,PTR}` | ...; `GET_ELEMENT_ADDRESS n; GET_FIELD_ADDRESS[16] f; SWAP; SET_INDIRECT` | `a[i].f := pop` (a scalar field; others run unfused) |
 
 The element forms take one or two index locals (`n` is 1 or 2; the handler
 tells them apart by the run's third byte). Their fast path needs one running

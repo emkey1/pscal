@@ -207,8 +207,12 @@ Third step: Double operands and `/` in the arithmetic forms, `OP; SET_LOCAL`
 stores, and two forms whose left operand is on the stack (`x OP local`,
 `x OP constant`): Aether float loop 1.75x, Pascal n-body 1.1x, loops 1.1x;
 fib about 2% slower (the bigger fused runners), accepted.
+Fourth step: element fields (`a[i].f`, `a[i].f := v`, what `with a[i] do`
+compiles to) and element forms through a pointer local (a `var` array
+parameter): Pascal n-body 1.9x, the Ruth-Aaron program 1.25x; also undoes
+orm8's 1.28x loss from sending every view pointer unfused.
 Not done yet from the list below: global scalar forms, record fields by
-offset (Pascal's by-name field loads after an element, `b[i].x`), string
+offset (the by-name lookup still runs per access, through its hint), string
 concatenation into a local, a FOR-step instruction, element indices that
 are not plain locals.
 
