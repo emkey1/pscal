@@ -33,7 +33,7 @@
  * (its note there says why); move this with it when a type is appended. The
  * bound used to be TYPE_THREAD, which rejected every type after it, so an
  * Aether function returning Text failed as "proc values out of range". */
-#define ASM_LAST_VAR_TYPE TYPE_CHANNEL
+#define ASM_LAST_VAR_TYPE TYPE_CURRENCY  /* the last VarType (core/var_type.h) */
 
 static const char *PSCALASM_USAGE =
     "Usage: pscalasm <assembly.txt|-> <output.pbc>\n"
@@ -63,6 +63,7 @@ typedef struct {
     int var_type;
     int token_type; /* -1: no token */
     char *text;
+    char *display;  /* the name as declared, or NULL */
 } ParsedTypeLink;
 
 typedef struct {
@@ -213,6 +214,7 @@ static void freeParsedAsmProgram(ParsedAsmProgram *program) {
             for (int p = 0; proc->params && p < proc->param_count; ++p) {
                 for (int k = 0; k < proc->params[p].chain_len; ++k) {
                     free(proc->params[p].chain[k].text);
+                    free(proc->params[p].chain[k].display);
                 }
             }
             free(proc->params);
@@ -1197,9 +1199,114 @@ static int parseAsmArrayValue(const char **cursor, Value *value_out) {
 
 /* One case per type core/cache.c's writeValue() serializes: the payloads
  * pscald's emitAsmV2ValuePayload() writes for each. */
+/* `fields N pack P overlay O [overlay data] (field ...)*`, as pscald's
+ * emitAsmV2ValuePayload writes a TYPE_RECORD constant. */
+static int parseAsmRecordValue(const char **cursor, Value *value_out) {
+    Value v = {0};
+    v.type = TYPE_RECORD;
+    if (consumeWordIf(cursor, "null")) {
+        pscalValueSetHeapPtrBits(&v, NULL);
+        *value_out = v;
+        return 1;
+    }
+    long long count = 0, pack = 0, has_ov = 0;
+    if (!consumeWordIf(cursor, "fields") || !parseLongLongToken(cursor, &count) ||
+        !consumeWordIf(cursor, "pack") || !parseLongLongToken(cursor, &pack) ||
+        !consumeWordIf(cursor, "overlay") || !parseLongLongToken(cursor, &has_ov) ||
+        count < 0 || count > 1000000 || pack < 0 || pack > 255) {
+        return 0;
+    }
+    long long active = -1, nbytes = 0, nfields = 0;
+    if (has_ov) {
+        if (!parseLongLongToken(cursor, &active) || !parseLongLongToken(cursor, &nbytes) ||
+            !parseLongLongToken(cursor, &nfields) || nfields < 0 || nfields > count ||
+            nbytes < 0 || nbytes > (1LL << 30) || active >= count) {
+            return 0;
+        }
+    }
+    size_t extra = has_ov ? recordOverlayAllocSize((uint32_t)nfields, (uint32_t)nbytes) : 0;
+    RecordObj *r = pscalRecordObjAllocateRaw((uint32_t)count, extra);
+    r->pack_align = (uint8_t)pack;
+    pscalValueSetHeapPtrBits(&v, r);
+    int ok = 1;
+    if (has_ov) {
+        r->has_overlay = 1;
+        RecordOverlay *ov = recordOverlayOf(r);
+        ov->active = (int32_t)active;
+        ov->nbytes = (uint32_t)nbytes;
+        ov->nfields = (uint32_t)nfields;
+        int32_t *offs = recordOverlayOffsets(ov);
+        int32_t *sizes = recordOverlaySizes(ov);
+        uint8_t *bytes = recordOverlayBytes(ov);
+        long long n = 0;
+        for (long long k = 0; ok && k < nfields; ++k) { ok = parseLongLongToken(cursor, &n); offs[k] = (int32_t)n; }
+        for (long long k = 0; ok && k < nfields; ++k) { ok = parseLongLongToken(cursor, &n); sizes[k] = (int32_t)n; }
+        for (long long k = 0; ok && k < nbytes; ++k) {
+            ok = parseLongLongToken(cursor, &n) && n >= 0 && n <= 255;
+            bytes[k] = (uint8_t)n;
+        }
+    }
+    for (long long i = 0; ok && i < count; ++i) {
+        FieldValue *d = &r->field_block[i];
+        d->storage = &d->value;
+        d->value.type = TYPE_VOID;
+        if (!consumeWordIf(cursor, "field")) { ok = 0; break; }
+        if (!consumeWordIf(cursor, "none")) {
+            char *name = NULL;
+            if (!parseQuotedStringToken(cursor, &name)) { ok = 0; break; }
+            d->name = pscalInternName(name);
+            free(name);
+        }
+        long long decl = 0, slot = 0, vshared = 0, vsec = 0, varm = 0, ovidx = 0, owner = -1;
+        if (!parseLongLongToken(cursor, &decl) || !parseLongLongToken(cursor, &slot) ||
+            !parseLongLongToken(cursor, &vshared) || !parseLongLongToken(cursor, &vsec) ||
+            !parseLongLongToken(cursor, &varm) || !parseLongLongToken(cursor, &ovidx) ||
+            ovidx < 0 || ovidx > nfields) {
+            ok = 0;
+            break;
+        }
+        d->declared_type = (VarType)decl;
+        d->slot_index = (int)slot;
+        d->variant_shared = vshared != 0;
+        d->variant_section = (uint16_t)vsec;
+        d->variant_arm = (uint16_t)varm;
+        d->overlay_index = (uint16_t)ovidx;
+        if (!consumeWordIf(cursor, "none")) {
+            char *json = NULL;
+            if (!parseQuotedStringToken(cursor, &json)) { ok = 0; break; }
+            /* Like the cache's copy, it lives for the process. */
+            d->type_def = loadASTFromJSONExact(json);
+            free(json);
+            if (!d->type_def) { ok = 0; break; }
+        }
+        if (!parseLongLongToken(cursor, &owner)) { ok = 0; break; }
+        if (owner >= 0) {
+            if (owner >= i || !r->field_block[owner].owns_storage) { ok = 0; break; }
+            d->storage = &r->field_block[owner].value;
+            d->owns_storage = false;
+            continue;
+        }
+        long long vt = 0;
+        if (!parseLongLongToken(cursor, &vt) || !parseAsmConstantValue((VarType)vt, cursor, &d->value)) {
+            ok = 0;
+            break;
+        }
+        d->owns_storage = true;
+    }
+    if (!ok) {
+        freeValue(&v);
+        return 0;
+    }
+    *value_out = v;
+    return 1;
+}
+
 static int parseAsmConstantValue(VarType type, const char **cursor, Value *value_out) {
     if (type == TYPE_ARRAY) {
         return parseAsmArrayValue(cursor, value_out);
+    }
+    if (type == TYPE_RECORD) {
+        return parseAsmRecordValue(cursor, value_out);
     }
 
     Value v = {0};
@@ -1219,6 +1326,14 @@ static int parseAsmConstantValue(VarType type, const char **cursor, Value *value
                 return 0;
             }
             SET_INT_VALUE(&v, n);
+            break;
+        }
+        case TYPE_CURRENCY: {
+            long long n = 0;
+            if (!parseLongLongToken(cursor, &n)) {
+                return 0;
+            }
+            v.bits = (uint64_t)n;
             break;
         }
         case TYPE_UINT8:
@@ -1993,6 +2108,12 @@ static int parsePscalasm2(const char *input_text, ParsedAsmProgram *program) {
                 param->chain[k].token_type = (int)tt;
                 param->chain[k].text = text;
                 param->chain_len = k + 1;
+                if (consumeWordIf(&cursor, "display") &&
+                    !parseQuotedStringToken(&cursor, &param->chain[k].display)) {
+                    fprintf(stderr, "pscalasm:%d: invalid param type display name.\n", line_number);
+                    free(copy);
+                    return -1;
+                }
             }
             param->is_set = true;
             continue;
@@ -2353,6 +2474,7 @@ static Symbol *makeProcedureSymbol(const ParsedProcedure *parsed) {
                 Token *tok = NULL;
                 if (link->token_type >= 0) {
                     tok = newToken((TokenType)link->token_type, link->text ? link->text : "", 0, 0);
+                    if (tok && link->display && link->display[0]) tok->display = pscalInternName(link->display);
                 }
                 AST *node = newASTNode((ASTNodeType)link->node_type, tok);
                 if (tok) freeToken(tok);

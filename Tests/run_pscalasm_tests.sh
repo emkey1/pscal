@@ -10,6 +10,9 @@ PASCAL_BIN="$ROOT_DIR/build/bin/pascal"
 CLIKE_BIN="$ROOT_DIR/build/bin/clike"
 REA_BIN="$ROOT_DIR/build/bin/rea"
 AETHER_BIN="$ROOT_DIR/build/bin/aether"
+# Pascal fixtures that use SysUtils find this checkout's units, not whatever
+# an installed pascal would pick.
+export PASCAL_LIB_DIR="${PASCAL_LIB_DIR:-$ROOT_DIR/lib/pascal}"
 
 . "$SCRIPT_DIR/tools/harness_utils.sh"
 harness_init
@@ -1198,6 +1201,19 @@ run_real_source_roundtrip_tests() {
         "$REA_BIN" \
         "components/rea/tests/rea/array_literal_init.rea" \
         "rea" \
+        "in_place"
+
+    # Record constants (each argument's TVarRec, pooled for an `array of
+    # const` call), a Currency constant and parameter types spelled with
+    # capitals (a token's display name), which pscald's `record` form,
+    # `const ... 34` and `display` carry.
+    run_real_source_roundtrip_test \
+        "pscalasm_source_roundtrip_pascal_array_of_const" \
+        "source->bytecode cache round-trip (pascal array of const)" \
+        "pascal" \
+        "$PASCAL_BIN" \
+        "components/pascal/tests/Pascal/FpcArrayOfConstKinds" \
+        "pas" \
         "in_place"
 
     # Every constant kind and procedure type pscald or pscalasm used to

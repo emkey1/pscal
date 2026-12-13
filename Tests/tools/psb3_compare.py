@@ -43,6 +43,9 @@ def skip_ast(data, pos):
         pos += 4  # token type
         length, pos = psb3.decode_varint(data, pos)
         pos += length
+        # Since format 8, the identifier's source spelling the same way.
+        length, pos = psb3.decode_varint(data, pos)
+        pos += length
     pos += 4  # i_val
     for _ in range(3):  # left, right, extra
         pos = skip_ast(data, pos)

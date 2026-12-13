@@ -188,7 +188,7 @@ static AST* parse_ast_object(J* j) {
             free(v);
         } else if (strcmp(key, "token") == 0) {
             if (!expect(j, '{')) { free(key); free(kids); return NULL; }
-            char* ttype = NULL; char* tvalue = NULL;
+            char* ttype = NULL; char* tvalue = NULL; char* tdisplay = NULL;
             while (1) {
                 skip_ws(j);
                 if (expect(j, '}')) break;
@@ -199,6 +199,9 @@ static AST* parse_ast_object(J* j) {
                     ttype = parse_string(j);
                 } else if (strcmp(k2, "value") == 0) {
                     tvalue = parse_string(j);
+                } else if (strcmp(k2, "display") == 0) {
+                    free(tdisplay);
+                    tdisplay = parse_string(j);
                 } else {
                     // unknown field; skip value generically
                     if (peek(j) == '"') {
@@ -229,8 +232,9 @@ static AST* parse_ast_object(J* j) {
             if (ttype || tvalue) {
                 TokenType tt = ttype ? tokenTypeFromString(ttype) : TOKEN_IDENTIFIER;
                 tok = newToken(tt, tvalue ? tvalue : NULL, 0, 0);
+                if (tok && tdisplay && tdisplay[0]) tok->display = pscalInternName(tdisplay);
             }
-            free(ttype); free(tvalue);
+            free(ttype); free(tvalue); free(tdisplay);
         } else if (strcmp(key, "var_type_annotated") == 0) {
             char* v = parse_string(j); vtype = v ? varTypeFromString(v) : TYPE_UNKNOWN; free(v);
             have_vtype = 1;

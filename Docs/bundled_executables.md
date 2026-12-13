@@ -67,17 +67,6 @@ The trailer records which frontend wrote the bundle and a hash of the
 bytecode; a bundle that was truncated or edited is refused with a message
 rather than run.
 
-## What cannot be bundled yet
-
-A program whose compiled constants include a record value cannot be
-written to bytecode at all yet, so `--bundle` refuses it and names the type
-("the program has a RECORD value (a constant) that bytecode files cannot
-hold yet"). In Pascal that is any call passing a non-empty `array of const`
-to a routine of the program's or a unit's (`procedure Log(const Args: array
-of const)` called as `Log([x])`): the compiler pools TVarRec records for it.
-The same programs also miss the bytecode cache on every run and cannot be
-written with `--emit-bytecode`.
-
 ## macOS code signing
 
 Appending data leaves the frontend's existing signature in place but no

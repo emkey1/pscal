@@ -288,6 +288,8 @@ payload, all little-endian:
 | `TYPE_SET` | `set_size` as `i32le`, then that many `u64le` members |
 | `TYPE_ARRAY` | `dims` as `i32le`, `element_type` as `u32le`, per-dim `(lb, ub)` as `i32le` pairs, then elements recursively via `writeValue` |
 | `TYPE_POINTER` | delegated to `writePointerValue`/`readPointerValue`, a kind byte: 0=no pointer object, 1=embedded `ShellCompiledFunction`, 2=owned C string, 3=opaque address, 4=nil pointer followed by its base type AST (`writeAst`, a single `0` byte when untyped) |
+| `TYPE_CURRENCY` | its raw `bits` (a scaled Int64) as `u64le` |
+| `TYPE_RECORD` | `writeRecordValue`/`readRecordValue`: presence byte, `field_count` `u32le`, `pack_align` `u8`, overlay flag `u8`; with an overlay its `active` `i32le`, `nbytes` and `nfields` `u32le`, `nfields` offsets and sizes (`i32le`) and the bytes; then per field a name (presence byte + varint string), `declared_type` `u32le`, `slot_index` `i32le`, `variant_shared` `u8`, `variant_section`/`variant_arm`/`overlay_index` `u16le`, its type (`writeAst`), and `owner` `i32le`: an earlier field whose storage it shares, or `-1` followed by the field's value |
 
 An array stores as many elements as the product of its dimension spans, and
 none when it has no dimensions: an empty dynamic array such as Aether's `[]`

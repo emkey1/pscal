@@ -188,6 +188,11 @@ static void printAstJsonExact(FILE *out, const AST *node) {
         printJsonString(out, tokenTypeToString(node->token->type));
         fputs(",\"value\":", out);
         printJsonString(out, node->token->value);
+        /* The name as declared (cGreen for cgreen), which the cache keeps. */
+        if (node->token->display) {
+            fputs(",\"display\":", out);
+            printJsonString(out, node->token->display);
+        }
         fputc('}', out);
     }
     fputs(",\"var_type_annotated\":", out);
@@ -393,6 +398,10 @@ static int emitAsmV2ValuePayload(FILE *out, const Value *value) {
         case TYPE_UINT64:
             fprintf(out, " %llu", VAL_UINT(*value));
             break;
+        case TYPE_CURRENCY:
+            /* Its raw bits, a scaled Int64, as the cache stores them. */
+            fprintf(out, " %lld", (long long)(int64_t)value->bits);
+            break;
         case TYPE_FLOAT:
         case TYPE_DOUBLE:
         case TYPE_LONG_DOUBLE:
@@ -581,6 +590,71 @@ static int emitAsmV2ValuePayload(FILE *out, const Value *value) {
             }
             break;
         }
+        case TYPE_RECORD: {
+            /* A pooled record (a Pascal `array of const` argument's TVarRec
+             * elements, a typed record constant): the same fields as the
+             * cache's writeRecordValue, in the same order. */
+            RecordObj *r = PSCAL_VALUE_PTR(*value, RecordObj);
+            if (!r) {
+                fprintf(out, " null");
+                break;
+            }
+            RecordOverlay *ov = recordOverlayOf(r);
+            fprintf(out, " fields %u pack %u overlay %d", (unsigned)r->field_count,
+                    (unsigned)r->pack_align, ov ? 1 : 0);
+            if (ov) {
+                fprintf(out, " %d %u %u", (int)ov->active, (unsigned)ov->nbytes, (unsigned)ov->nfields);
+                int32_t *offs = recordOverlayOffsets(ov);
+                int32_t *sizes = recordOverlaySizes(ov);
+                uint8_t *bytes = recordOverlayBytes(ov);
+                for (uint32_t k = 0; k < ov->nfields; ++k) fprintf(out, " %d", (int)offs[k]);
+                for (uint32_t k = 0; k < ov->nfields; ++k) fprintf(out, " %d", (int)sizes[k]);
+                for (uint32_t k = 0; k < ov->nbytes; ++k) fprintf(out, " %u", (unsigned)bytes[k]);
+            }
+            for (uint32_t i = 0; i < r->field_count; ++i) {
+                const FieldValue *f = &r->field_block[i];
+                fprintf(out, " field ");
+                if (f->name) printEscapedQuoted(out, f->name);
+                else fprintf(out, "none");
+                fprintf(out, " %d %d %d %u %u %u", (int)f->declared_type, f->slot_index,
+                        f->variant_shared ? 1 : 0, (unsigned)f->variant_section,
+                        (unsigned)f->variant_arm, (unsigned)(ov ? f->overlay_index : 0));
+                if (f->type_def) {
+                    char *json = NULL;
+                    if (!astToJsonString(f->type_def, &json)) {
+                        fprintf(stderr, "pscald: failed to emit a record field's type in --emit-asm.\n");
+                        return 0;
+                    }
+                    fputc(' ', out);
+                    printEscapedQuoted(out, json);
+                    free(json);
+                } else {
+                    fprintf(out, " none");
+                }
+                /* The earlier field whose storage this one shares, or -1. */
+                int owner = -1;
+                const Value *storage = fieldValueStorageConst(f);
+                if (!f->owns_storage) {
+                    uintptr_t base = (uintptr_t)r->field_block;
+                    uintptr_t at = (uintptr_t)storage;
+                    if (at >= base && at < (uintptr_t)f &&
+                        (at - base) % sizeof(FieldValue) == offsetof(FieldValue, value)) {
+                        size_t j = (at - base) / sizeof(FieldValue);
+                        if (r->field_block[j].owns_storage) owner = (int)j;
+                    }
+                }
+                fprintf(out, " %d", owner);
+                if (owner < 0) {
+                    if (!storage) {
+                        fprintf(stderr, "pscald: record constant field without a value.\n");
+                        return 0;
+                    }
+                    fprintf(out, " %d", (int)storage->type);
+                    if (!emitAsmV2ValuePayload(out, storage)) return 0;
+                }
+            }
+            break;
+        }
         default:
             fprintf(stderr, "pscald: unsupported constant type in --emit-asm: %s\n",
                     varTypeToString(value->type));
@@ -618,6 +692,10 @@ static void emitAsmV2ParamType(FILE *out, const AST *node) {
         fprintf(out, " %d %d %d ", (int)t->type, (int)t->var_type,
                 t->token ? (int)t->token->type : -1);
         printEscapedQuoted(out, (t->token && t->token->value) ? t->token->value : "");
+        if (t->token && t->token->display) {
+            fprintf(out, " display ");
+            printEscapedQuoted(out, t->token->display);
+        }
     }
 }
 
