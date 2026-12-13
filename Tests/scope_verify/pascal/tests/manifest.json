@@ -296,12 +296,12 @@
     },
     {
       "id": "const_shadow_local_overrides_global",
-      "name": "Inner constant redefinition persists globally",
+      "name": "Inner constant shadows the global one inside its routine only",
       "category": "const_scope",
-      "description": "Re-declaring a constant inside a routine updates the global binding in this front-end.",
+      "description": "A constant re-declared inside a routine hides the global one there; after the routine the global value is back, as in Free Pascal.",
       "expect": "runtime_ok",
       "code": "program ConstShadow;\nconst\n  Base = 2;\n\nprocedure Show;\nconst\n  Base = 5;\nbegin\n  writeln('inner=', Base);\nend;\n\nbegin\n  Show;\n  writeln('outer=', Base);\nend.",
-      "expected_stdout": "inner=5\nouter=5"
+      "expected_stdout": "inner=5\nouter=2"
     },
     {
       "id": "const_nested_expression_uses_outer",
@@ -314,13 +314,13 @@
     },
     {
       "id": "const_leak_error",
-      "name": "Local constant remains visible outside",
+      "name": "Local constant is not visible outside its routine",
       "category": "const_scope",
-      "description": "Constants declared inside a routine continue to be accessible globally in the current implementation.",
-      "expect": "runtime_ok",
+      "description": "A constant declared inside a routine is unknown after it, as in Free Pascal (Identifier not found).",
+      "expect": "compile_error",
       "code": "program ConstLeak;\n\nprocedure Maker;\nconst\n  Hidden = 4;\nbegin\n  writeln('hidden=', Hidden);\nend;\n\nbegin\n  Maker;\n  writeln(Hidden);\nend.",
-      "expected_stdout": "hidden=4\n4",
-      "failure_reason": "Document the existing constant-leak behaviour so regressions are caught."
+      "expected_stderr_substring": "Undefined variable 'hidden'",
+      "failure_reason": "A routine's constant ends with the routine; reading it from the main program is a compile error."
     },
     {
       "id": "const_parameter_expression_compile_error",
@@ -414,7 +414,7 @@
       "description": "Integration scenario combining shadowed constants, local types, and nested routines.",
       "expect": "runtime_ok",
       "code": "program IntegrationScopeMix;\nconst\n  Factor = 2;\ntype\n  PInfo = ^TInfo;\n  TInfo = record\n    Value: Integer;\n  end;\n\nprocedure Compute(start: Integer);\nconst\n  Factor = 3;\ntype\n  PLocalInfo = ^TLocalInfo;\n  TLocalInfo = record\n    Value: Integer;\n    Total: Integer;\n  end;\nvar\n  info: PLocalInfo;\n  step: Integer;\n  runningTotal: Integer;\n\n  procedure AddStep(multiplier: Integer);\n  begin\n    runningTotal := runningTotal + multiplier * start;\n  end;\n\nbegin\n  new(info);\n  info^.Value := start;\n  runningTotal := 0;\n  for step := 1 to Factor do\n  begin\n    AddStep(step);\n  end;\n  info^.Total := runningTotal;\n  writeln('inner_total=', info^.Total);\n  writeln('local_factor=', Factor);\nend;\n\nvar\n  summary: PInfo;\nbegin\n  new(summary);\n  summary^.Value := 4;\n  Compute(2);\n  writeln('outer_scaled=', summary^.Value * Factor);\nend.",
-      "expected_stdout": "inner_total=12\nlocal_factor=3\nouter_scaled=12"
+      "expected_stdout": "inner_total=12\nlocal_factor=3\nouter_scaled=8"
     },
     {
       "id": "thread_wrappers_named_and_pool",

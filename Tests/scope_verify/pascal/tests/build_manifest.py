@@ -1045,9 +1045,9 @@ add({
 
 add({
     "id": "const_shadow_local_overrides_global",
-    "name": "Inner constant redefinition persists globally",
+    "name": "Inner constant shadows the global one inside its routine only",
     "category": "const_scope",
-    "description": "Re-declaring a constant inside a routine updates the global binding in this front-end.",
+    "description": "A constant re-declared inside a routine hides the global one there; after the routine the global value is back, as in Free Pascal.",
     "expect": "runtime_ok",
     "code": """
         program ConstShadow;
@@ -1068,7 +1068,7 @@ add({
     """,
     "expected_stdout": """
         inner=5
-        outer=5
+        outer=2
     """,
 })
 
@@ -1103,10 +1103,10 @@ add({
 
 add({
     "id": "const_leak_error",
-    "name": "Local constant remains visible outside",
+    "name": "Local constant is not visible outside its routine",
     "category": "const_scope",
-    "description": "Constants declared inside a routine continue to be accessible globally in the current implementation.",
-    "expect": "runtime_ok",
+    "description": "A constant declared inside a routine is unknown after it, as in Free Pascal (Identifier not found).",
+    "expect": "compile_error",
     "code": """
         program ConstLeak;
 
@@ -1122,11 +1122,8 @@ add({
           writeln(Hidden);
         end.
     """,
-    "expected_stdout": """
-        hidden=4
-        4
-    """,
-    "failure_reason": "Document the existing constant-leak behaviour so regressions are caught.",
+    "expected_stderr_substring": "Undefined variable 'hidden'",
+    "failure_reason": "A routine's constant ends with the routine; reading it from the main program is a compile error.",
 })
 
 add({
@@ -1483,7 +1480,7 @@ add({
     "expected_stdout": """
         inner_total=12
         local_factor=3
-        outer_scaled=12
+        outer_scaled=8
     """,
 })
 
