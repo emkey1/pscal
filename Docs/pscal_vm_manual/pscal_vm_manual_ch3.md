@@ -16,8 +16,8 @@
 - **106 opcodes** in bytecode (`0x00`–`0x69`. VM 2.0 Phase 2b
   took it from 100/`0x63` to 104/`0x67`, `PUSH_TYPE_DEFAULT` (`0x68`)
   was appended in 2026-09 and `FORMAT_VALUE16` (`0x69`) in 2026-10), and
-  36 load-time fused opcodes after them (`0x6A`–`0x8D`, 2026-12;
-  `OPCODE_COUNT == 0x8E`) that only the VM writes and the verifier
+  38 load-time fused opcodes after them (`0x6A`–`0x8F`, 2026-12;
+  `OPCODE_COUNT == 0x90`) that only the VM writes and the verifier
   rejects in bytecode: see §3.7. Opcode values are pinned explicit
   ordinals in `opcodes.def` (not implicit enum-declaration order — that
   changed back in Phase 1a specifically so append-only opcode additions no
@@ -401,6 +401,8 @@ only into a slot already of the result's type.
 | 0x89–0x8B `ELEMFIELD_ADDR_{LOCAL,GLOBAL,PTR}` | ...; `GET_ELEMENT_ADDRESS n; GET_FIELD_ADDRESS[16] f` | push `@a[i].f`, as `GET_FIELD_ADDRESS` would (a dynamic array runs unfused) |
 | 0x8C `LOCAL_ADDR_LOAD` | `GET_LOCAL_ADDRESS s; GET_INDIRECT` | push `s` (an inline scalar) |
 | 0x8D `RESET_LOCAL_CONST` | `RESET_LOCAL s; CONSTANT[16] k \| CONST_0 \| CONST_1; SET_LOCAL s` | `s := k` (an inline scalar constant) |
+| 0x8E `LOCAL_FIELD_LOAD` | `GET_LOCAL_ADDRESS s; LOAD_FIELD_VALUE_BY_NAME[16] f` | push `s.f`, `s` a record in a local slot (no pointer made) |
+| 0x8F `LOCAL_FIELD_STORE` | `GET_LOCAL_ADDRESS s; GET_FIELD_ADDRESS[16] f; SWAP; SET_INDIRECT` | `s.f := pop` (a scalar field) |
 
 The element forms take one or two index locals (`n` is 1 or 2; the handler
 tells them apart by the run's third byte). Their fast path needs one running

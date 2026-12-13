@@ -217,6 +217,14 @@ fused stores: Ruth-Aaron 1.27x more (sieve), pairs 1.1x.
 Sixth step: set literals of literal members compile to one constant
 (`n mod 9 in [0, 1]` built three heap sets per run), and a routine's local
 initialisation is one fused store: Kaprekar 1.34x, dis10 1.1x.
+Seventh step (the path tracer benchmark, 2026-12-13): fields of a local
+record read and stored without the pointer GET_LOCAL_ADDRESS made, push
+inlined with its grow check out of line (7% of the time out of line), two
+Doubles added, multiplied and divided ahead of the other operand kinds, and
+SET_LOCAL of the slot's own scalar type stored as it is: 1.6x (5.11 s to
+3.24 s on the x86 host, 1.26 s to 0.78 s on a build Mac). Still far behind
+fpc: record results and record assignments copy, and each call costs a
+frame of record locals.
 Not done yet from the list below: global scalar forms, record fields by
 offset (the by-name lookup still runs per access, through its hint), string
 concatenation into a local, a FOR-step instruction, element indices that
