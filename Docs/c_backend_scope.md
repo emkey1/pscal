@@ -114,7 +114,67 @@ What the numbers say:
   where most of the remaining gap to fpc lies. The spike does not measure
   them.
 
-## Shape of the product
+## Phase 1 progress (2026-12-13)
+
+On branches, not in a release: pscal-core `c-translation-spike`, and
+`c-translation` in pascal, clike and rea (umbrella CMake change kept apart
+until the gate).
+
+- `--native` in the Pascal, CLike, Rea and Aether frontends. It translates the
+  program, compiles it with `$PSCAL_CC`/`$CC`/`cc` and the flags the build
+  wrote, caches the library in `~/.pscal/native_cache` by program and build,
+  and loads it. Any failure runs the program in the VM, with a notice. `-O0`
+  and tracing keep the VM. iOS gets stubs.
+- A library carries the binary's build id and the program's hash, and any
+  other binary or program refuses it.
+- The one-instruction path is a second compile of the dispatch function, so
+  the VM itself pays nothing for it.
+- Builtin calls go straight to the VM's own code (`vmCallBuiltinOp`, shared
+  with the dispatch loop).
+- Signals, Halt and stop requests are tested on backward jumps, after calls
+  and at dispatch. A tight translated loop stops on ^C with status 130.
+- Only code reachable from the entry is translated. Reachability follows
+  jumps, code addresses and calls resolved through the procedure table; the
+  rest runs in the VM until control comes back. A program that uses SysUtils
+  went from 3,173 translated instructions and an 11 s first run to 501
+  instructions and 0.68 s.
+- Suites through a `--native` wrapper:
+  - Pascal: 450 fixtures, 0 failures.
+  - Aether: 2,395 fixtures, 0 failures.
+  - CLike and Rea: 1 failure each, `cache_binary_staleness`. The test touches
+    the wrapper script instead of the binary, the same artefact as under the
+    `-O0` wrapper.
+
+The 12 fpc-comparison programs, best of two, on one machine:
+
+| Program | VM ms | native ms | first run ms | speed-up |
+|---|---:|---:|---:|---:|
+| strings | 5620 | 5413 | 6367 | 1.04 |
+| trees | 19751 | 20822 | 22455 | 0.95 |
+| recursion | 40242 | 25541 | 26965 | 1.58 |
+| sets | 38698 | 33382 | 36145 | 1.16 |
+| fileio | 1447 | 1386 | 2135 | 1.04 |
+| fannkuch | 135800 | 86965 | 87754 | 1.56 |
+| path tracer | 4057 | 4713 | 11701 | 0.86 |
+| fluid | 7587 | 7207 | 14989 | 1.05 |
+| nbody | 1324 | 1109 | 3536 | 1.19 |
+| spectral | 1448 | 1322 | 2449 | 1.10 |
+| mandelbrot | 2522 | 2242 | 2914 | 1.12 |
+| bigint | 457 | 417 | 1730 | 1.10 |
+
+All outputs are identical to the VM's. The "first run" column includes the C
+compile; the path tracer and fluid take about 7 s for it, a cost to cut.
+
+Trees and the path tracer are slower because locals and pointers holding
+records take the one-instruction path: trees takes 411M steps, mostly
+`GET_LOCAL` copies of non-scalar values and `SET_INDIRECT`. Record and pointer
+fast paths come next.
+
+Still to do in phase 1:
+- `--build`, on the bundle format from the single-file executables work;
+- exsh;
+- the full gate.
+
 
 1. **First: standalone executables.**
    `pascal --emit-c prog.pas -o prog.c` writes the C, and
