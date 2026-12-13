@@ -508,8 +508,32 @@ def parse_procs(data):
         for _ in range(upvals):
             uvs.append((pos, data[pos], data[pos + 1]))
             pos += 3
+        pos = skip_param_nodes(data, pos)
         procs.append((name, addr_off, addr, uvs))
     return procs
+
+
+def skip_shallow_type(data, pos):
+    """A parameter's type by name (cache.c writeShallowTypeAst): presence byte,
+    node type u32, var type u32, token, then the same for a pointer's target."""
+    while data[pos]:
+        pos += 1 + 4 + 4
+        if data[pos]:  # token: presence, type u32, varint length, bytes
+            n, p = psb3.decode_varint(data, pos + 1 + 4)
+            pos = p + n
+        else:
+            pos += 1
+    return pos + 1
+
+
+def skip_param_nodes(data, pos):
+    """Format 7's tail of a PROC entry: routine flags u8, parameter count u8,
+    and per parameter node type u16, var type u32, names u8, by-ref u8, type."""
+    count = data[pos + 1]
+    pos += 2
+    for _ in range(count):
+        pos = skip_shallow_type(data, pos + 2 + 4 + 1 + 1)
+    return pos
 
 
 def find_unique(code, pattern, what):

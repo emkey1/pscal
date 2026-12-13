@@ -396,6 +396,22 @@ python tools/tiny program.tiny out.pbc
 
 Example programs live in `Examples/tiny`.
 
+## One-file executables (--bundle)
+
+Every front end can write a program as a single executable instead of
+running it: a copy of the front end with the compiled program appended. It
+runs without the source, PSCAL's libraries or a C compiler, and takes the
+program's arguments.
+
+```
+build/bin/pascal --bundle hello.pas -o hello && ./hello
+build/bin/exsh --bundle deploy.sh -o deploy && ./deploy --dry-run
+```
+
+This is for distribution, not source protection: strings and names stay
+readable, and an exsh bundle carries the script's text. Not available in the
+iOS app. Details: `Docs/bundled_executables.md`.
+
 ## AST JSON → Bytecode (pscaljson2bc)
 
 `pscaljson2bc` compiles an AST JSON stream (as produced by any front end's

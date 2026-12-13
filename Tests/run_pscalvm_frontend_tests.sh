@@ -192,11 +192,12 @@ run_rebuilt_check() {
 # hand-written because it needs one set of code bytes to run under two
 # frontends, as the control below does.
 #
-# The five instructions index a string at 0, which is the whole point: the same
-# code bytes run clean under `frontend aether` and fail with "String index (0)
-# out of bounds" under `frontend pascal`. If the directive stops being written,
-# read or preserved, this case stops passing rather than quietly testing
-# nothing.
+# The five instructions index a one-character string at 1, which is the whole
+# point: the same code bytes run clean under `frontend pascal` (1-based) and
+# fail with "String index (1) out of bounds" under `frontend aether` (0-based).
+# If the directive stops being written, read or preserved, this case stops
+# passing rather than quietly testing nothing. (It used index 0 the other way
+# round until Pascal's s[0] became the length byte, which is not out of bounds.)
 run_asm_roundtrip_case() {
     local test_id="asm_roundtrip_frontend"
     local description="pscald/pscalasm round-trip keeps the frontend"
@@ -213,13 +214,13 @@ PSCALASM2
 version 9
 frontend aether
 constants 1
-const 0 4 "abc"
+const 0 4 "a"
 builtin_map 0
 const_symbols 0
 procedures 0
 code 6
 inst 1 CONSTANT 0
-inst 1 CONST_0
+inst 1 CONST_1
 inst 1 GET_CHAR_FROM_STRING
 inst 1 POP
 inst 1 HALT
@@ -239,9 +240,9 @@ ASM
 
     local rc=0
     "$VM_BIN" "$bc" >"$WORK_DIR/$test_id.out" 2>&1 || rc=$?
-    if [ "$rc" -ne 0 ]; then
+    if [ "$rc" -eq 0 ]; then
         status="FAIL"
-        details+=("s[0] failed under the aether frontend:" "$(cat "$WORK_DIR/$test_id.out")")
+        details+=("s[1] of a one-character string should be out of bounds under the aether frontend, but it ran clean")
     fi
 
     # The control: the identical code bytes under Pascal's 1-based strings.
@@ -251,9 +252,9 @@ ASM
     if "$PSCALASM_BIN" "$pascal_asm" "$pascal_bc" >/dev/null 2>&1; then
         local pascal_rc=0
         "$VM_BIN" "$pascal_bc" >"$WORK_DIR/$test_id.pascal.out" 2>&1 || pascal_rc=$?
-        if [ "$pascal_rc" -eq 0 ]; then
+        if [ "$pascal_rc" -ne 0 ]; then
             status="FAIL"
-            details+=("s[0] should be out of bounds under the pascal frontend, but it ran clean")
+            details+=("s[1] failed under the pascal frontend:" "$(cat "$WORK_DIR/$test_id.pascal.out")")
         fi
     else
         status="FAIL"

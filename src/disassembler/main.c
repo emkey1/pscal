@@ -18,6 +18,7 @@
 #include "disassembler/opcode_meta.h"
 #include "shell/function.h"
 #include "vm/string_sentinels.h"
+#include "lexer/lexer.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -600,6 +601,26 @@ static int emitAsmV2Constant(FILE *out, int idx, const Value *value) {
     return 1;
 }
 
+/* A parameter's type as PSB3 format 7 stores it (cache.c writeShallowTypeAst):
+ * the node, and for a pointer or array its target, at most five deep. Printed
+ * as the count, then per node its type, var type, token type (-1: none) and
+ * token text. */
+static void emitAsmV2ParamType(FILE *out, const AST *node) {
+    const AST *chain[5];
+    int n = 0;
+    for (const AST *t = node; t && n < 5; n++) {
+        chain[n] = t;
+        t = (t->type == AST_POINTER_TYPE || t->type == AST_ARRAY_TYPE) ? t->right : NULL;
+    }
+    fprintf(out, " %d", n);
+    for (int i = 0; i < n; i++) {
+        const AST *t = chain[i];
+        fprintf(out, " %d %d %d ", (int)t->type, (int)t->var_type,
+                t->token ? (int)t->token->type : -1);
+        printEscapedQuoted(out, (t->token && t->token->value) ? t->token->value : "");
+    }
+}
+
 static int emitAsmV2(FILE *out, const BytecodeChunk *chunk, HashTable *procedureTable) {
     if (!out || !chunk) {
         return 0;
@@ -619,6 +640,11 @@ static int emitAsmV2(FILE *out, const BytecodeChunk *chunk, HashTable *procedure
             return 0;
         }
         fprintf(out, "frontend %s\n", frontend_name);
+    }
+    /* The Pascal layout switches the chunk's header records (loading it set
+     * them); only when they are not the defaults. */
+    if (pscalLexerPackedSets() || pscalLexerPackEnum() != 4) {
+        fprintf(out, "layout %d %d\n", pscalLexerPackedSets() ? 1 : 0, pscalLexerPackEnum());
     }
     fprintf(out, "constants %d\n", chunk->constants_count);
     for (int i = 0; i < chunk->constants_count; ++i) {
@@ -700,6 +726,28 @@ static int emitAsmV2(FILE *out, const BytecodeChunk *chunk, HashTable *procedure
         free(json);
     }
 
+    /* Variables entered in the global table with no DEFINE (PSB3 GVAR). */
+    if (globalSymbols) {
+        for (int b = 0; b < HASHTABLE_SIZE; ++b) {
+            for (Symbol *sym = globalSymbols->buckets[b]; sym; sym = sym->next) {
+                if (!sym || sym->is_alias || sym->is_const || !sym->name) {
+                    continue;
+                }
+                char *json = NULL;
+                if (sym->type_def && !astToJsonString(sym->type_def, &json)) {
+                    fprintf(stderr, "pscald: failed to emit global '%s'.\n", sym->name);
+                    return 0;
+                }
+                fprintf(out, "global_var ");
+                printEscapedQuoted(out, sym->name);
+                fprintf(out, " %d ", (int)sym->type);
+                printEscapedQuoted(out, json ? json : "");
+                fputc('\n', out);
+                free(json);
+            }
+        }
+    }
+
     ProcVector procs = {0};
     if (!collectProceduresRecursive(procedureTable, &procs)) {
         procVectorFree(&procs);
@@ -740,6 +788,26 @@ static int emitAsmV2(FILE *out, const BytecodeChunk *chunk, HashTable *procedure
                     (unsigned)sym->upvalues[uv].index,
                     sym->upvalues[uv].isLocal ? 1u : 0u,
                     sym->upvalues[uv].is_ref ? 1u : 0u);
+        }
+        /* The parameter nodes PSB3 format 7 keeps (cache.c). */
+        AST *td = sym->type_def;
+        int params = (td && td->children) ? td->child_count : 0;
+        if (params > 255) params = 255;
+        bool is_virtual = td && td->is_virtual;
+        if (params > 0 || is_virtual) {
+            fprintf(out, "params %zu %d %d\n", i, is_virtual ? 1 : 0, params);
+        }
+        for (int p = 0; p < params; ++p) {
+            AST *param = td->children[p];
+            int names = param ? param->child_count : 0;
+            if (names > 255) names = 255;
+            if (names < 0) names = 0;
+            fprintf(out, "param %zu %d %d %d %d %d", i, p,
+                    param ? (int)(uint16_t)param->type : 0,
+                    param ? (int)param->var_type : 0,
+                    names, (param && param->by_ref) ? 1 : 0);
+            emitAsmV2ParamType(out, param ? param->right : NULL);
+            fputc('\n', out);
         }
     }
     procVectorFree(&procs);

@@ -26,6 +26,7 @@
 #include "shell/function.h"
 #include "symbol/symbol.h"
 #include "tools/ast_json_loader.h"
+#include "lexer/lexer.h"
 #include "vm/string_sentinels.h"
 
 /* The highest VarType a .asm may name. var_type.h keeps TYPE_CHANNEL last
@@ -55,6 +56,25 @@ typedef struct {
     bool is_set;
 } ParsedUpvalue;
 
+/* One node of a parameter's type as PSB3 format 7 keeps it (pscald's
+ * `param` line): a pointer's or array's target follows in the next node. */
+typedef struct {
+    int node_type;
+    int var_type;
+    int token_type; /* -1: no token */
+    char *text;
+} ParsedTypeLink;
+
+typedef struct {
+    int node_type;
+    int var_type;
+    int names;
+    bool by_ref;
+    int chain_len;
+    ParsedTypeLink chain[5];
+    bool is_set;
+} ParsedParam;
+
 typedef struct {
     char *name;
     int bytecode_address;
@@ -67,7 +87,17 @@ typedef struct {
     bool closure_escapes;
     bool is_set;
     ParsedUpvalue upvalues[256];
+    bool has_params;
+    bool is_virtual;
+    int param_count;
+    ParsedParam *params;
 } ParsedProcedure;
+
+typedef struct {
+    char *name;
+    VarType type;
+    char *json; /* "" when the variable has no type definition */
+} ParsedGlobalVar;
 
 typedef struct {
     char *name;
@@ -114,6 +144,14 @@ typedef struct {
     ParsedConstSymbol *const_symbols;
     int const_symbol_count;
     int const_symbol_capacity;
+
+    bool has_layout;
+    bool layout_packed_sets;
+    int layout_pack_enum;
+
+    ParsedGlobalVar *global_vars;
+    int global_var_count;
+    int global_var_capacity;
 
     bool has_types;
     int expected_type_count;
@@ -171,9 +209,21 @@ static void freeParsedAsmProgram(ParsedAsmProgram *program) {
     if (program->procedures) {
         for (int i = 0; i < program->procedures_count; ++i) {
             free(program->procedures[i].name);
+            ParsedProcedure *proc = &program->procedures[i];
+            for (int p = 0; proc->params && p < proc->param_count; ++p) {
+                for (int k = 0; k < proc->params[p].chain_len; ++k) {
+                    free(proc->params[p].chain[k].text);
+                }
+            }
+            free(proc->params);
         }
     }
     free(program->procedures);
+    for (int i = 0; i < program->global_var_count; ++i) {
+        free(program->global_vars[i].name);
+        free(program->global_vars[i].json);
+    }
+    free(program->global_vars);
     free(program->procedure_set);
 
     if (program->const_symbols) {
@@ -1810,6 +1860,144 @@ static int parsePscalasm2(const char *input_text, ParsedAsmProgram *program) {
             continue;
         }
 
+        if (strcmp(directive, "layout") == 0) {
+            long long packed = -1;
+            long long pack_enum = -1;
+            if (!parseLongLongToken(&cursor, &packed) || !parseLongLongToken(&cursor, &pack_enum) ||
+                (packed != 0 && packed != 1) ||
+                (pack_enum != 1 && pack_enum != 2 && pack_enum != 4)) {
+                fprintf(stderr, "pscalasm:%d: invalid layout directive.\n", line_number);
+                free(copy);
+                return -1;
+            }
+            program->has_layout = true;
+            program->layout_packed_sets = packed != 0;
+            program->layout_pack_enum = (int)pack_enum;
+            continue;
+        }
+
+        if (strcmp(directive, "global_var") == 0) {
+            char *name = NULL;
+            char *json = NULL;
+            long long type_ll = -1;
+            if (!parseQuotedStringToken(&cursor, &name) ||
+                !parseLongLongToken(&cursor, &type_ll) ||
+                !parseQuotedStringToken(&cursor, &json) ||
+                type_ll < 0 || type_ll > INT32_MAX) {
+                free(name);
+                free(json);
+                fprintf(stderr, "pscalasm:%d: invalid global_var directive.\n", line_number);
+                free(copy);
+                return -1;
+            }
+            if (program->global_var_count == program->global_var_capacity) {
+                int cap = program->global_var_capacity ? program->global_var_capacity * 2 : 8;
+                ParsedGlobalVar *grown = (ParsedGlobalVar *)realloc(program->global_vars,
+                                                                    sizeof(ParsedGlobalVar) * (size_t)cap);
+                if (!grown) {
+                    free(name);
+                    free(json);
+                    fprintf(stderr, "pscalasm:%d: out of memory appending global_var.\n", line_number);
+                    free(copy);
+                    return -1;
+                }
+                program->global_vars = grown;
+                program->global_var_capacity = cap;
+            }
+            ParsedGlobalVar *gv = &program->global_vars[program->global_var_count++];
+            gv->name = name;
+            gv->type = (VarType)type_ll;
+            gv->json = json;
+            continue;
+        }
+
+        if (strcmp(directive, "params") == 0) {
+            long long proc_idx = -1;
+            long long flags = -1;
+            long long count = -1;
+            if (!parseLongLongToken(&cursor, &proc_idx) ||
+                !parseLongLongToken(&cursor, &flags) ||
+                !parseLongLongToken(&cursor, &count) ||
+                proc_idx < 0 || proc_idx >= program->procedures_count ||
+                flags < 0 || flags > 1 || count < 0 || count > 255) {
+                fprintf(stderr, "pscalasm:%d: invalid params directive.\n", line_number);
+                free(copy);
+                return -1;
+            }
+            ParsedProcedure *proc = &program->procedures[proc_idx];
+            if (!proc->is_set || proc->has_params) {
+                fprintf(stderr, "pscalasm:%d: params for an unknown or already described proc.\n",
+                        line_number);
+                free(copy);
+                return -1;
+            }
+            proc->has_params = true;
+            proc->is_virtual = flags != 0;
+            proc->param_count = (int)count;
+            if (count > 0) {
+                proc->params = (ParsedParam *)calloc((size_t)count, sizeof(ParsedParam));
+                if (!proc->params) {
+                    fprintf(stderr, "pscalasm:%d: out of memory allocating params.\n", line_number);
+                    free(copy);
+                    return -1;
+                }
+            }
+            continue;
+        }
+
+        if (strcmp(directive, "param") == 0) {
+            long long proc_idx = -1, p_idx = -1, node_type = -1, var_type = -1;
+            long long names = -1, by_ref = -1, chain_len = -1;
+            if (!parseLongLongToken(&cursor, &proc_idx) ||
+                !parseLongLongToken(&cursor, &p_idx) ||
+                !parseLongLongToken(&cursor, &node_type) ||
+                !parseLongLongToken(&cursor, &var_type) ||
+                !parseLongLongToken(&cursor, &names) ||
+                !parseLongLongToken(&cursor, &by_ref) ||
+                !parseLongLongToken(&cursor, &chain_len) ||
+                proc_idx < 0 || proc_idx >= program->procedures_count ||
+                node_type < 0 || node_type > 0xFFFF || var_type < 0 || var_type > INT32_MAX ||
+                names < 0 || names > 255 || (by_ref != 0 && by_ref != 1) ||
+                chain_len < 0 || chain_len > 5) {
+                fprintf(stderr, "pscalasm:%d: invalid param directive.\n", line_number);
+                free(copy);
+                return -1;
+            }
+            ParsedProcedure *proc = &program->procedures[proc_idx];
+            if (!proc->has_params || p_idx < 0 || p_idx >= proc->param_count ||
+                proc->params[p_idx].is_set) {
+                fprintf(stderr, "pscalasm:%d: param index out of range.\n", line_number);
+                free(copy);
+                return -1;
+            }
+            ParsedParam *param = &proc->params[p_idx];
+            param->node_type = (int)node_type;
+            param->var_type = (int)var_type;
+            param->names = (int)names;
+            param->by_ref = by_ref != 0;
+            for (int k = 0; k < (int)chain_len; ++k) {
+                long long lt = -1, lv = -1, tt = -2;
+                char *text = NULL;
+                if (!parseLongLongToken(&cursor, &lt) ||
+                    !parseLongLongToken(&cursor, &lv) ||
+                    !parseLongLongToken(&cursor, &tt) ||
+                    !parseQuotedStringToken(&cursor, &text) ||
+                    lt < 0 || lt > INT32_MAX || lv < 0 || lv > INT32_MAX || tt < -1 || tt > INT32_MAX) {
+                    free(text);
+                    fprintf(stderr, "pscalasm:%d: invalid param type.\n", line_number);
+                    free(copy);
+                    return -1;
+                }
+                param->chain[k].node_type = (int)lt;
+                param->chain[k].var_type = (int)lv;
+                param->chain[k].token_type = (int)tt;
+                param->chain[k].text = text;
+                param->chain_len = k + 1;
+            }
+            param->is_set = true;
+            continue;
+        }
+
         if (strcmp(directive, "upvalue") == 0) {
             long long proc_idx = -1;
             long long uv_idx = -1;
@@ -2140,6 +2328,42 @@ static Symbol *makeProcedureSymbol(const ParsedProcedure *parsed) {
         sym->upvalues[i].isLocal = parsed->upvalues[i].is_local;
         sym->upvalues[i].is_ref = parsed->upvalues[i].is_ref;
     }
+    if (parsed->has_params) {
+        /* The routine's parameter nodes, as the PSB3 loader rebuilds them. */
+        sym->type_def = newASTNode(parsed->type == TYPE_VOID ? AST_PROCEDURE_DECL : AST_FUNCTION_DECL, NULL);
+        if (!sym->type_def) {
+            free(sym->name);
+            free(sym);
+            return NULL;
+        }
+        sym->type_def->is_virtual = parsed->is_virtual;
+        for (int p = 0; p < parsed->param_count; ++p) {
+            const ParsedParam *pp = &parsed->params[p];
+            AST *param = newASTNode((ASTNodeType)pp->node_type, NULL);
+            if (!param) continue;
+            setTypeAST(param, (VarType)pp->var_type);
+            param->by_ref = pp->by_ref;
+            for (int n = 0; n < pp->names; ++n) {
+                AST *name_node = newASTNode(AST_VARIABLE, NULL);
+                if (name_node) addChild(param, name_node);
+            }
+            AST *attach = param;
+            for (int k = 0; k < pp->chain_len; ++k) {
+                const ParsedTypeLink *link = &pp->chain[k];
+                Token *tok = NULL;
+                if (link->token_type >= 0) {
+                    tok = newToken((TokenType)link->token_type, link->text ? link->text : "", 0, 0);
+                }
+                AST *node = newASTNode((ASTNodeType)link->node_type, tok);
+                if (tok) freeToken(tok);
+                if (!node) break;
+                setTypeAST(node, (VarType)link->var_type);
+                setRight(attach, node);
+                attach = node;
+            }
+            addChild(sym->type_def, param);
+        }
+    }
     return sym;
 }
 
@@ -2280,6 +2504,24 @@ static int assembleAndWritePscalasm2(const ParsedAsmProgram *program,
         insertType(te->name, type_ast);
         freeAST(type_ast);
     }
+
+    for (int i = 0; i < program->global_var_count; ++i) {
+        const ParsedGlobalVar *gv = &program->global_vars[i];
+        AST *type_def = NULL;
+        if (gv->json && gv->json[0]) {
+            type_def = loadASTFromJSONExact(gv->json);
+            if (!type_def) {
+                fprintf(stderr, "pscalasm: failed to parse type JSON for global '%s'.\n", gv->name);
+                goto cleanup;
+            }
+        }
+        if (!lookupGlobalSymbol(gv->name)) {
+            insertGlobalSymbol(gv->name, gv->type, type_def);
+        }
+        freeAST(type_def);
+    }
+    pscalLexerSetRuntimeLayout(program->has_layout && program->layout_packed_sets,
+                               program->has_layout ? program->layout_pack_enum : 4);
 
     for (int i = 0; i < program->code_count; ++i) {
         writeBytecodeChunk(&chunk, program->code[i], program->lines[i]);

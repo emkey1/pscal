@@ -51,7 +51,7 @@ The header is written by `psb3Write()` (`cache.c`):
 
 ```
 [magic   u32le]  0x50534233 ('PSB3'; little-endian bytes on disk read "3BSP")
-[format_ver u16] container-format version (currently 6, up from 1;
+[format_ver u16] container-format version (currently 7, up from 1;
                  independent of the VM semantic version below —
                  this axis can move without a VM version bump. The 1→2 bump
                  was CODE's cache_count field, §2.2 (the first section-shape
@@ -145,6 +145,7 @@ the current seven sections:
 | `BMAP` | `PSB3_SEC_BMAP` | Builtin lowercase-name map + fingerprint (§2.2) |
 | `PROC` | `PSB3_SEC_PROC` | Procedure metadata + const-global symbols (§2.2) |
 | `TYPE` | `PSB3_SEC_TYPE` | Named type table (§2.2) |
+| `GVAR` | `PSB3_SEC_GVAR` | Optional (format 7): compiler-entered variable globals (§2.2); absent when there are none |
 | `META` | `PSB3_SEC_META` | Cache-only: source path + integrity hashes (§2.2); absent from explicit `.bc` files |
 
 Unknown section ids are simply never looked up by the reader, so a future
@@ -358,7 +359,13 @@ exactly as PSB2 did, just with LE/varint primitives): varint-length-prefixed
 name, `bytecode_address` (`i32le`), `locals_count` (`u16le`),
 `upvalue_count` (`u8`), `type` (`u32le`), `arity` (`u8`), `has_enclosing`
 (`u8`) plus a varint-length-prefixed parent name if set, then
-`upvalue_count × (index:u8, isLocal:u8, is_ref:u8)`. Immediately after, in
+`upvalue_count × (index:u8, isLocal:u8, is_ref:u8)`, then (format 7) a
+routine flags byte (bit 0: virtual method) and the routine's parameter
+nodes: `[u8 count]` and per parameter `node type (u16le), var_type (u32le),
+name count (u8), by_ref (u8)` and its type node by name (presence byte, node
+type, var type, token, and for a pointer or array type its target the same
+way). The CALL handlers coerce arguments by these, and a record's layout
+gives it a vtable slot when one of its methods is virtual. Immediately after, in
 the same section, `[varint const_sym_count]` then that many
 `(name, type:u32le, value)` const-global-symbol entries. These two are
 bundled into one section (rather than a standalone 8th section) since the
@@ -369,6 +376,15 @@ then that many `(name, typeAST)` pairs, where `typeAST` is a full AST
 subtree via `writeAst`/`readAst` — unchanged shape from PSB2 (node type,
 var type, a flags byte, token, `i_val`, left/right/extra, children), just
 re-expressed with LE/varint primitives instead of raw host-native `fwrite`.
+
+**GVAR** (`writeGlobalVarsSection`/`readGlobalVarsSection`, format 7,
+optional): `[varint count]` then that many `(name, type:u32le, typeAST)`
+entries for the variables the compiler entered in the global table itself,
+with no `DEFINE_GLOBAL_SLOT` in the code: a Pascal unit's interface variables
+and the exception globals a raising unit adds. It is read after TYPE, so each
+is re-entered with `insertGlobalSymbol` against resolvable types. A run
+straight after the compile finds them already in the table; `pscalvm` and a
+bundled executable (Docs/bundled_executables.md) need this section.
 
 **META** (`writeMetaSection`/`readMetaSection`, cache-only): `source_hash`
 and `combined_hash` as `u64le` (unchanged FNV-1a integrity hashes, computed

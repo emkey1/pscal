@@ -1368,6 +1368,7 @@ set(PSCAL_CORE_SOURCES
     components/pscal-core/src/backend_ast/thread_wrappers.c
     components/pscal-core/src/compiler/bytecode.c components/pscal-core/src/compiler/bytecode_verify.c components/pscal-core/src/compiler/bytecode_link.c components/pscal-core/src/compiler/compiler.c
     components/pscal-core/src/core/cache.c
+    components/pscal-core/src/core/bundle.c
     components/pscal-core/src/common/runtime_params.c
     components/pscal-core/src/common/runtime_tty.c
     components/pscal-core/src/common/runtime_clipboard.c
