@@ -145,30 +145,43 @@ until the gate).
     the wrapper script instead of the binary, the same artefact as under the
     `-O0` wrapper.
 
-The 12 fpc-comparison programs, best of two, on one machine:
+The 12 fpc-comparison programs, best of two, on one x86_64 Linux machine:
 
 | Program | VM ms | native ms | first run ms | speed-up |
 |---|---:|---:|---:|---:|
-| strings | 5620 | 5413 | 6367 | 1.04 |
-| trees | 19751 | 20822 | 22455 | 0.95 |
-| recursion | 40242 | 25541 | 26965 | 1.58 |
-| sets | 38698 | 33382 | 36145 | 1.16 |
-| fileio | 1447 | 1386 | 2135 | 1.04 |
-| fannkuch | 135800 | 86965 | 87754 | 1.56 |
-| path tracer | 4057 | 4713 | 11701 | 0.86 |
-| fluid | 7587 | 7207 | 14989 | 1.05 |
-| nbody | 1324 | 1109 | 3536 | 1.19 |
-| spectral | 1448 | 1322 | 2449 | 1.10 |
-| mandelbrot | 2522 | 2242 | 2914 | 1.12 |
-| bigint | 457 | 417 | 1730 | 1.10 |
+| strings | 5513 | 5267 | 6308 | 1.05 |
+| trees | 19749 | 20335 | 22000 | 0.97 |
+| recursion | 40708 | 25522 | 26600 | 1.60 |
+| sets | 38959 | 32334 | 35237 | 1.20 |
+| fileio | 1430 | 1356 | 2167 | 1.05 |
+| fannkuch | 132765 | 84380 | 85610 | 1.57 |
+| path tracer | 3988 | 4061 | 11373 | 0.98 |
+| fluid | 7454 | 6942 | 15402 | 1.07 |
+| nbody | 1282 | 1028 | 3574 | 1.25 |
+| spectral | 1410 | 1216 | 2487 | 1.16 |
+| mandelbrot | 2504 | 2157 | 2839 | 1.16 |
+| bigint | 439 | 413 | 1821 | 1.06 |
 
 All outputs are identical to the VM's. The "first run" column includes the C
-compile; the path tracer and fluid take about 7 s for it, a cost to cut.
+compile; the path tracer and fluid take about 7 s for it, a cost to cut. On
+an Apple M5 Max, trees is 1.16x, recursion 1.94x and the path tracer at
+parity, so `--native` works on macOS too (the library links with
+`-undefined dynamic_lookup`).
 
-Trees and the path tracer are slower because locals and pointers holding
-records take the one-instruction path: trees takes 411M steps, mostly
-`GET_LOCAL` copies of non-scalar values and `SET_INDIRECT`. Record and pointer
-fast paths come next.
+What got trees and the path tracer from 0.95x and 0.86x to parity:
+- **Fusion kept.** The chunk keeps its load-time fusion. The C is made from
+  the code before fusion, which changes only each run's first byte, so
+  everything handed back to the VM runs fused, as in a VM run. The path
+  tracer takes 7.0 s in the VM without fusion, 4.0 s with it.
+- **Longer stretches in the VM.** Where a fast path's test fails, or an
+  instruction has none, the VM runs on to the next instruction where
+  translation gains (arithmetic, compares, branches, calls, local counters,
+  fused forms). Loads, stores and record work cost the same in both, and
+  each round trip costs a little.
+- **Inline Double arithmetic and compares.**
+
+The time left in those two programs is record copying and field lookup, the
+same in both. Typed code (level 3) is what would remove it.
 
 Still to do in phase 1:
 - `--build`, on the bundle format from the single-file executables work;
