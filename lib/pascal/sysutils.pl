@@ -603,7 +603,9 @@ var
   N: Int64;
   Code, I, Digit: Integer;
 begin
-  T := Trim(S);
+  // Leading blanks are skipped, as Val skips them; trailing ones make S no
+  // number, as in Free Pascal ('12 ' is not 12).
+  T := TrimLeft(S);
   N := 0;
   Code := 1;
   if (Length(T) > 1) and (T[1] = '$') then
