@@ -1,0 +1,164 @@
+# Translating PSCAL bytecode to C: scope
+
+Status: proposal, 2026-12-13. Nothing here is built yet.
+
+## Why
+
+The fpc comparison suite (`Tests/vm_bench/fpc`) puts the PSCAL VM at a
+geometric mean of 64x Free Pascal's time (4.5x for strings, 366x for
+mandelbrot). Profiles show the cost is per bytecode, not per stall: about
+160 machine instructions for each bytecode, at an IPC near 5, with almost no
+mispredicted branches. Load-time fusion (43 fused instructions) has taken
+the cheap wins. Each further fused form now gains a few percent on one or
+two programs. A large step needs the dispatch, the operand decoding and
+the trips through the value stack gone, which means compiling to native
+code. C is the portable way to get there.
+
+## What exists to build on
+
+- **One bytecode for every language.** Pascal, CLike, Rea and Aether all
+  compile through `pscal-core/src/compiler/compiler.c`, and exsh's code
+  generator emits the same instruction set. A translator from bytecode
+  covers all of them at once. A translator from one front end's syntax tree
+  covers one.
+- **The runtime is already a library.** `pscal_core_static` holds the VM,
+  the value model, the builtins (`VmBuiltinFn`: `Value f(VM*, int, Value*)`)
+  and the extension API. Generated code links against it unchanged.
+- **The verifier knows the stack depth at every instruction**
+  (`bytecode_verify.c` rejects a join where two paths disagree). So each
+  stack slot can become a C local, and the C compiler can keep it in a
+  register.
+- **Code addresses are few and visible.** CALL, CALL_INDIRECT,
+  THREAD_CREATE and closures name byte offsets into the chunk. A table from
+  offset to C function covers them.
+- **Exceptions are explicit.** `vmPascalTryEnter`/`vmPascalUnwindToTry`
+  record and restore a resume point; no setjmp. Generated code can do the
+  same with a status check after each call that can raise.
+- **The test suites are the oracle.** About 430 Pascal fixtures and 800
+  expected outputs across CLike, Rea and Aether, plus the 12-program fpc
+  suite. Every one can run through the C path and must print the same.
+
+## Three levels, in order
+
+### Level 1: one C function per routine, using the VM's own handlers
+
+Each routine's bytecode becomes a C function that works on the VM's frame
+and value stack. Each instruction becomes a call to, or an inlined copy of,
+the code its VM handler runs today. Jumps become `goto`s to labels, so there
+is no dispatch and no operand decoding. Calls between translated routines
+are direct C calls. A routine that uses an instruction the translator
+doesn't handle yet stays in the VM, and calls cross between the two.
+
+The work that matters here is moving the handler bodies out of the
+19,000-line `interpretBytecode` switch into `static inline` functions in a
+shared header (`vm_ops.h`). Then the VM and the generated code run the same
+source and cannot drift apart. That refactor also helps the VM by itself.
+
+Expected gain: 1.5x to 2.5x. The spike (below) gives the real number.
+
+### Level 2: the operand stack in C locals
+
+At each instruction the stack depth is fixed, so stack slot *n* becomes a
+local `Value sN`. Pushes and pops become assignments, and the C optimiser
+removes most of them. The type checks on constant operands fold away:
+`i := i + 1` compiles to a tag test and an add.
+
+Expected gain: another 1.5x or so over level 1.
+
+### Level 3: typed code where the types are known
+
+Pascal and CLike are statically typed, and the syntax tree carries those
+types (`annotateTypes`). Where a local is an Integer or a Double and its
+address is never taken, it becomes a C `int64_t` or `double`. A record whose
+layout is fixed becomes a C struct, and its fields are reached by offset.
+This is where the code approaches fpc: within a small multiple for numeric
+loops. It needs the types carried from the syntax tree into the bytecode
+(or a side table), and it is the largest part of the project.
+
+## Shape of the product
+
+1. **First: standalone executables.**
+   `pascal --emit-c prog.pas -o prog.c` writes the C, and
+   `pascal --build prog.pas -o prog` also runs the system C compiler and
+   links `pscal_core_static`. The executable embeds the bytecode as a
+   fallback for any routine not yet translated.
+2. **Later, if wanted: a native cache.** `pascal prog.pas` compiles the C
+   in the background into a shared library beside the bytecode cache and
+   uses it on the next run. Desktop only.
+3. **iOS:** an App Store app cannot create and run native code at run
+   time. Level 1-3 code can be compiled only when the app itself is built,
+   for programs bundled with it. Scripts a user writes in the app stay on
+   the VM. This also rules out the native cache on iOS.
+
+## Compiler and language
+
+- **Emit portable C11.** Build with the system `cc`: clang on macOS and
+  iOS, clang or gcc on Linux. GNU extensions (computed goto, `__builtin`
+  overflow checks, `__int128`) sit behind `#ifdef`s with portable fallbacks,
+  as the VM does today. MSVC can come later if Windows ever becomes a target.
+- **No embedded compiler.** TinyCC (libtcc) would compile fast in-process,
+  but it is LGPL, which conflicts with the no-GPL rule. Calling the system
+  compiler costs a second or two per program, which is acceptable for
+  `--build`.
+- **Why not C++ or Rust.** The runtime and value model are C, so
+  generated C calls them with no glue. C compiles fastest and every target
+  has a compiler. C++ would bring native exceptions for `try`/`except`, but
+  that is not worth the slower builds. Rust would need `unsafe` everywhere
+  Pascal aliases (`var` parameters, pointers), and rustc is a heavy, often
+  missing dependency.
+
+## What must keep working
+
+Each item is a test the C path must pass, not a feature to drop:
+
+- Runtime errors with the same message and source line. Keep a pc-to-line
+  table and set the current pc only before instructions that can fail.
+  `#line` directives give a debugger the Pascal source.
+- Exceptions (`try`/`except`/`finally`, `raise`), `Halt`, `Exit`, and the
+  uncaught-exception report.
+- Threads and mutexes (THREAD_CREATE with a translated entry), and the
+  thread-stress suites.
+- Closures and upvalues, procedure variables (CALL_INDIRECT through the
+  offset table), methods and vtables (Rea and Aether classes).
+- Units and imports: the linker (`bytecode_link.c`) runs first, then the
+  translator sees one chunk.
+- `-O0`: the C path must have its own way off (`--build -O0` translates
+  without fusion and builds the C without optimisation) so a miscompile can
+  be told apart from a translator bug.
+- Builtins, extension builtins (SDL, sqlite, network) and CALL_HOST are
+  ordinary calls into the runtime.
+- The bytecode cache, the opcode profiler and the verifier need no change;
+  the translator runs after verification.
+
+## Plan and effort
+
+Estimates are calendar time for one Claude session with the fleet for
+builds and gates. They assume the current pace of verified, shipped steps.
+
+| Phase | Work | Estimate | Exit test |
+|-------|------|----------|-----------|
+| 0. Spike | Translator for the instructions that fannkuch, recursion and spectral-norm use, level 1 only, from a prototype tool outside the main build | 2-3 days | Those three print fpc's output; a measured speed-up, which decides whether to go on |
+| 1. Level 1 | Extract the handlers into `vm_ops.h` (VM unchanged in behaviour and speed). Cover every instruction with VM fallback per routine. Add `--emit-c` and `--build`, embed the chunk, cover threads, exceptions and closures. Add a suite mode that runs every fixture through `--build` | 1.5-2 weeks | Every suite passes through the C path; the fpc suite through `--build` |
+| 2. Level 2 | Stack slots as C locals, folded constant operands, direct jumps and calls | about 1 week | Same suites; measured gain over phase 1 |
+| 3. Level 3 | Static types into a side table; typed scalars, records as structs, by-offset fields, for Pascal and CLike first | 3-5 weeks | Same suites; fpc suite ratios |
+
+Phases 0 to 2 are about a month of work. That makes PSCAL a compiler as
+well as a VM for desktop programs, with the VM kept as the portable
+fallback and the only path on iOS. Phase 3 is a separate decision once the
+phase 2 numbers are in.
+
+## Decisions for the owner
+
+1. **Start with the spike?** It is cheap, and it settles the gain before any
+   larger commitment.
+2. **Product shape:** standalone executables first (recommended), or the
+   native cache for `pascal prog.pas` first?
+3. **Build-time dependency:** `--build` needs a C compiler on the machine.
+   When there is none it falls back to the VM with a notice (recommended),
+   or fails?
+4. **Languages:** all four bytecode front ends from the start (they share
+   the bytecode, so this costs little in phases 1-2), or Pascal only? exsh
+   is mostly process and I/O work and gains little; leave it on the VM.
+5. **Timing against releases:** the handler extraction touches all of
+   `vm.c`. Land it between releases, behind the full gate, before any
+   translator code.
