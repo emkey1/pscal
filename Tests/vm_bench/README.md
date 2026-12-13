@@ -55,6 +55,39 @@ Changing a benchmark's workload constants changes its `check=` value and
 breaks history continuity: update the expected value in `run_vm_bench.py`,
 and treat older history rows for that benchmark as a separate series.
 
+## Against Free Pascal (`fpc/`)
+
+[fpc/](fpc/) holds ordinary Free Pascal programs (no units, no OOP), each
+aimed at a different part of the VM, and a runner that compiles each with
+`fpc -O3`, runs it and the same source under `pascal --no-cache`, checks the
+two print the same (and write the same image, for the path tracer and the fluid solver), and reports
+PSCAL's time as a multiple of fpc's, with the geometric mean.
+
+| Program | Exercises |
+|---------|-----------|
+| `01_strings` | AnsiString building, Copy, Pos, Delete, concatenation |
+| `02_trees` | New/Dispose churn: complete binary trees, a BST, a doubly linked list |
+| `03_recursion` | Tak, Ackermann, N-Queens on bit masks, a deep call chain |
+| `04_sets_case` | set of Char/Byte operations, a 32-arm case in a register-machine loop |
+| `05_fileio` | Text WriteLn/ReadLn with Val, untyped BlockWrite/BlockRead of DWords |
+| `06_fannkuch` | fannkuch-redux: small fixed arrays, tight loops |
+| `07_pathtracer` | a path tracer: Double arithmetic, small records by value, calls |
+| `08_fluid` | a D2Q9 lattice Boltzmann solver: dynamic array fields of a VAR record |
+| `09_nbody` | n-body: Doubles in an array of records, Sqrt |
+| `10_spectral` | spectral-norm: nested loops with division, a small routine per element |
+| `11_mandelbrot` | mandelbrot: complex arithmetic escape loops, shl/or bit packing, FNV-1a over QWords |
+| `12_bigint` | pi by Machin's formula on base 10^9 limbs: QWord div/mod, carries, dynamic arrays |
+
+```sh
+python3 Tests/vm_bench/fpc/run_fpc_compare.py              # needs fpc on PATH
+python3 Tests/vm_bench/fpc/run_fpc_compare.py --only 06_fannkuch --jobs 1
+python3 Tests/vm_bench/fpc/run_fpc_compare.py --json /tmp/fpc_compare.json
+```
+
+Both run on the same machine, so the ratios compare across machines better
+than the raw times do. A `MISMATCH` is a correctness bug: an fpc program
+should print what fpc prints.
+
 ## Verifier load-time overhead (Phase 1e)
 
 The benchmarks above self-time via `RealTimeClock()`, which only starts

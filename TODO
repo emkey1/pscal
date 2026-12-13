@@ -232,6 +232,14 @@ place instead of copying the whole array to the stack: 1.46x (42.2 s to
 28.9 s on the x86 host, 120x45, 500 steps). The image is fpc's, byte for
 byte; fpc takes 0.05 s for the same run on a build Mac, where PSCAL took
 10.5 s before this step: still well over 100x behind.
+Ninth step (2026-12-13): makeInt, makeBoolean, makeNil, makeVoid and
+makeByte inline (recursion benchmark 97.6 s to 81.0 s). An fpc comparison
+suite now lives in Tests/vm_bench/fpc (12 programs, run_fpc_compare.py);
+first same-machine run, x86 host, fpc 3.2.2 -O3: geometric mean 64x, from
+4.5x (strings) to 366x (mandelbrot). Profiles of the suite point next at:
+pscalPointerObjCreate on every address taken (p^.f, element stores; 4-13%),
+returnFromCall and frame set-up in call-heavy code, and the Double escape
+loop of mandelbrot.
 Not done yet from the list below: global scalar forms, record fields by
 offset (the by-name lookup still runs per access, through its hint), string
 concatenation into a local, a FOR-step instruction, element indices that
