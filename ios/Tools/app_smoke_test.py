@@ -118,6 +118,8 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
         path, _, query = self.path.partition("?")
         if path == "/plain":
             self.reply(200, WEB_PLAIN)
+        elif path == "/ca.pem":
+            self.reply(200, (WEB_STATE["home"] / "cert.pem").read_bytes())
         elif path == "/long":
             if "gzip" in self.headers.get("Accept-Encoding", ""):
                 self.reply(200, gzip.compress(WEB_LONG), encoding="gzip")
@@ -425,6 +427,8 @@ TESTS: List[Tuple[str, str, Union[None, str, Callable[[Optional[str]], bool]]]] 
     # last reads /proc/<pid>/loginuid to tell a live login from one with no logout record; it was always unset.
     ("last_live_login", f"last | grep -q 'still logged in' && echo 1 {R}", "1\n"),
     # /proc/<pid>/stat gave no terminal and CPU time that was a share of the time since boot, which w showed.
+    # A script runs on its shell's thread under a task of its own: the thread's time was both tasks', so w's JCPU was twice it.
+    ("proc_stat_shared_thread_once", "{ i=0; while [ $i -lt 100000 ]; do i=$((i+1)); done; s=$(cat /proc/$$/stat); set -- ${s##*) }; me=$(( ${12} + ${13} )); s=$(cat /proc/$PPID/stat); set -- ${s##*) }; up=$(( ${12} + ${13} )); if [ $me -gt 0 ] && [ $up -lt $me ]; then echo once; else echo \"twice me=$me up=$up\"; fi; } " + R, "once\n"),
     ("proc_stat_own_numbers", f"awk '{{ print ($7 >= 34816 && $7 < 35072), ($14 + $15 < 60000) }}' /proc/$$/stat {R}", "1 1\n"),
     # /proc/uptime and a process's start time count from the app's start, not the device's boot.
     ("proc_uptime_is_the_apps", f"awk 'NR==FNR {{ up = $1; next }} {{ print (up < 7200), ($22 <= up * 100 + 100) }}' /proc/uptime /proc/$$/stat {R}", "1 1\n"),
@@ -1919,11 +1923,14 @@ TESTS: List[Tuple[str, str, Union[None, str, Callable[[Optional[str]], bool]]]] 
     ("net_http_post", f"curl -s -d 'a=1&b=2' {WEB}/echo {R}; echo {A}", "a=1&b=2\n"),
     ("net_http_refused", f"curl -s --connect-timeout 5 http://127.0.0.1:1/ > /dev/null 2>&1; echo \"rc=$?\" {R}", "rc=7\n"),
     # The certificate is this run's own and nothing trusts it: curl refuses it, and -k is the way past.
-    # The applet has no --cacert yet, so no row here checks a certificate that should pass.
-    ("net_https", f"curl -sk {TLS}/plain {R}; echo \"rc=$?\" {A}", "plain ok\nrc=0\n"),
+    # The certificate is this run's own, so a pass with it and a refusal without it are both the check at work.
+    ("net_https", f"curl -s -o smoke/ca.pem {WEB}/ca.pem; curl -s --cacert smoke/ca.pem {TLS}/plain {R}; echo \"rc=$?\" {A}", "plain ok\nrc=0\n"),
+    ("net_https_insecure", f"curl -sk {TLS}/plain {R}", "plain ok\n"),
+    ("net_https_no_cafile", f"curl -s --cacert smoke/no-such.pem {TLS}/plain; echo \"rc=$?\" {R}", "rc=77\n"),
+    ("net_wget_cafile", f"wget -q -O - --ca-certificate=smoke/ca.pem {TLS}/plain {R}", "plain ok\n"),
     ("net_https_untrusted", f"curl -s {TLS}/plain > /dev/null 2>&1; echo \"rc=$?\" {R}", "rc=60\n"),
-    ("net_https_gzip", f"curl -sk --compressed {TLS}/long | cmp - smoke/nl.txt; echo \"rc=$?\" {R}", "rc=0\n"),
-    ("net_https_twice", f"curl -sk {TLS}/plain {TLS}/plain {R}", "plain ok\nplain ok\n"),
+    ("net_https_gzip", f"curl -s --compressed --cacert smoke/ca.pem {TLS}/long | cmp - smoke/nl.txt; echo \"rc=$?\" {R}", "rc=0\n"),
+    ("net_https_twice", f"curl -s --cacert smoke/ca.pem {TLS}/plain {TLS}/plain {R}", "plain ok\nplain ok\n"),
     ("net_wget", f"rm -f smoke/nw.txt; wget -q -O smoke/nw.txt {WEB}/long; echo \"rc=$?\" {R}; cmp smoke/nw.txt smoke/nl.txt; echo \"rc=$?\" {A}", "rc=0\nrc=0\n"),
     ("net_git_ls_remote", f"git ls-remote {WEB}/r.git 2>&1 | cut -f2 | sort {R}", "HEAD\nrefs/heads/main\n"),
     ("net_git_clone", f"rm -rf smoke/nc; git clone -q {WEB}/r.git smoke/nc > smoke/nc.log 2>&1; echo \"rc=$?\" {R}; cat smoke/nc/hello.txt {A}; cmp smoke/nc/long.txt smoke/nl.txt; echo \"rc=$?\" {A}", "rc=0\nhello from the host\nrc=0\n"),
