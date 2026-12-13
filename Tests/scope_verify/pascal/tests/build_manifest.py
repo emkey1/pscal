@@ -281,7 +281,7 @@ add({
     "id": "routine_loop_variable_persists_after",
     "name": "For-loop control variable persists",
     "category": "routine_scope",
-    "description": "Standard Pascal keeps the for-loop variable in scope after the loop with its successor value.",
+    "description": "The for-loop variable stays in scope after the loop, at its final value as Free Pascal leaves it.",
     "expect": "runtime_ok",
     "code": """
         program RoutineLoopVariablePersists;
@@ -300,7 +300,7 @@ add({
     """,
     "expected_stdout": """
         sum=6
-        after_loop=4
+        after_loop=3
     """,
 })
 
