@@ -39,7 +39,8 @@ class EmbeddedClosure(Exception):
 def _skip_ast(data, pos):
     """Advances past one writeAst() record (cache.c): a presence byte, then
     type u32, var_type u32, flags u8, an optional token (presence byte, type
-    u32, varint-length-prefixed text), i_val i32, left/right/extra, and an
+    u32, varint-length-prefixed text, then since format 8 the source
+    spelling the same way), i_val i32, left/right/extra, and an
     i32 child count followed by the children."""
     present = data[pos]
     pos += 1
@@ -48,6 +49,8 @@ def _skip_ast(data, pos):
     pos += 4 + 4 + 1
     if data[pos]:
         pos += 1 + 4
+        ln, pos = psb3.decode_varint(data, pos)
+        pos += ln
         ln, pos = psb3.decode_varint(data, pos)
         pos += ln
     else:

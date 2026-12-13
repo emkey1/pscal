@@ -51,7 +51,7 @@ The header is written by `psb3Write()` (`cache.c`):
 
 ```
 [magic   u32le]  0x50534233 ('PSB3'; little-endian bytes on disk read "3BSP")
-[format_ver u16] container-format version (currently 7, up from 1;
+[format_ver u16] container-format version (currently 8, up from 1;
                  independent of the VM semantic version below —
                  this axis can move without a VM version bump. The 1→2 bump
                  was CODE's cache_count field, §2.2 (the first section-shape
@@ -66,7 +66,11 @@ The header is written by `psb3Write()` (`cache.c`):
                  4→5 gave `flags` its frontend field, below;
                  5→6 changed CreateThread's call layout to
                  [addr, arg, 1] and dropped the VM's reader for the old
-                 [addr, arg], which an integer arg made ambiguous)
+                 [addr, arg], which an integer arg made ambiguous;
+                 6→7 added parameter nodes to PROC entries and the
+                 GVAR section, see cache.c;
+                 7→8 added a second string to each AST token, the
+                 identifier's source spelling, see §2.2's TYPE entry)
 [vm_ver  u16]    chunk->version (PSCAL_VM_VERSION at compile time)
 [flags   u32]    bits 0..7: the FrontendKind that compiled this chunk
                  (PSB3_FLAG_FRONTEND_MASK); bits 8..31 reserved, always 0
@@ -374,7 +378,9 @@ plan's PSB3 layout names exactly seven sections.
 **TYPE** (`writeTypesSection`/`readTypesSection`): `[varint type_count]`
 then that many `(name, typeAST)` pairs, where `typeAST` is a full AST
 subtree via `writeAst`/`readAst` — unchanged shape from PSB2 (node type,
-var type, a flags byte, token, `i_val`, left/right/extra, children), just
+var type, a flags byte, token, `i_val`, left/right/extra, children; since
+format 8 a token's text is followed by a second varint-length-prefixed
+string, the identifier's source spelling or empty), just
 re-expressed with LE/varint primitives instead of raw host-native `fwrite`.
 
 **GVAR** (`writeGlobalVarsSection`/`readGlobalVarsSection`, format 7,
