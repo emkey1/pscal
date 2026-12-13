@@ -1,6 +1,6 @@
 # Translating PSCAL bytecode to C: scope
 
-Status: proposal, 2026-12-13. Nothing here is built yet.
+Status: proposal, 2026-12-13. Phase 0 (the spike) is done; see its results below.
 
 ## Why
 
@@ -74,6 +74,45 @@ layout is fixed becomes a C struct, and its fields are reached by offset.
 This is where the code approaches fpc: within a small multiple for numeric
 loops. It needs the types carried from the syntax tree into the bytecode
 (or a side table), and it is the largest part of the project.
+
+## Phase 0 results (2026-12-13)
+
+The spike is on pscal-core's `c-translation-spike` branch
+(`src/vm/vm_native_spike.inc`, `tools/native_spike/`). It is level 1
+with a shortcut: the whole program becomes one C function with a label per
+instruction. Hot instructions are C with their operands as constants. The
+VM's fused forms are called where the VM would fuse. Calls and returns use
+the VM's own code (CALL_USER_PROC's body moved into a shared function).
+Any other instruction runs as a single VM instruction, and control goes on
+wherever the VM left the instruction pointer. Builtins, exceptions and rare
+instructions are therefore exact from the first day, and every fast path is
+an addition.
+
+Same binary on the x86 build host, identical output in every case:
+
+| Program | VM | Translated | Speed-up |
+|---------|----|------------|----------|
+| 06_fannkuch (default size) | 136.9 s | 84.4 s | 1.62x |
+| 03_recursion (default size) | 46.4 s | 28.5 s | 1.63x |
+| 10_spectral (N=400) | 1.54 s | 1.69 s | 0.91x |
+
+What the numbers say:
+
+- Level 1 gives about 1.6x where the hot instructions have fast paths, the
+  low end of the estimate. It is not the 3-4x that removing dispatch
+  alone might suggest: most of the remaining time is in the value model
+  (tagged values on a memory stack, copies, type tests, element pointer
+  objects), which level 1 keeps.
+- An instruction left to the one-instruction path costs more than in the
+  VM. Spectral-norm's `Int64(...)` casts are builtin calls and go that way,
+  so it is slower. Phase 1 must cover builtin calls directly. Separately,
+  the compiler should emit a conversion for a cast instead of a builtin
+  call, which helps the VM as well.
+- The C compiles in under a second for these programs (about 1,500
+  lines each with gcc -O2).
+- Levels 2 and 3 (stack slots in C locals, typed scalars and records) are
+  where most of the remaining gap to fpc lies. The spike does not measure
+  them.
 
 ## Shape of the product
 
