@@ -8,6 +8,39 @@ type
   TReplaceFlag = (rfReplaceAll, rfIgnoreCase);
   TReplaceFlags = set of TReplaceFlag;
   TFloatFormat = (ffGeneral, ffExponent, ffFixed, ffNumber, ffCurrency);
+  TStringArray = array of string;
+  TCharArray = array of Char;
+
+  { Free Pascal's TFormatSettings. DefaultFormatSettings starts with fpc's
+    values; FloatToStr, FloatToStrF, CurrToStr, StrToFloat, Format,
+    FormatFloat and the date and time routines follow it, and each takes a
+    TFormatSettings of its own as a last argument too. }
+  TFormatSettings = record
+    CurrencyFormat: Byte;
+    NegCurrFormat: Byte;
+    ThousandSeparator: Char;
+    DecimalSeparator: Char;
+    CurrencyDecimals: Byte;
+    DateSeparator: Char;
+    TimeSeparator: Char;
+    ListSeparator: Char;
+    CurrencyString: string;
+    ShortDateFormat: string;
+    LongDateFormat: string;
+    TimeAMString: string;
+    TimePMString: string;
+    ShortTimeFormat: string;
+    LongTimeFormat: string;
+    ShortMonthNames: array[1..12] of string;
+    LongMonthNames: array[1..12] of string;
+    ShortDayNames: array[1..7] of string;
+    LongDayNames: array[1..7] of string;
+    TwoDigitYearCenturyWindow: Word;
+  end;
+  PFormatSettings = ^TFormatSettings;
+
+var
+  DefaultFormatSettings: TFormatSettings;
 
 // --- String Manipulation ---
 function UpperCase(S: string): string;
@@ -37,17 +70,16 @@ function GetEnvironmentVariable(const Name: string): string;
 // around the number are allowed, and '$FF' is hexadecimal.
 function TryStrToInt(const S: string; var Value: Integer): Boolean;
 function TryStrToInt64(const S: string; var Value: Int64): Boolean;
-function TryStrToFloat(const S: string; var Value: Real): Boolean;
+function TryStrToFloat(const S: string; var Value: Real; FS: PFormatSettings = nil): Boolean;
 function StrToInt(const S: string): Integer;
 function StrToInt64(const S: string): Int64;
 function StrToIntDef(const S: string; ADefault: Integer): Integer;
 function StrToInt64Def(const S: string; ADefault: Int64): Int64;
-function StrToFloat(const S: string): Real;
-function StrToFloatDef(const S: string; ADefault: Real): Real;
-function FloatToStr(Value: Real): string;
-// FloatToStrF: Free Pascal's, with its default format settings.
-function FloatToStrF(Value: Double; Fmt: TFloatFormat; Precision, Digits: Integer): string;
-function CurrToStr(Value: Currency): string;
+function StrToFloat(const S: string; FS: PFormatSettings = nil): Real;
+function StrToFloatDef(const S: string; ADefault: Real; FS: PFormatSettings = nil): Real;
+function FloatToStr(Value: Real; FS: PFormatSettings = nil): string;
+function FloatToStrF(Value: Double; Fmt: TFloatFormat; Precision, Digits: Integer; FS: PFormatSettings = nil): string;
+function CurrToStr(Value: Currency; FS: PFormatSettings = nil): string;
 function StrToCurr(const S: string): Currency;
 function StrToCurrDef(const S: string; ADefault: Currency): Currency;
 
@@ -92,15 +124,75 @@ procedure GetLocalTime(var SystemTime: TSystemTime);
 // FormatDateTime takes Free Pascal's format letters (d..dddddd, m..mmmm, yy,
 // yyyy, h, hh, n, nn, s, ss, z, zzz, t, tt, c, am/pm, a/p, ampm, quoted
 // text) with its default settings: dates as d-m-yy, times as hh:nn:ss.
-function FormatDateTime(const FormatStr: string; DateTime: TDateTime): string;
-function DateToStr(DateTime: TDateTime): string;
-function TimeToStr(DateTime: TDateTime): string;
-function DateTimeToStr(DateTime: TDateTime): string;
+function FormatDateTime(const FormatStr: string; DateTime: TDateTime; FS: PFormatSettings = nil): string;
+function DateToStr(DateTime: TDateTime; FS: PFormatSettings = nil): string;
+function TimeToStr(DateTime: TDateTime; FS: PFormatSettings = nil): string;
+function DateTimeToStr(DateTime: TDateTime; FS: PFormatSettings = nil): string;
 // Sleep pauses for the given milliseconds, as Free Pascal's; ^C still
 // interrupts it (it is Crt's Delay).
 procedure Sleep(Milliseconds: Cardinal);
 
+// --- Type helpers ---
+// Free Pascal's standard helpers (s.PadLeft(5), n.ToString, string.Join,
+// ...) are compiled as calls of these, the receiver first. Indexes are
+// counted from 0, as the helpers count them.
+function _FSPrefix(FS: PFormatSettings): string;
+function _HStrPadLeft(const S: string; N: Integer; C: Char = ' '): string;
+function _HStrPadRight(const S: string; N: Integer; C: Char = ' '): string;
+function _HStrContains(const S, V: string): Boolean;
+function _HStrStartsWith(const S, V: string; IgnoreCase: Boolean = False): Boolean;
+function _HStrEndsWith(const S, V: string; IgnoreCase: Boolean = False): Boolean;
+function _HStrIndexOf(const S, V: string; Start: Integer = 0; Count: Integer = -1): Integer;
+function _HStrLastIndexOf(const S, V: string; Start: Integer = -1; Count: Integer = -1): Integer;
+function _HStrIndexOfAny(const S: string; const Chars: array of Char; Start: Integer = 0; Count: Integer = -1): Integer;
+function _HStrLastIndexOfAny(const S: string; const Chars: array of Char; Start: Integer = -1; Count: Integer = -1): Integer;
+function _HStrSubstring(const S: string; Start: Integer; Len: Integer = 2147483647): string;
+function _HStrRemove(const S: string; Start: Integer; Count: Integer = -1): string;
+function _HStrIsEmpty(const S: string): Boolean;
+function _HStrCountChar(const S: string; C: Char): Integer;
+function _HStrQuotedString(const S: string; Q: Char = #39): string;
+function _HStrDeQuotedString(const S: string; Q: Char = #39): string;
+function _HStrEquals(const S, V: string): Boolean;
+function _HStrCompareTo(const S, V: string): Integer;
+function _HStrCompare(const A, B: string; IgnoreCase: Boolean = False): Integer;
+function _HStrToCharArray(const S: string): TCharArray;
+function _HStrLastDelimiter(const S, Delims: string): Integer;
+function _HStrTrimChars(const S: string; const Chars: array of Char): string;
+function _HStrTrimLeftChars(const S: string; const Chars: array of Char): string;
+function _HStrTrimRightChars(const S: string; const Chars: array of Char): string;
+function _HStrReplace(const S, OldValue, NewValue: string): string;
+function _HStrInsert(var S: string; Index: Integer; const V: string): string;
+function _HStrInsertValue(const S: string; Index: Integer; const V: string): string;
+function _HStrSplitChars(const S: string; const Seps: array of Char): TStringArray;
+function _HStrSplitStrings(const S: string; const Seps: array of string): TStringArray;
+function _HStrSplitOne(const S: string; const Sep: string): TStringArray;
+function _HStrJoin(const Sep: string; const Values: array of string): string;
+function _HIntToBoolean(V: Int64): Boolean;
+function _HIntToDouble(V: Int64): Double;
+function _HSingleToString(V: Single): string;
+function _HFloatIsPosInf(V: Real): Boolean;
+function _HFloatIsNegInf(V: Real): Boolean;
+
 implementation
+
+function _FS(FS: PFormatSettings): PFormatSettings;
+begin
+  if FS = nil then
+    _FS := @DefaultFormatSettings
+  else
+    _FS := FS;
+end;
+
+// Hands FS's separators and currency fields to the number formatters; the
+// result is '' (put in front of a Format or FormatFloat pattern).
+function _FSPrefix(FS: PFormatSettings): string;
+var
+  F: PFormatSettings;
+begin
+  F := _FS(FS);
+  _FSPrefix := __pas_fmt_settings(F^.DecimalSeparator, F^.ThousandSeparator, F^.CurrencyString,
+    F^.CurrencyFormat, F^.NegCurrFormat, F^.CurrencyDecimals);
+end;
 
 procedure Sleep(Milliseconds: Cardinal);
 begin
@@ -243,7 +335,7 @@ end;
 // Free Pascal's FormatDateTime: a letter that repeats is one token; an m
 // right after an h token is minutes; other characters are copied, letters
 // in capitals, as Free Pascal does.
-function FDTFormat(const Fmt: string; DateTime: TDateTime; Clock12: Boolean): string;
+function FDTFormat(const Fmt: string; DateTime: TDateTime; Clock12: Boolean; F: PFormatSettings): string;
 var
   Res, U: string;
   i, k, n, Len, Hour: Integer;
@@ -282,7 +374,7 @@ begin
       U := UpperCase(Copy(Fmt, i, 5));
       if Copy(U, 1, 4) = 'AMPM' then
       begin
-        if Hr < 12 then Res := Res + 'AM' else Res := Res + 'PM';
+        if Hr < 12 then Res := Res + F^.TimeAMString else Res := Res + F^.TimePMString;
         i := i + 4;
       end
       else if U = 'AM/PM' then
@@ -303,7 +395,12 @@ begin
     end
     else if c = '/' then
     begin
-      Res := Res + '-';
+      if F^.DateSeparator <> #0 then Res := Res + F^.DateSeparator;
+      Inc(i);
+    end
+    else if c = ':' then
+    begin
+      if F^.TimeSeparator <> #0 then Res := Res + F^.TimeSeparator;
       Inc(i);
     end
     else if (c = ' ') or (c = 'C') or (c = 'D') or (c = 'H') or (c = 'M') or (c = 'N') or
@@ -319,19 +416,19 @@ begin
             Res := Res + ' ';
         'C':
           begin
-            Res := Res + FDTFormat('d/m/yy', DateTime, Clock12);
+            Res := Res + FDTFormat(F^.ShortDateFormat, DateTime, Clock12, F);
             if Frac(DateTime) <> 0 then
-              Res := Res + ' ' + FDTFormat('hh:nn:ss', DateTime, Clock12);
+              Res := Res + ' ' + FDTFormat(F^.LongTimeFormat, DateTime, Clock12, F);
           end;
         'D':
           case n of
             1: Res := Res + IntToStr(Dy);
             2: Res := Res + FDTPad(Dy, 2);
-            3: Res := Res + Copy(FDTLongDay(DayOfWeek(DateTime)), 1, 3);
-            4: Res := Res + FDTLongDay(DayOfWeek(DateTime));
-            5: Res := Res + FDTFormat('d/m/yy', DateTime, Clock12);
+            3: Res := Res + F^.ShortDayNames[DayOfWeek(DateTime)];
+            4: Res := Res + F^.LongDayNames[DayOfWeek(DateTime)];
+            5: Res := Res + FDTFormat(F^.ShortDateFormat, DateTime, Clock12, F);
           else
-            Res := Res + FDTFormat('dd" "mmmm" "yyyy', DateTime, Clock12);
+            Res := Res + FDTFormat(F^.LongDateFormat, DateTime, Clock12, F);
           end;
         'Y':
           if n <= 2 then
@@ -347,9 +444,9 @@ begin
             case n of
               1: Res := Res + IntToStr(Mon);
               2: Res := Res + FDTPad(Mon, 2);
-              3: Res := Res + Copy(FDTLongMonth(Mon), 1, 3);
+              3: Res := Res + F^.ShortMonthNames[Mon];
             else
-              Res := Res + FDTLongMonth(Mon);
+              Res := Res + F^.LongMonthNames[Mon];
             end;
         'H':
           if n = 1 then Res := Res + IntToStr(Hour) else Res := Res + FDTPad(Hour, 2);
@@ -361,9 +458,9 @@ begin
           if n = 1 then Res := Res + IntToStr(Msc) else Res := Res + FDTPad(Msc, 3);
         'T':
           if n = 1 then
-            Res := Res + FDTFormat('hh:nn', DateTime, Clock12)
+            Res := Res + FDTFormat(F^.ShortTimeFormat, DateTime, Clock12, F)
           else
-            Res := Res + FDTFormat('hh:nn:ss', DateTime, Clock12);
+            Res := Res + FDTFormat(F^.LongTimeFormat, DateTime, Clock12, F);
       end;
       LastTok := c;
     end
@@ -376,7 +473,7 @@ begin
   FDTFormat := Res;
 end;
 
-function FormatDateTime(const FormatStr: string; DateTime: TDateTime): string;
+function FormatDateTime(const FormatStr: string; DateTime: TDateTime; FS: PFormatSettings = nil): string;
 var
   i, Len: Integer;
   q: Char;
@@ -385,7 +482,7 @@ var
 begin
   if FormatStr = '' then
   begin
-    FormatDateTime := FDTFormat('c', DateTime, False);
+    FormatDateTime := FDTFormat('c', DateTime, False, _FS(FS));
     Exit;
   end;
   // A 12-hour clock when the format has am/pm, a/p or ampm outside quotes.
@@ -409,22 +506,22 @@ begin
     end;
     Inc(i);
   end;
-  FormatDateTime := FDTFormat(FormatStr, DateTime, Clock12);
+  FormatDateTime := FDTFormat(FormatStr, DateTime, Clock12, _FS(FS));
 end;
 
-function DateToStr(DateTime: TDateTime): string;
+function DateToStr(DateTime: TDateTime; FS: PFormatSettings = nil): string;
 begin
-  DateToStr := FormatDateTime('ddddd', DateTime);
+  DateToStr := FormatDateTime('ddddd', DateTime, FS);
 end;
 
-function TimeToStr(DateTime: TDateTime): string;
+function TimeToStr(DateTime: TDateTime; FS: PFormatSettings = nil): string;
 begin
-  TimeToStr := FormatDateTime('tt', DateTime);
+  TimeToStr := FormatDateTime('tt', DateTime, FS);
 end;
 
-function DateTimeToStr(DateTime: TDateTime): string;
+function DateTimeToStr(DateTime: TDateTime; FS: PFormatSettings = nil): string;
 begin
-  DateTimeToStr := FormatDateTime('c', DateTime);
+  DateTimeToStr := FormatDateTime('c', DateTime, FS);
 end;
 
 // --- Environment ---
@@ -461,8 +558,11 @@ begin
   end
   else if Length(T) > 0 then
     Val(T, N, Code);
+  // Free Pascal sets Value to 0 when S is not a number.
   if Code = 0 then
-    Value := N;
+    Value := N
+  else
+    Value := 0;
   TryStrToInt64 := Code = 0;
 end;
 
@@ -477,22 +577,38 @@ begin
     TryStrToInt := True;
   end
   else
+  begin
+    Value := 0;
     TryStrToInt := False;
+  end;
 end;
 
-function TryStrToFloat(const S: string; var Value: Real): Boolean;
+function TryStrToFloat(const S: string; var Value: Real; FS: PFormatSettings = nil): Boolean;
 var
   T: string;
   R: Real;
-  Code: Integer;
+  Code, I: Integer;
+  Dec: Char;
+  F: PFormatSettings;
 begin
   T := Trim(S);
   R := 0.0;
   Code := 1;
+  // The decimal separator is the settings' one; another '.' is not a number.
+  F := _FS(FS);
+  Dec := F^.DecimalSeparator;
+  if Dec <> '.' then
+    for I := 1 to Length(T) do
+      if T[I] = '.' then
+        T[I] := '?'
+      else if T[I] = Dec then
+        T[I] := '.';
   if Length(T) > 0 then
     Val(T, R, Code);
   if Code = 0 then
-    Value := R;
+    Value := R
+  else
+    Value := 0;
   TryStrToFloat := Code = 0;
 end;
 
@@ -502,7 +618,7 @@ var
 begin
   N := 0;
   if not TryStrToInt64(S, N) then
-    raise EConvertError.Create('''' + S + ''' is not a valid integer value');
+    raise EConvertError.Create('"' + S + '" is an invalid integer');
   StrToInt64 := N;
 end;
 
@@ -512,7 +628,7 @@ var
 begin
   N := 0;
   if not TryStrToInt(S, N) then
-    raise EConvertError.Create('''' + S + ''' is not a valid integer value');
+    raise EConvertError.Create('"' + S + '" is an invalid integer');
   StrToInt := N;
 end;
 
@@ -538,22 +654,22 @@ begin
     StrToIntDef := ADefault;
 end;
 
-function StrToFloat(const S: string): Real;
+function StrToFloat(const S: string; FS: PFormatSettings = nil): Real;
 var
   R: Real;
 begin
   R := 0.0;
-  if not TryStrToFloat(S, R) then
-    raise EConvertError.Create('''' + S + ''' is not a valid floating point value');
+  if not TryStrToFloat(S, R, FS) then
+    raise EConvertError.Create('"' + S + '" is an invalid float');
   StrToFloat := R;
 end;
 
-function StrToFloatDef(const S: string; ADefault: Real): Real;
+function StrToFloatDef(const S: string; ADefault: Real; FS: PFormatSettings = nil): Real;
 var
   R: Real;
 begin
   R := 0.0;
-  if TryStrToFloat(S, R) then
+  if TryStrToFloat(S, R, FS) then
     StrToFloatDef := R
   else
     StrToFloatDef := ADefault;
@@ -561,22 +677,28 @@ end;
 
 // The shortest decimal text that reads back as Value, to 15 digits: 2.5 is
 // '2.5' and 3.0 is '3'.
-function FloatToStr(Value: Real): string;
+function FloatToStr(Value: Real; FS: PFormatSettings = nil): string;
 begin
-  FloatToStr := Format('%.15g', [Value]);
+  FloatToStr := Format(_FSPrefix(FS) + '%.15g', [Value]);
 end;
 
 // A Currency's exact value with no trailing zeros: 3.25 is '3.25', 100 is
 // '100'.
-function CurrToStr(Value: Currency): string;
+function CurrToStr(Value: Currency; FS: PFormatSettings = nil): string;
 var
   T: string;
+  P: Integer;
+  F: PFormatSettings;
 begin
   Str(Value:0:4, T);
   while T[Length(T)] = '0' do
     Delete(T, Length(T), 1);
   if T[Length(T)] = '.' then
     Delete(T, Length(T), 1);
+  P := Pos('.', T);
+  F := _FS(FS);
+  if P > 0 then
+    T[P] := F^.DecimalSeparator;
   CurrToStr := T;
 end;
 
@@ -586,7 +708,7 @@ var
 begin
   R := 0.0;
   if not TryStrToFloat(S, R) then
-    raise EConvertError.Create('''' + S + ''' is not a valid floating point value');
+    raise EConvertError.Create('"' + S + '" is an invalid float');
   StrToCurr := R;
 end;
 
@@ -724,7 +846,7 @@ begin
   else if TryStrToInt64(U, N) then
     StrToBool := N <> 0
   else
-    raise EConvertError.Create('''' + S + ''' is not a valid boolean value');
+    raise EConvertError.Create('"' + S + '" is not a valid boolean.');
 end;
 
 // --- String Manipulation ---
@@ -978,9 +1100,450 @@ begin
 end;
 
 
-function FloatToStrF(Value: Double; Fmt: TFloatFormat; Precision, Digits: Integer): string;
+function FloatToStrF(Value: Double; Fmt: TFloatFormat; Precision, Digits: Integer; FS: PFormatSettings = nil): string;
+var
+  Pre: string;
 begin
-  FloatToStrF := __pas_float_to_str_f(Value, Ord(Fmt), Precision, Digits);
+  Pre := _FSPrefix(FS);
+  FloatToStrF := Pre + __pas_float_to_str_f(Value, Ord(Fmt), Precision, Digits);
 end;
 
+// --- Type helpers ---
+
+function _HStrPadLeft(const S: string; N: Integer; C: Char = ' '): string;
+begin
+  if Length(S) >= N then
+    _HStrPadLeft := S
+  else
+    _HStrPadLeft := StringOfChar(C, N - Length(S)) + S;
+end;
+
+function _HStrPadRight(const S: string; N: Integer; C: Char = ' '): string;
+begin
+  if Length(S) >= N then
+    _HStrPadRight := S
+  else
+    _HStrPadRight := S + StringOfChar(C, N - Length(S));
+end;
+
+function _HStrContains(const S, V: string): Boolean;
+begin
+  _HStrContains := (V <> '') and (Pos(V, S) > 0);
+end;
+
+function _HStrStartsWith(const S, V: string; IgnoreCase: Boolean = False): Boolean;
+begin
+  if IgnoreCase then
+    _HStrStartsWith := LowerCase(Copy(S, 1, Length(V))) = LowerCase(V)
+  else
+    _HStrStartsWith := Copy(S, 1, Length(V)) = V;
+end;
+
+function _HStrEndsWith(const S, V: string; IgnoreCase: Boolean = False): Boolean;
+var
+  T: string;
+begin
+  if Length(V) > Length(S) then
+  begin
+    _HStrEndsWith := False;
+    Exit;
+  end;
+  T := Copy(S, Length(S) - Length(V) + 1, Length(V));
+  if IgnoreCase then
+    _HStrEndsWith := LowerCase(T) = LowerCase(V)
+  else
+    _HStrEndsWith := T = V;
+end;
+
+function _HStrIndexOf(const S, V: string; Start: Integer = 0; Count: Integer = -1): Integer;
+var
+  P: Integer;
+begin
+  _HStrIndexOf := -1;
+  if (V = '') or (Start < 0) or (Start >= Length(S)) then Exit;
+  if (Count < 0) or (Start + Count > Length(S)) then Count := Length(S) - Start;
+  P := Pos(V, Copy(S, Start + 1, Count));
+  if P > 0 then _HStrIndexOf := Start + P - 1;
+end;
+
+function _HStrLastIndexOf(const S, V: string; Start: Integer = -1; Count: Integer = -1): Integer;
+var
+  I, Low: Integer;
+begin
+  _HStrLastIndexOf := -1;
+  if V = '' then Exit;
+  if (Start < 0) or (Start >= Length(S)) then Start := Length(S) - 1;
+  if Count < 0 then Count := Start + 1;
+  Low := Start - Count + 1;
+  if Low < 0 then Low := 0;
+  for I := Start downto Low do
+    if Copy(S, I + 1, Length(V)) = V then
+    begin
+      _HStrLastIndexOf := I;
+      Exit;
+    end;
+end;
+
+function _HCharIn(C: Char; const Chars: array of Char): Boolean;
+var
+  K: Integer;
+begin
+  _HCharIn := False;
+  for K := 0 to High(Chars) do
+    if Chars[K] = C then
+    begin
+      _HCharIn := True;
+      Exit;
+    end;
+end;
+
+function _HStrIndexOfAny(const S: string; const Chars: array of Char; Start: Integer = 0; Count: Integer = -1): Integer;
+var
+  I, Last: Integer;
+begin
+  _HStrIndexOfAny := -1;
+  if Start < 0 then Start := 0;
+  if (Count < 0) or (Start + Count > Length(S)) then Count := Length(S) - Start;
+  Last := Start + Count - 1;
+  for I := Start to Last do
+    if _HCharIn(S[I + 1], Chars) then
+    begin
+      _HStrIndexOfAny := I;
+      Exit;
+    end;
+end;
+
+function _HStrLastIndexOfAny(const S: string; const Chars: array of Char; Start: Integer = -1; Count: Integer = -1): Integer;
+var
+  I, Low: Integer;
+begin
+  _HStrLastIndexOfAny := -1;
+  if (Start < 0) or (Start >= Length(S)) then Start := Length(S) - 1;
+  if Count < 0 then Count := Start + 1;
+  Low := Start - Count + 1;
+  if Low < 0 then Low := 0;
+  for I := Start downto Low do
+    if _HCharIn(S[I + 1], Chars) then
+    begin
+      _HStrLastIndexOfAny := I;
+      Exit;
+    end;
+end;
+
+function _HStrSubstring(const S: string; Start: Integer; Len: Integer = 2147483647): string;
+begin
+  if Start < 0 then Start := 0;
+  if Len < 0 then Len := 0;
+  _HStrSubstring := Copy(S, Start + 1, Len);
+end;
+
+function _HStrRemove(const S: string; Start: Integer; Count: Integer = -1): string;
+var
+  T: string;
+begin
+  if Start < 0 then Start := 0;
+  if Count < 0 then
+    _HStrRemove := Copy(S, 1, Start)
+  else
+  begin
+    T := S;
+    Delete(T, Start + 1, Count);
+    _HStrRemove := T;
+  end;
+end;
+
+function _HStrIsEmpty(const S: string): Boolean;
+begin
+  _HStrIsEmpty := S = '';
+end;
+
+function _HStrCountChar(const S: string; C: Char): Integer;
+var
+  I, N: Integer;
+begin
+  N := 0;
+  for I := 1 to Length(S) do
+    if S[I] = C then Inc(N);
+  _HStrCountChar := N;
+end;
+
+function _HStrQuotedString(const S: string; Q: Char = #39): string;
+var
+  I: Integer;
+  R: string;
+begin
+  R := Q;
+  for I := 1 to Length(S) do
+  begin
+    R := R + S[I];
+    if S[I] = Q then R := R + Q;
+  end;
+  _HStrQuotedString := R + Q;
+end;
+
+function _HStrDeQuotedString(const S: string; Q: Char = #39): string;
+var
+  I: Integer;
+  R: string;
+begin
+  if (Length(S) < 2) or (S[1] <> Q) or (S[Length(S)] <> Q) then
+  begin
+    _HStrDeQuotedString := S;
+    Exit;
+  end;
+  R := '';
+  I := 2;
+  while I < Length(S) do
+  begin
+    R := R + S[I];
+    if (S[I] = Q) and (I + 1 < Length(S)) and (S[I + 1] = Q) then Inc(I);
+    Inc(I);
+  end;
+  _HStrDeQuotedString := R;
+end;
+
+function _HStrEquals(const S, V: string): Boolean;
+begin
+  _HStrEquals := S = V;
+end;
+
+// The difference of the first unequal characters, else of the lengths.
+function _HStrCompareTo(const S, V: string): Integer;
+var
+  I, N: Integer;
+begin
+  N := Length(S);
+  if Length(V) < N then N := Length(V);
+  for I := 1 to N do
+    if S[I] <> V[I] then
+    begin
+      _HStrCompareTo := Ord(S[I]) - Ord(V[I]);
+      Exit;
+    end;
+  _HStrCompareTo := Length(S) - Length(V);
+end;
+
+function _HStrCompare(const A, B: string; IgnoreCase: Boolean = False): Integer;
+begin
+  if IgnoreCase then
+    _HStrCompare := _HStrCompareTo(LowerCase(A), LowerCase(B))
+  else
+    _HStrCompare := _HStrCompareTo(A, B);
+end;
+
+function _HStrToCharArray(const S: string): TCharArray;
+var
+  R: TCharArray;
+  I: Integer;
+begin
+  SetLength(R, Length(S));
+  for I := 1 to Length(S) do
+    R[I - 1] := S[I];
+  _HStrToCharArray := R;
+end;
+
+function _HStrLastDelimiter(const S, Delims: string): Integer;
+var
+  I: Integer;
+begin
+  _HStrLastDelimiter := -1;
+  for I := Length(S) downto 1 do
+    if Pos(S[I], Delims) > 0 then
+    begin
+      _HStrLastDelimiter := I - 1;
+      Exit;
+    end;
+end;
+
+function _HStrTrimLeftChars(const S: string; const Chars: array of Char): string;
+var
+  I: Integer;
+begin
+  I := 1;
+  while (I <= Length(S)) and _HCharIn(S[I], Chars) do Inc(I);
+  _HStrTrimLeftChars := Copy(S, I, Length(S) - I + 1);
+end;
+
+function _HStrTrimRightChars(const S: string; const Chars: array of Char): string;
+var
+  N: Integer;
+begin
+  N := Length(S);
+  while (N > 0) and _HCharIn(S[N], Chars) do Dec(N);
+  _HStrTrimRightChars := Copy(S, 1, N);
+end;
+
+function _HStrTrimChars(const S: string; const Chars: array of Char): string;
+begin
+  _HStrTrimChars := _HStrTrimRightChars(_HStrTrimLeftChars(S, Chars), Chars);
+end;
+
+function _HStrReplace(const S, OldValue, NewValue: string): string;
+begin
+  _HStrReplace := StringReplace(S, OldValue, NewValue, [rfReplaceAll]);
+end;
+
+// fpc 3.2.2's Insert changes the string it is called on, and returns it.
+function _HStrInsert(var S: string; Index: Integer; const V: string): string;
+begin
+  if Index < 0 then Index := 0;
+  Insert(V, S, Index + 1);
+  _HStrInsert := S;
+end;
+
+function _HStrInsertValue(const S: string; Index: Integer; const V: string): string;
+var
+  T: string;
+begin
+  T := S;
+  _HStrInsertValue := _HStrInsert(T, Index, V);
+end;
+
+procedure _HAddPart(var R: TStringArray; const Part: string);
+begin
+  SetLength(R, Length(R) + 1);
+  R[High(R)] := Part;
+end;
+
+function _HStrSplitChars(const S: string; const Seps: array of Char): TStringArray;
+var
+  R: TStringArray;
+  I, Start: Integer;
+begin
+  SetLength(R, 0);
+  if S <> '' then
+  begin
+    Start := 1;
+    for I := 1 to Length(S) do
+      if _HCharIn(S[I], Seps) then
+      begin
+        _HAddPart(R, Copy(S, Start, I - Start));
+        Start := I + 1;
+      end;
+    _HAddPart(R, Copy(S, Start, Length(S) - Start + 1));
+  end;
+  _HStrSplitChars := R;
+end;
+
+function _HStrSplitStrings(const S: string; const Seps: array of string): TStringArray;
+var
+  R: TStringArray;
+  I, Start, K, Hit: Integer;
+begin
+  SetLength(R, 0);
+  if S <> '' then
+  begin
+    Start := 1;
+    I := 1;
+    while I <= Length(S) do
+    begin
+      Hit := 0;
+      for K := 0 to High(Seps) do
+        if (Seps[K] <> '') and (Copy(S, I, Length(Seps[K])) = Seps[K]) then
+        begin
+          Hit := Length(Seps[K]);
+          Break;
+        end;
+      if Hit > 0 then
+      begin
+        _HAddPart(R, Copy(S, Start, I - Start));
+        I := I + Hit;
+        Start := I;
+      end
+      else
+        Inc(I);
+    end;
+    _HAddPart(R, Copy(S, Start, Length(S) - Start + 1));
+  end;
+  _HStrSplitStrings := R;
+end;
+
+function _HStrSplitOne(const S: string; const Sep: string): TStringArray;
+var
+  Seps: array[0..0] of string;
+begin
+  Seps[0] := Sep;
+  _HStrSplitOne := _HStrSplitStrings(S, Seps);
+end;
+
+function _HStrJoin(const Sep: string; const Values: array of string): string;
+var
+  I: Integer;
+  R: string;
+begin
+  R := '';
+  for I := 0 to High(Values) do
+  begin
+    if I > 0 then R := R + Sep;
+    R := R + Values[I];
+  end;
+  _HStrJoin := R;
+end;
+
+function _HIntToBoolean(V: Int64): Boolean;
+begin
+  _HIntToBoolean := V <> 0;
+end;
+
+function _HIntToDouble(V: Int64): Double;
+begin
+  _HIntToDouble := V;
+end;
+
+function _HSingleToString(V: Single): string;
+begin
+  _HSingleToString := FloatToStrF(V, ffGeneral, 10, 0);
+end;
+
+function _HFloatIsPosInf(V: Real): Boolean;
+begin
+  _HFloatIsPosInf := IsInfinite(V) and (V > 0);
+end;
+
+function _HFloatIsNegInf(V: Real): Boolean;
+begin
+  _HFloatIsNegInf := IsInfinite(V) and (V < 0);
+end;
+
+procedure _InitFormatSettings;
+const
+  SMonths: array[1..12] of string = ('Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec');
+  LMonths: array[1..12] of string = ('January', 'February', 'March', 'April', 'May', 'June', 'July',
+    'August', 'September', 'October', 'November', 'December');
+  SDays: array[1..7] of string = ('Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat');
+  LDays: array[1..7] of string = ('Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday');
+var
+  I: Integer;
+begin
+  DefaultFormatSettings.CurrencyFormat := 1;
+  DefaultFormatSettings.NegCurrFormat := 5;
+  DefaultFormatSettings.ThousandSeparator := ',';
+  DefaultFormatSettings.DecimalSeparator := '.';
+  DefaultFormatSettings.CurrencyDecimals := 2;
+  DefaultFormatSettings.DateSeparator := '-';
+  DefaultFormatSettings.TimeSeparator := ':';
+  DefaultFormatSettings.ListSeparator := ',';
+  DefaultFormatSettings.CurrencyString := '$';
+  DefaultFormatSettings.ShortDateFormat := 'd/m/y';
+  DefaultFormatSettings.LongDateFormat := 'dd" "mmmm" "yyyy';
+  DefaultFormatSettings.TimeAMString := 'AM';
+  DefaultFormatSettings.TimePMString := 'PM';
+  DefaultFormatSettings.ShortTimeFormat := 'hh:nn';
+  DefaultFormatSettings.LongTimeFormat := 'hh:nn:ss';
+  for I := 1 to 12 do
+  begin
+    DefaultFormatSettings.ShortMonthNames[I] := SMonths[I];
+    DefaultFormatSettings.LongMonthNames[I] := LMonths[I];
+  end;
+  for I := 1 to 7 do
+  begin
+    DefaultFormatSettings.ShortDayNames[I] := SDays[I];
+    DefaultFormatSettings.LongDayNames[I] := LDays[I];
+  end;
+  DefaultFormatSettings.TwoDigitYearCenturyWindow := 50;
+end;
+
+begin
+  _InitFormatSettings;
 end.
+
