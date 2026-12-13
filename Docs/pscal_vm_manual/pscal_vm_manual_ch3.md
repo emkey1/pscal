@@ -16,8 +16,8 @@
 - **106 opcodes** in bytecode (`0x00`–`0x69`. VM 2.0 Phase 2b
   took it from 100/`0x63` to 104/`0x67`, `PUSH_TYPE_DEFAULT` (`0x68`)
   was appended in 2026-09 and `FORMAT_VALUE16` (`0x69`) in 2026-10), and
-  38 load-time fused opcodes after them (`0x6A`–`0x8F`, 2026-12;
-  `OPCODE_COUNT == 0x90`) that only the VM writes and the verifier
+  43 load-time fused opcodes after them (`0x6A`–`0x94`, 2026-12;
+  `OPCODE_COUNT == 0x95`) that only the VM writes and the verifier
   rejects in bytecode: see §3.7. Opcode values are pinned explicit
   ordinals in `opcodes.def` (not implicit enum-declaration order — that
   changed back in Phase 1a specifically so append-only opcode additions no
@@ -403,6 +403,11 @@ only into a slot already of the result's type.
 | 0x8D `RESET_LOCAL_CONST` | `RESET_LOCAL s; CONSTANT[16] k \| CONST_0 \| CONST_1; SET_LOCAL s` | `s := k` (an inline scalar constant) |
 | 0x8E `LOCAL_FIELD_LOAD` | `GET_LOCAL_ADDRESS s; LOAD_FIELD_VALUE_BY_NAME[16] f` | push `s.f`, `s` a record in a local slot (no pointer made) |
 | 0x8F `LOCAL_FIELD_STORE` | `GET_LOCAL_ADDRESS s; GET_FIELD_ADDRESS[16] f; SWAP; SET_INDIRECT` | `s.f := pop` (a scalar field) |
+| 0x90 `FIELD_ELEM_LOAD_PTR` | `GET_LOCAL p; GET_FIELD_ADDRESS[16] f; LOAD_ELEMENT_VALUE 1` | push `p^.f[i]`, `i` already on the stack (a VAR record parameter's array field) |
+| 0x91 `FIELD_ELEM_STORE_PTR` | `GET_LOCAL p; GET_FIELD_ADDRESS[16] f; GET_ELEMENT_ADDRESS 1; SWAP; SET_INDIRECT` | `p^.f[i] := v` (`v`, `i` on the stack; a scalar element) |
+| 0x92 `FIELD_ELEM_LOAD_LOCAL` | `GET_LOCAL_ADDRESS s; GET_FIELD_ADDRESS[16] f; LOAD_ELEMENT_VALUE 1` | push `s.f[i]` for a record in slot `s` |
+| 0x93 `FIELD_ELEM_STORE_LOCAL` | `GET_LOCAL_ADDRESS s; GET_FIELD_ADDRESS[16] f; GET_ELEMENT_ADDRESS 1; SWAP; SET_INDIRECT` | `s.f[i] := v` |
+| 0x94 `CONST_ELEM_LOAD` | `CONSTANT k; LOAD_ELEMENT_VALUE 1` | push `k[i]` for a typed constant array, without copying the array |
 
 The element forms take one or two index locals (`n` is 1 or 2; the handler
 tells them apart by the run's third byte). Their fast path needs one running

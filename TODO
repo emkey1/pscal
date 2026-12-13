@@ -225,6 +225,13 @@ SET_LOCAL of the slot's own scalar type stored as it is: 1.6x (5.11 s to
 3.24 s on the x86 host, 1.26 s to 0.78 s on a build Mac). Still far behind
 fpc: record results and record assignments copy, and each call costs a
 frame of record locals.
+Eighth step (the lattice Boltzmann benchmark, 2026-12-13): elements of an
+array field of a VAR record parameter or a local record (`Sim.F[Base + K]`)
+with any index expression, and elements of typed constant arrays read in
+place instead of copying the whole array to the stack: 1.46x (42.2 s to
+28.9 s on the x86 host, 120x45, 500 steps). The image is fpc's, byte for
+byte; fpc takes 0.05 s for the same run on a build Mac, where PSCAL took
+10.5 s before this step: still well over 100x behind.
 Not done yet from the list below: global scalar forms, record fields by
 offset (the by-name lookup still runs per access, through its hint), string
 concatenation into a local, a FOR-step instruction, element indices that
