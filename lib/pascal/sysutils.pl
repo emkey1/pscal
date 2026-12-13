@@ -7,6 +7,7 @@ interface
 type
   TReplaceFlag = (rfReplaceAll, rfIgnoreCase);
   TReplaceFlags = set of TReplaceFlag;
+  TFloatFormat = (ffGeneral, ffExponent, ffFixed, ffNumber, ffCurrency);
 
 // --- String Manipulation ---
 function UpperCase(S: string): string;
@@ -44,6 +45,8 @@ function StrToInt64Def(const S: string; ADefault: Int64): Int64;
 function StrToFloat(const S: string): Real;
 function StrToFloatDef(const S: string; ADefault: Real): Real;
 function FloatToStr(Value: Real): string;
+// FloatToStrF: Free Pascal's, with its default format settings.
+function FloatToStrF(Value: Double; Fmt: TFloatFormat; Precision, Digits: Integer): string;
 function CurrToStr(Value: Currency): string;
 function StrToCurr(const S: string): Currency;
 function StrToCurrDef(const S: string; ADefault: Currency): Currency;
@@ -972,6 +975,12 @@ begin
   end;
   base := IncludeTrailingPathDelimiter(GetCurrentDir);
   ExpandFileName := base + FileName;
+end;
+
+
+function FloatToStrF(Value: Double; Fmt: TFloatFormat; Precision, Digits: Integer): string;
+begin
+  FloatToStrF := __pas_float_to_str_f(Value, Ord(Fmt), Precision, Digits);
 end;
 
 end.
