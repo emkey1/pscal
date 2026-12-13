@@ -11,6 +11,56 @@ type
   TStringArray = array of string;
   TCharArray = array of Char;
 
+  { Free Pascal's TVarRec, an element of an `array of const` parameter.
+    Free Pascal's is a variant record; here each kind has a field of its
+    own, so only the one VType names holds the argument. }
+  _TVRExt = ^Double;
+  _TVRShort = ^ShortString;
+  _TVRInt64 = ^Int64;
+  _TVRQWord = ^QWord;
+  _TVRCurr = ^Currency;
+  TVarRec = record
+    VType: Integer;
+    VInteger: Longint;
+    VBoolean: Boolean;
+    VChar: Char;
+    VWideChar: Char;
+    VExtended: _TVRExt;
+    VString: _TVRShort;
+    VPointer: Pointer;
+    VPChar: PChar;
+    VAnsiString: AnsiString;
+    VCurrency: _TVRCurr;
+    VWideString: AnsiString;
+    VInt64: _TVRInt64;
+    VUnicodeString: AnsiString;
+    VQWord: _TVRQWord;
+  end;
+  PVarRec = ^TVarRec;
+
+const
+  vtInteger = 0;
+  vtBoolean = 1;
+  vtChar = 2;
+  vtExtended = 3;
+  vtString = 4;
+  vtPointer = 5;
+  vtPChar = 6;
+  vtObject = 7;
+  vtClass = 8;
+  vtWideChar = 9;
+  vtPWideChar = 10;
+  vtAnsiString = 11;
+  vtCurrency = 12;
+  vtVariant = 13;
+  vtInterface = 14;
+  vtWideString = 15;
+  vtInt64 = 16;
+  vtQWord = 17;
+  vtUnicodeString = 18;
+
+type
+
   { Free Pascal's TFormatSettings. DefaultFormatSettings starts with fpc's
     values; FloatToStr, FloatToStrF, CurrToStr, StrToFloat, Format,
     FormatFloat and the date and time routines follow it, and each takes a
@@ -166,6 +216,19 @@ function _HStrInsertValue(const S: string; Index: Integer; const V: string): str
 function _HStrSplitChars(const S: string; const Seps: array of Char): TStringArray;
 function _HStrSplitStrings(const S: string; const Seps: array of string): TStringArray;
 function _HStrSplitOne(const S: string; const Sep: string): TStringArray;
+function _HSplitOpt(Opt: Integer): Integer;
+function _VRInt(V: Longint): TVarRec;
+function _VRBool(V: Boolean): TVarRec;
+function _VRChar(V: Char): TVarRec;
+function _VRExt(V: Double): TVarRec;
+function _VRAnsi(const V: AnsiString): TVarRec;
+function _VRShort(const V: ShortString): TVarRec;
+function _VRInt64(V: Int64): TVarRec;
+function _VRQWord(V: QWord): TVarRec;
+function _VRCurr(V: Currency): TVarRec;
+function _VRPtr(V: Pointer): TVarRec;
+function _VRPChar(V: PChar): TVarRec;
+function _HStrSplitDropEmpty(const A: TStringArray; Opt: Integer): TStringArray;
 function _HStrJoin(const Sep: string; const Values: array of string): string;
 function _HIntToBoolean(V: Int64): Boolean;
 function _HIntToDouble(V: Int64): Double;
@@ -1464,6 +1527,100 @@ var
 begin
   Seps[0] := Sep;
   _HStrSplitOne := _HStrSplitStrings(S, Seps);
+end;
+
+{ The elements of an `array of const` argument, one per kind. }
+function _VRInt(V: Longint): TVarRec;
+begin
+  Result.VType := vtInteger;
+  Result.VInteger := V;
+end;
+
+function _VRBool(V: Boolean): TVarRec;
+begin
+  Result.VType := vtBoolean;
+  Result.VBoolean := V;
+end;
+
+function _VRChar(V: Char): TVarRec;
+begin
+  Result.VType := vtChar;
+  Result.VChar := V;
+end;
+
+function _VRExt(V: Double): TVarRec;
+begin
+  Result.VType := vtExtended;
+  New(Result.VExtended);
+  Result.VExtended^ := V;
+end;
+
+function _VRAnsi(const V: AnsiString): TVarRec;
+begin
+  Result.VType := vtAnsiString;
+  Result.VAnsiString := V;
+end;
+
+function _VRShort(const V: ShortString): TVarRec;
+begin
+  Result.VType := vtString;
+  New(Result.VString);
+  Result.VString^ := V;
+end;
+
+function _VRInt64(V: Int64): TVarRec;
+begin
+  Result.VType := vtInt64;
+  New(Result.VInt64);
+  Result.VInt64^ := V;
+end;
+
+function _VRQWord(V: QWord): TVarRec;
+begin
+  Result.VType := vtQWord;
+  New(Result.VQWord);
+  Result.VQWord^ := V;
+end;
+
+function _VRCurr(V: Currency): TVarRec;
+begin
+  Result.VType := vtCurrency;
+  New(Result.VCurrency);
+  Result.VCurrency^ := V;
+end;
+
+function _VRPtr(V: Pointer): TVarRec;
+begin
+  Result.VType := vtPointer;
+  Result.VPointer := V;
+end;
+
+function _VRPChar(V: PChar): TVarRec;
+begin
+  Result.VType := vtPChar;
+  Result.VPChar := V;
+end;
+{ TStringSplitOptions.None is 0, .ExcludeEmpty is 1. }
+function _HSplitOpt(Opt: Integer): Integer;
+begin
+  _HSplitOpt := Opt;
+end;
+
+function _HStrSplitDropEmpty(const A: TStringArray; Opt: Integer): TStringArray;
+var
+  R: TStringArray;
+  I: Integer;
+begin
+  if Opt = 0 then
+    R := A
+  else
+  begin
+    SetLength(R, 0);
+    for I := 0 to High(A) do
+      if A[I] <> '' then
+        _HAddPart(R, A[I]);
+  end;
+  _HStrSplitDropEmpty := R;
 end;
 
 function _HStrJoin(const Sep: string; const Values: array of string): string;

@@ -6,8 +6,9 @@ unit Math;
   Built in, with no uses clause needed: Power, Log10, Ceil, Floor, Min, Max,
   Tan, ArcSin, ArcCos, Sinh, Cosh, Tanh, IsNaN, IsInfinite, IsZero and
   SameValue. PSCAL has no routine overloading, so where Free Pascal has an
-  Integer and a Double form this unit has one: Sign takes a Double, InRange
-  and EnsureRange take Int64. }
+  Integer and a Double form this unit has one: Sign takes a Double. InRange
+  and EnsureRange take Int64; a call with a real argument goes to their
+  Double forms, _InRangeF and _EnsureRangeF. }
 
 interface
 
@@ -40,6 +41,8 @@ function Floor64(X: Double): Int64;
 function Ceil64(X: Double): Int64;
 function InRange(Value, AMin, AMax: Int64): Boolean;
 function EnsureRange(Value, AMin, AMax: Int64): Int64;
+function _InRangeF(Value, AMin, AMax: Double): Boolean;
+function _EnsureRangeF(Value, AMin, AMax: Double): Double;
 function RandomRange(AFrom, ATo: Integer): Integer;
 
 function Sum(const Data: array of Double): Double;
@@ -222,6 +225,21 @@ begin
     EnsureRange := AMax
   else
     EnsureRange := Value;
+end;
+
+function _InRangeF(Value, AMin, AMax: Double): Boolean;
+begin
+  _InRangeF := (Value >= AMin) and (Value <= AMax);
+end;
+
+function _EnsureRangeF(Value, AMin, AMax: Double): Double;
+begin
+  if Value < AMin then
+    _EnsureRangeF := AMin
+  else if Value > AMax then
+    _EnsureRangeF := AMax
+  else
+    _EnsureRangeF := Value;
 end;
 
 function RandomRange(AFrom, ATo: Integer): Integer;
