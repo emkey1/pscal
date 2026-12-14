@@ -149,23 +149,23 @@ The 12 fpc-comparison programs, best of two, on one x86_64 Linux machine:
 
 | Program | VM ms | native ms | first run ms | speed-up |
 |---|---:|---:|---:|---:|
-| strings | 5513 | 5267 | 6308 | 1.05 |
-| trees | 19749 | 20335 | 22000 | 0.97 |
-| recursion | 40708 | 25522 | 26600 | 1.60 |
-| sets | 38959 | 32334 | 35237 | 1.20 |
-| fileio | 1430 | 1356 | 2167 | 1.05 |
-| fannkuch | 132765 | 84380 | 85610 | 1.57 |
-| path tracer | 3988 | 4061 | 11373 | 0.98 |
-| fluid | 7454 | 6942 | 15402 | 1.07 |
-| nbody | 1282 | 1028 | 3574 | 1.25 |
-| spectral | 1410 | 1216 | 2487 | 1.16 |
-| mandelbrot | 2504 | 2157 | 2839 | 1.16 |
-| bigint | 439 | 413 | 1821 | 1.06 |
+| strings | 5540 | 5331 | 5714 | 1.04 |
+| trees | 19171 | 19474 | 20106 | 0.98 |
+| recursion | 38744 | 25739 | 26025 | 1.51 |
+| sets | 38906 | 31710 | 33961 | 1.23 |
+| fileio | 1404 | 1363 | 1701 | 1.03 |
+| fannkuch | 129565 | 82249 | 83950 | 1.58 |
+| path tracer | 3977 | 4188 | 5013 | 0.95 |
+| fluid | 7447 | 7114 | 9016 | 1.05 |
+| nbody | 1276 | 999 | 1975 | 1.28 |
+| spectral | 1414 | 1204 | 1526 | 1.17 |
+| mandelbrot | 2525 | 2164 | 2715 | 1.17 |
+| bigint | 449 | 413 | 747 | 1.09 |
 
 All outputs are identical to the VM's. The "first run" column includes the C
-compile; the path tracer and fluid take about 7 s for it, a cost to cut. On
-an Apple M5 Max, trees is 1.16x, recursion 1.94x and the path tracer at
-parity, so `--native` works on macOS too (the library links with
+compile (table of 2026-12-14, after the compile-time work below). On an Apple
+M5 Max, trees is 1.16x, recursion 1.94x and the path tracer at parity, so
+`--native` works on macOS too (the library links with
 `-undefined dynamic_lookup`).
 
 What got trees and the path tracer from 0.95x and 0.86x to parity:
@@ -214,6 +214,41 @@ builtin up by name on every call**, because a loaded chunk had no table of
 resolved builtin ids. That is fixed in the VM (shipped to main on its own).
 Spectral-norm from the cache went from 2.08 s to 1.44 s, the same as a fresh
 compile.
+
+### Compile time (2026-12-14)
+
+The C for the path tracer took 7.4 s to compile with gcc -O2, fluid's 8.4 s:
+one C function held the whole program, and every instruction's label was in
+its dispatch table, so the compiler had to assume control could arrive at any
+instruction from anywhere. Four changes, each measured:
+
+| Path tracer / fluid, gcc -O2 | compile s |
+|---|---:|
+| one function | 7.4 / 8.4 |
+| one function per routine | 3.3 / 7.2 |
+| only real entry points in the tables | 2.5 / 5.9 |
+| the C in up to 8 files, compiled at once | 0.9 / 4.5 |
+| -O1 for a routine over 2,500 lines (gcc only) | 0.9 / 1.9 |
+
+- **A function per routine.** A function runs while the pc stays inside it;
+  a call, return or jump elsewhere goes back to `pscal_native_main`, which
+  finds the function holding the new pc. A jump to another function goes
+  through a small stub label that sets the pc.
+- **Entries only.** A function's table holds the pcs control can reach from
+  outside its own C: a routine's start, jump targets, the pc after a call or
+  a fused run (the fuser now reports each run's length), and where each VM
+  stretch ends. The VM runs on from any other pc to the next entry.
+- **Parallel compiles.** The routines are spread over up to one file per core
+  (8 at most, `PSCAL_NATIVE_JOBS` to choose), largest first, and compiled at
+  the same time, then linked.
+- **-O1 for one very large routine.** Fluid has a 4,362-line routine that
+  takes 4.3 s at -O2 and 1.6 s at -O1; fluid runs about 4% slower for it.
+  clang has no per-function level and gains little at -O1 (2.5 to 2.2 s), so
+  on macOS fluid's compile stays about 3.4 s; the path tracer's is 0.8 s.
+
+Run times are unchanged within noise, and the four suites still pass through
+`--native` (Pascal 459, Aether 2,395, CLike and Rea apart from the one test
+of the wrapper).
 
 Still to do in phase 1:
 - exsh;
