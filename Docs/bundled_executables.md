@@ -32,6 +32,10 @@ shell again with another script (the shell found through
 `ps -o args= -p $$`, say) gets the bundle back, which runs itself. Call
 `exsh` by name for that.
 
+A run-time error from a Rea or Aether bundle starts with the source's file
+name and line (`prog.aether:3: ...`), as a run from source does. The bundle
+keeps only the name, not the directories it was built in.
+
 ## Distribution, not protection
 
 A bundle is a way to hand someone a program as one file. It does not hide
