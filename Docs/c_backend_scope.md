@@ -183,8 +183,39 @@ What got trees and the path tracer from 0.95x and 0.86x to parity:
 The time left in those two programs is record copying and field lookup, the
 same in both. Typed code (level 3) is what would remove it.
 
+### `--build` (2026-12-14)
+
+`pascal --build prog.pas -o prog` (and the same in clike, rea and aether)
+writes one executable that runs the program translated to C, on a machine
+with no C compiler:
+
+- It is a `--bundle` (this frontend, then the program's bytecode) with the
+  translated program after it, as a shared library built against this
+  frontend. The bundle trailer becomes version 2, 96 bytes, with the
+  library's offset and length, and the trailer's hash covers it too.
+- When the executable runs, it writes the library into the native cache
+  (`~/.pscal/native_cache/e<hash of its bytes>.so`, or `$TMPDIR` if that
+  cannot be written) unless it is there already, loads it, and checks the
+  build id and the program's hash as `--native` does. If anything fails, it
+  says so on stderr and runs the bytecode in the VM.
+- This is not the static link the plan above describes: that would need the
+  frontend's own objects and libraries wherever `--build` runs. A shared
+  library needs only the frontend that is already there, and it is the same
+  code `--native` runs.
+- `--build -O0` is refused for now (`--bundle` covers that case).
+- Built executables give the same output and the same runtime errors as the
+  VM. Recursion runs in 25.2 s built, 39.8 s in the VM, the same as
+  `--native`. On macOS the first run of a new executable takes about 0.4 s
+  longer, for the system's check of a new library; later runs don't.
+
+Built executables were at first 15% to 46% slower than `--native`. The cause
+was not the C: **every cached run, bytecode file and bundle looked each
+builtin up by name on every call**, because a loaded chunk had no table of
+resolved builtin ids. That is fixed in the VM (shipped to main on its own).
+Spectral-norm from the cache went from 2.08 s to 1.44 s, the same as a fresh
+compile.
+
 Still to do in phase 1:
-- `--build`, on the bundle format from the single-file executables work;
 - exsh;
 - the full gate.
 
