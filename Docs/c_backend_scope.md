@@ -302,6 +302,41 @@ which the C shares with the VM. What remains in recursion is the call and
 return themselves (about 30% of tak); direct C calls between routines, with
 typed locals, are level 3.
 
+Later the same day (spike pscal-core a5b7f14, merged with main's tip),
+four more steps moved into C: `Inc(x)`/`Dec(x)` on a local works on the
+slot instead of making a pointer object; `SET_INDIRECT` through a plain
+pointer (record field and element stores, `p^ := v`) runs the VM's store in
+C; a `GET_LOCAL p; SWAP; SET_INDIRECT` store skips copying the pointer; and
+an element of an array constant is read without copying the whole array.
+Same machine and method, at 95a346d (before the last two steps):
+
+| Program | VM ms | native ms | speed-up |
+|---|---:|---:|---:|
+| strings | 3780 | 2090 | 1.81 |
+| trees | 19303 | 14832 | 1.30 |
+| recursion | 36950 | 14362 | 2.57 |
+| sets | 28337 | 24979 | 1.13 |
+| fileio | 1420 | 1016 | 1.40 |
+| fannkuch | 131110 | 68201 | 1.92 |
+| path tracer | 4004 | 3454 | 1.16 |
+| fluid | 6932 | 5074 | 1.37 |
+| nbody | 1321 | 1094 | 1.21 |
+| spectral | 1404 | 983 | 1.43 |
+| mandelbrot | 2480 | 1809 | 1.37 |
+| bigint | 437 | 349 | 1.25 |
+
+With the last two steps fluid is 6869 / 4759 ms (1.44x), its returns to the
+VM down from 22.6 million to 22 thousand. strings gained from the VM's
+string indexing measuring only as far as the index (on main, pscal-core
+5827463). The machine had other load during these runs; differences under
+about 3% are noise. All outputs match the VM's.
+
+What is left is mostly shared with the VM: sets spend their time in the
+unsorted-array set representation, nbody in fused record and element code,
+recursion in the call frame itself. Each needs level 3 (typed locals,
+direct C calls) or a change to the data representation, not more fast
+paths.
+
 Still to do in phase 1:
 - exsh;
 - the full gate.
