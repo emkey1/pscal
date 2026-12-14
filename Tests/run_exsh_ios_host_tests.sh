@@ -185,6 +185,7 @@ RUN_VPROC_TESTS=1 python3 "${HARNESS}" --executable "${EXE}" --only jobs_wait_al
 RUN_VPROC_TESTS=1 python3 "${HARNESS}" --executable "${EXE}" --only jobspec_kill
 RUN_VPROC_TESTS=1 python3 "${HARNESS}" --executable "${EXE}" --only watch_top_vproc
 RUN_VPROC_TESTS=1 python3 "${HARNESS}" --executable "${EXE}" --only watch_top_foreground_vproc
+RUN_VPROC_TESTS=1 python3 "${HARNESS}" --executable "${EXE}" --only watch_local_script_path_ios
 RUN_VPROC_TESTS=1 python3 "${HARNESS}" --executable "${EXE}" --only lps_shell_label
 RUN_VPROC_TESTS=1 python3 "${HARNESS}" --executable "${EXE}" --only top_tree_default
 RUN_VPROC_TESTS=1 python3 "${HARNESS}" --executable "${EXE}" --only lps_tree_option
