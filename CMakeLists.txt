@@ -2132,6 +2132,17 @@ endfunction()
 
 add_library(pscal_core_static STATIC ${PSCAL_CORE_SOURCES})
 pscal_apply_common_compilation_settings(pscal_core_static)
+# Translated programs (--native, pscal-core/src/vm/vm_native.h): the
+# generated C includes the VM's headers, so it is compiled with the include
+# directories and definitions vm.c had. Desktop only.
+if(NOT PSCAL_PLATFORM_IOS)
+    set(PSCAL_NATIVE_CFLAGS_FILE "${CMAKE_BINARY_DIR}/generated/pscal_native_cflags.txt")
+    set(_pscal_native_inc "$<TARGET_PROPERTY:pscal_core_static,INCLUDE_DIRECTORIES>")
+    set(_pscal_native_def "$<TARGET_PROPERTY:pscal_core_static,COMPILE_DEFINITIONS>")
+    file(GENERATE OUTPUT "${PSCAL_NATIVE_CFLAGS_FILE}"
+         CONTENT "$<$<BOOL:${_pscal_native_inc}>:'-I$<JOIN:${_pscal_native_inc},' '-I>'> $<$<BOOL:${_pscal_native_def}>:'-D$<JOIN:${_pscal_native_def},' '-D>'>\n")
+    target_compile_definitions(pscal_core_static PRIVATE PSCAL_NATIVE_CFLAGS_FILE="${PSCAL_NATIVE_CFLAGS_FILE}")
+endif()
 if(PSCAL_HAS_LIBCURL AND CURL_INCLUDE_DIRS)
     target_include_directories(pscal_core_static PRIVATE ${CURL_INCLUDE_DIRS})
 endif()
@@ -2262,6 +2273,10 @@ function(add_pscal_executable target_name)
     set(exec_sources ${ARGN})
     add_executable(${target_name} ${exec_sources})
     pscal_apply_common_compilation_settings(${target_name})
+    # A translated program's library calls back into the binary (--native).
+    if(NOT PSCAL_PLATFORM_IOS)
+        set_target_properties(${target_name} PROPERTIES ENABLE_EXPORTS ON)
+    endif()
 
     if(SDL)
         # Add library search paths from pkg-config
@@ -2482,6 +2497,7 @@ list(APPEND SHELL_SOURCES ${EXSH_EXT_BUILTIN_SOURCES})
 # behavior can be exercised on macOS. Skip the executable for Mac Catalyst.
 if(NOT PSCAL_PLATFORM_IOS OR (PSCAL_FORCE_IOS AND NOT PSCAL_MACCATALYST))
     add_executable(exsh ${SHELL_SOURCES})
+    set_target_properties(exsh PROPERTIES ENABLE_EXPORTS ON)  # --native (vm_native.h)
     pscal_frontend_version(exsh exsh)
     target_link_libraries(exsh PRIVATE pscal_core_static)
     target_compile_definitions(exsh PRIVATE FRONTEND_SHELL EXSH_RELEASE_VERSION="${EXSH_RELEASE_VERSION}")
@@ -2572,6 +2588,7 @@ list(APPEND CLIKE_REPL_SOURCES ${CLIKE_SRC}/repl.c)
 
 if(NOT PSCAL_PLATFORM_IOS)
     add_executable(clike ${CLIKE_SOURCES})
+    set_target_properties(clike PROPERTIES ENABLE_EXPORTS ON)  # --native (vm_native.h)
     pscal_frontend_version(clike clike)
     target_link_libraries(clike PRIVATE pscal_core_static)
     if(PSCAL_HAS_LIBCURL)
@@ -2686,6 +2703,7 @@ set(REA_SOURCES
 
 if(NOT PSCAL_PLATFORM_IOS)
     add_executable(rea ${REA_SOURCES})
+    set_target_properties(rea PROPERTIES ENABLE_EXPORTS ON)  # --native (vm_native.h)
     target_compile_definitions(rea PRIVATE FRONTEND_REA)
     pscal_frontend_version(rea rea)
     target_link_libraries(rea PRIVATE pscal_core_static)
@@ -2781,6 +2799,7 @@ set(AETHER_SOURCES
 
 if(NOT PSCAL_PLATFORM_IOS)
     add_executable(aether ${AETHER_SOURCES})
+    set_target_properties(aether PROPERTIES ENABLE_EXPORTS ON)  # --native (vm_native.h)
     target_compile_definitions(aether PRIVATE
         FRONTEND_REA
         PSCAL_FRONTEND_MAIN_NAME=aether_main

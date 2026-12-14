@@ -164,7 +164,7 @@ The 12 fpc-comparison programs, best of two, on one x86_64 Linux machine:
 
 All outputs are identical to the VM's. The "first run" column includes the C
 compile (table of 2026-12-14, after the compile-time work below). On an Apple
-M5 Max, trees is 1.16x, recursion 1.94x and the path tracer at parity, so
+Silicon Mac, trees is 1.16x, recursion 1.94x and the path tracer at parity, so
 `--native` works on macOS too (the library links with
 `-undefined dynamic_lookup`).
 
@@ -337,9 +337,29 @@ recursion in the call frame itself. Each needs level 3 (typed locals,
 direct C calls) or a change to the data representation, not more fast
 paths.
 
-Still to do in phase 1:
-- exsh;
-- the full gate.
+### exsh, and the gate (2026-12-14): phase 1 done
+
+exsh takes `--native` (a script, or the `-c` text; never what is typed at
+the prompt or the startup files) and `--build` (the `--bundle` executable
+with the translated script after it, as above). Its output matches the
+VM's, and since the C calls host functions (`CALL_HOST`) itself, a shell
+loop does not go back to the VM. It is not faster: a shell script's time is
+in the shell's own commands and expansions, which are host functions both
+ways. The first compile of a big script is slow: 20 to 90 seconds for the
+largest bash-parity tests, more than the test harness's 20-second limit,
+so those tests time out under `--native` until the C is cached; after that
+they pass.
+
+The full gate ran on pscal-core e0d96c0, pascal 99f0c07, clike 61aa17b, rea
+d25acd7 and exsh 5e9dcf8, on macOS (build, every suite, thread stress,
+`-O0`, the iOS build with the statics check and the vproc host tests,
+ASan, every suite translated) and on x86_64 Linux (build, every suite,
+`-O0`, every suite translated). Every failure was a known one: the `-O0`
+cache tests, `cache_binary_staleness` in translated CLike and Rea (the
+wrapper script, not the binary, is what the test touches), and bash-parity
+tests where the reference bash crashes or times out. The exsh suite needs
+no controlling terminal: under one, `ssh_keygen_forms_ios` stops on its
+passphrase prompt and the harness waits for good. Phase 1 is on main.
 
 
 1. **First: standalone executables.**
