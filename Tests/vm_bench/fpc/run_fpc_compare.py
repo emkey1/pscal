@@ -79,6 +79,10 @@ def run_fpc(name, workdir, fpc, timeout):
         return {"error": "fpc failed to compile: " + comp.stdout[-1500:]}
     rundir = workdir / "fpc-run"
     rundir.mkdir(exist_ok=True)
+    # Once untimed: macOS checks a new executable on its first start, which
+    # added 0.25-0.6 s to each fpc time and, against fpc runs of 0.01-2 s,
+    # put the geometric mean at 7.4x where it is about 60x (2026-12-14).
+    run_timed([str(binary)] + PROGRAMS[name][0], rundir, timeout)
     secs, out, err = run_timed([str(binary)] + PROGRAMS[name][0], rundir, timeout)
     if secs is None or err.startswith(("exit", "timed")):
         return {"error": err}
