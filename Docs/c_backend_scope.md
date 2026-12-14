@@ -250,6 +250,58 @@ Run times are unchanged within noise, and the four suites still pass through
 `--native` (Pascal 459, Aether 2,395, CLike and Rea apart from the one test
 of the wrapper).
 
+### Level 2 and more fast paths (2026-12-14)
+
+The owner's ruling: a program's C is compiled once and cached until the
+compiler or the source changes, so compile time is not a cost to weigh
+against run time. Level 2 (a straight run's operand stack kept in C locals)
+is therefore on by default; `PSCAL_NATIVE_LEVEL=1` turns it off.
+
+What else moved into C, each step checked against the VM's output and the
+four suites:
+- pointer locals, `p^.f` reads and stores, `p^^.f` through var parameters,
+  `GET_INDIRECT`, `INIT_LOCAL_POINTER` and nil compares (trees: VM fallbacks
+  from 147 million to 9 million);
+- builtin procedures (`CALL_BUILTIN_PROC`, the VM's case now a function both
+  call), and after any builtin the C carries on at the next instruction
+  instead of going back through the dispatch table;
+- the logic operators, `NOT`, a byte string's characters read and written;
+- sets: `IN`, singletons, set and string constants, and any `+ - * /` without
+  a fast path runs the VM's own operator code in place;
+- `LOAD_ELEMENT_VALUE` (the VM's case is a function shared with the C; the
+  VM's speed is unchanged in an A/B) and every form of `GET_LOCAL_ADDRESS`;
+- level-2 arithmetic no longer takes its operands' addresses, so they stay in
+  registers (tak: 1.42x to 2.19x).
+
+The VM itself got faster in the same work, on main since umbrella 04b0e75e
+(pscal-core d843d68): calls and returns skip conversions that cannot apply,
+constant-offset element ops borrow a local's address, and set union,
+difference and intersection use a bitmap instead of rescanning. So the
+"VM ms" column below is the faster VM.
+
+The 12 programs again, best of two after a warm-up, same x86_64 Linux
+machine:
+
+| Program | VM ms | native ms | speed-up |
+|---|---:|---:|---:|
+| strings | 5327 | 4060 | 1.31 |
+| trees | 18703 | 14900 | 1.26 |
+| recursion | 36049 | 16746 | 2.15 |
+| sets | 27154 | 24171 | 1.12 |
+| fileio | 1403 | 1181 | 1.19 |
+| fannkuch | 127947 | 70603 | 1.81 |
+| path tracer | 3803 | 3432 | 1.11 |
+| fluid | 6871 | 5167 | 1.33 |
+| nbody | 1311 | 1110 | 1.18 |
+| spectral | 1389 | 1180 | 1.18 |
+| mandelbrot | 2434 | 1844 | 1.32 |
+| bigint | 422 | 431 | 0.98 |
+
+All outputs match the VM's. bigint's time is in builtins and value creation,
+which the C shares with the VM. What remains in recursion is the call and
+return themselves (about 30% of tak); direct C calls between routines, with
+typed locals, are level 3.
+
 Still to do in phase 1:
 - exsh;
 - the full gate.
