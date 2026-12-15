@@ -2,7 +2,8 @@
 #
 # Writes <OUT_DIR>/<component>/pscal_build_commit.h for each entry in
 # COMPONENTS, defining PSCAL_BUILD_COMMIT as that component checkout's short
-# commit, with "-dirty" when tracked files have uncommitted changes. Frontends
+# commit, with "-dirty" when tracked files have uncommitted changes, followed
+# by pscal-core's (the VM and bytecode compiler) as "-core<commit>". Frontends
 # append it to their VERSION (core/build_info.h), so `-v` names the exact
 # source a binary was built from.
 #
@@ -46,6 +47,28 @@ else()
     set(suite_line "")
 endif()
 
+# The VM and bytecode compiler live in pscal-core, so a frontend's commit alone
+# does not name what it runs: every other component's PSCAL_BUILD_COMMIT also
+# carries pscal-core's ("3c4e056-core7d1e439"), and -v changes with the VM.
+set(core_commit "")
+execute_process(
+    COMMAND git -C "${PSCAL_SOURCE_DIR}/components/pscal-core" rev-parse --short=7 HEAD
+    OUTPUT_VARIABLE core_commit
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    ERROR_QUIET
+    RESULT_VARIABLE core_result)
+if(core_result EQUAL 0 AND NOT core_commit STREQUAL "")
+    execute_process(
+        COMMAND git -C "${PSCAL_SOURCE_DIR}/components/pscal-core" status --porcelain --untracked-files=no
+        OUTPUT_VARIABLE core_changes
+        ERROR_QUIET)
+    if(NOT core_changes STREQUAL "")
+        string(APPEND core_commit "-dirty")
+    endif()
+else()
+    set(core_commit "")
+endif()
+
 foreach(component IN LISTS COMPONENTS)
     set(dir "${PSCAL_SOURCE_DIR}/components/${component}")
     set(commit "")
@@ -62,6 +85,9 @@ foreach(component IN LISTS COMPONENTS)
             ERROR_QUIET)
         if(NOT changes STREQUAL "")
             string(APPEND commit "-dirty")
+        endif()
+        if(NOT component STREQUAL "pscal-core" AND NOT core_commit STREQUAL "")
+            string(APPEND commit "-core${core_commit}")
         endif()
         set(content "#define PSCAL_BUILD_COMMIT \"${commit}\"\n${suite_line}")
     else()
