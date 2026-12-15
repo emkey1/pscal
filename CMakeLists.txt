@@ -2146,6 +2146,12 @@ if(NOT PSCAL_PLATFORM_IOS)
     file(GENERATE OUTPUT "${PSCAL_NATIVE_CFLAGS_FILE}"
          CONTENT "$<$<BOOL:${_pscal_native_inc}>:'-I$<JOIN:${_pscal_native_inc},' '-I>'> $<$<BOOL:${_pscal_native_def}>:'-D$<JOIN:${_pscal_native_def},' '-D>'>\n")
     target_compile_definitions(pscal_core_static PRIVATE PSCAL_NATIVE_CFLAGS_FILE="${PSCAL_NATIVE_CFLAGS_FILE}")
+    # An installed copy keeps working without the build tree: its headers and
+    # flags go to <prefix>/lib/pscal-native.
+    install(CODE "set(PSCAL_NATIVE_CFLAGS_FILE \"${PSCAL_NATIVE_CFLAGS_FILE}\")
+set(PSCAL_NATIVE_SRC_DIR \"${CMAKE_SOURCE_DIR}\")
+set(PSCAL_NATIVE_BIN_DIR \"${CMAKE_BINARY_DIR}\")
+include(\"${CMAKE_SOURCE_DIR}/cmake/PscalNativeInstall.cmake\")")
 endif()
 if(PSCAL_HAS_LIBCURL AND CURL_INCLUDE_DIRS)
     target_include_directories(pscal_core_static PRIVATE ${CURL_INCLUDE_DIRS})
