@@ -21,7 +21,7 @@ The project currently ships several optional built‑in groups:
 | **Math** | `src/ext_builtins/math` | `series` (`Factorial`, `Fibonacci`), `fractal` (`MandelbrotRow`), `constants` (`Chudnovsky`) |
 | **System** | `src/ext_builtins/system` | `filesystem` (`FileExists`), `process` (`GetPid`), `timing` (`RealTimeClock`), `utility` (`Swap`), `shell` (`__shell_exec`, `__shell_exec_body`, `__shell_pipeline`, `__shell_and`, `__shell_or`, `__shell_subshell`, `__shell_loop`, `__shell_if`, `cd`, `pwd`, `exit`, `export`, `unset`, `alias`) |
 | **Strings** | `src/ext_builtins/strings` | `conversion` (`Atoi`) |
-| **Yyjson** | `src/ext_builtins/yyjson` | `document` (`YyjsonRead`, `YyjsonReadFile`, `YyjsonDocFree`), `query` (`YyjsonFreeValue`, `YyjsonGetRoot`, `YyjsonGetKey`, `YyjsonGetIndex`, `YyjsonGetLength`, `YyjsonGetType`), `primitives` (`YyjsonGetString`, `YyjsonGetNumber`, `YyjsonGetInt`, `YyjsonGetBool`, `YyjsonIsNull`) |
+| **Yyjson** | `src/ext_builtins/yyjson` | `document` (`YyjsonRead`, `YyjsonReadFile`, `YyjsonDocFree`), `query` (`YyjsonFreeValue`, `YyjsonGetRoot`, `YyjsonGetKey`, `YyjsonGetIndex`, `YyjsonGetLength`, `YyjsonGetType`, `YyjsonHasKey`, `YyjsonHasIndex`), `primitives` (`YyjsonGetString`, `YyjsonGetNumber`, `YyjsonGetInt`, `YyjsonGetBool`, `YyjsonIsNull`) |
 | **Sqlite** | `src/ext_builtins/sqlite` | `connection` (`SqliteOpen`, `SqliteClose`, `SqliteExec`, `SqliteErrMsg`, `SqliteLastInsertRowId`, `SqliteChanges`), `statement` (`SqlitePrepare`, `SqliteFinalize`, `SqliteStep`, `SqliteReset`, `SqliteClearBindings`), `metadata` (`SqliteColumnCount`, `SqliteColumnType`, `SqliteColumnName`), `results` (`SqliteColumnInt`, `SqliteColumnDouble`, `SqliteColumnText`), `binding` (`SqliteBindText`, `SqliteBindInt`, `SqliteBindDouble`, `SqliteBindNull`) |
 | **3D** | `src/ext_builtins/threed` | `physics` (`BouncingBalls3DStep`, `BouncingBalls3DStepUltra`, `BouncingBalls3DStepAdvanced`, `BouncingBalls3DStepUltraAdvanced`, `BouncingBalls3DAccelerate`), `rendering` (`BouncingBalls3DDrawUnitSphereFast`) |
 | **Graphics** | `src/ext_builtins/graphics` | `window` (`InitGraph`, `CloseGraph`, `ClearDevice`, `UpdateScreen`, `GraphLoop`), `drawing` (`SetColor`, `DrawLine`, `FillRect`, `DrawCircle`, `GetPixelColor`), `textures` (`CreateTexture`, `LoadImageToTexture`, `RenderCopyEx`, `UpdateTexture`), `text` (`InitTextSystem`, `OutTextXY`, `RenderTextToTexture`), `input` (`PollKey`, `IsKeyDown`, `GetMouseState`, `WaitKeyEvent`), `audio` (`InitSoundSystem`, `LoadSound`, `PlaySound`, `StopAllSounds`, `IsSoundPlaying`), `opengl` (`GLBegin`, `GLRotatef`, `GLColor4f`, `GLIsHardwareAccelerated`) |
@@ -45,13 +45,50 @@ otherwise so headless builds avoid the extra surface area by default.
 -DENABLE_EXT_BUILTIN_OPENAI=ON/OFF
 ```
 
+### Math, Strings and System built-ins
+
+* `Factorial(n)` and `Fibonacci(n)` return an integer: `Factorial(20)` is
+  2432902008176640000 and `Fibonacci(10)` is 55.
+* `Atoi('zz')` is 0.
+* `FileExists(path)` is False for a directory, as Free Pascal's is. Pascal's
+  SysUtils adds `DirectoryExists(Dir)`, True for a directory, and
+  `GetCurrentDir`, the current directory as a string; like `FileExists`, both
+  work in Pascal without a `uses` line.
+
 ### Yyjson built-ins
 
 The `yyjson` category wraps the bundled [yyjson](https://github.com/ibireme/yyjson) library and exposes helpers for parsing documents, walking objects and arrays, and converting primitive values. Each routine operates on integer handles returned by `YyjsonRead` or the various query helpers; release value handles with `YyjsonFreeValue` and dispose of documents with `YyjsonDocFree` when they are no longer needed.
 
+Return values:
+
+* `YyjsonRead` of text that is not valid JSON returns -1.
+* `YyjsonGetType` returns the kind as text (`object`, `array`, and the scalar
+  kinds); `YyjsonGetLength` returns the member or element count.
+* `YyjsonGetNumber` returns a Double, `YyjsonGetInt` an integer and
+  `YyjsonGetBool` 0 or 1.
+* `YyjsonGetKey` of an absent key and `YyjsonGetIndex` of an absent index return
+  -1. `YyjsonHasKey(v, key)` and `YyjsonHasIndex(v, i)` return 0 or 1.
+* Where a string is expected, a Pascal `Char` is accepted too.
+
 ### Sqlite built-ins
 
 The `sqlite` category embeds the platform SQLite3 library and presents handle-based wrappers that work consistently across the Pascal, C-like, and Rea front ends. `SqliteOpen` returns a database handle for the supplied path (use `:memory:` for an in-memory database); invoke `SqliteClose` when finished to dispose of the connection. Use `SqliteExec` for simple statements or the `SqlitePrepare`/`SqliteStep`/`SqliteFinalize` trio for parameterised queries. Column accessors (`SqliteColumnInt`, `SqliteColumnDouble`, `SqliteColumnText`, etc.) operate on statement handles after `SqliteStep` yields a row. Binding helpers (`SqliteBindText`, `SqliteBindInt`, `SqliteBindDouble`, `SqliteBindNull`) populate positional parameters; call `SqliteReset` and `SqliteClearBindings` to reuse prepared statements. Diagnostic helpers such as `SqliteErrMsg`, `SqliteChanges`, and `SqliteLastInsertRowId` mirror their SQLite counterparts.
+
+Return values and failures:
+
+* `SqliteOpen(path)` returns a handle >= 0. Two `:memory:` opens are two
+  separate databases: a table made in one is missing in the other.
+* `SqliteExec`, the `SqliteBind*` routines, `SqliteReset`, `SqliteFinalize` and
+  `SqliteClose` return 0 on success. `SqliteStep` returns 100 for a row and 101
+  when the statement is done.
+* Column indexes count from 0; binding indexes count from 1.
+  `SqliteColumnType` returns the type as text (`INTEGER`, `FLOAT`, `TEXT`).
+* `SqliteChanges` and `SqliteLastInsertRowId` describe the last statement.
+* A failed `SqliteExec` or `SqlitePrepare` raises an `Exception` that a Pascal
+  `try` catches, with a message such as
+  `SqliteExec failed (1): near "SELEC": syntax error`. Outside a `try` it ends
+  the program.
+* Where a string is expected, a Pascal `Char` is accepted too.
 
 ### OpenAI built-ins
 

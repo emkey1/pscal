@@ -104,7 +104,8 @@ function StringReplace(const S, OldPattern, NewPattern: string;
   Flags: TReplaceFlags): string;
 
 // --- File System ---
-// FileExists is provided as a VM builtin.
+// FileExists is provided as a VM builtin (False for a directory).
+function DirectoryExists(const Directory: string): Boolean;
 function ExpandFileName(const FileName: string): string;
 function ExtractFilePath(const FileName: string): string;
 function IncludeTrailingPathDelimiter(const S: string): string;
@@ -869,6 +870,11 @@ begin
   if Dir = '' then
     Dir := '/tmp';
   GetTempDir := IncludeTrailingPathDelimiter(Dir);
+end;
+
+function DirectoryExists(const Directory: string): Boolean;
+begin
+  DirectoryExists := (GetFAttr(Directory) and 16) <> 0;
 end;
 
 function DeleteFile(const FileName: string): Boolean;

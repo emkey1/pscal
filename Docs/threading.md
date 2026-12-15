@@ -37,7 +37,9 @@ Use `ThreadSetName(threadId, "label")` to assign human-readable identifiers to
 workers and `ThreadLookup("label")` when you need to map those labels back to
 handles from another part of the program. Both helpers fall back to the slot
 owner when the caller executes inside an embedded VM so names remain visible to
-all front ends.【F:src/backend_ast/builtin.c†L5677-L5729】
+all front ends.【F:src/backend_ast/builtin.c†L5677-L5729】 `ThreadSetName` also
+works on a handle from `CreateThread`, and `ThreadLookup` of a name no thread
+has (`ThreadLookup('nope')`) returns -1.
 
 ## Pool sizing and environment overrides
 
@@ -91,6 +93,9 @@ reused; consume `status_ready`/`result_consumed` promptly to avoid handle leaks,
 and prefer cooperative cancellation so the worker can clean up.
 
 ## Interpreting `ThreadStats`
+
+`ThreadStats` and `ThreadStatsCount` count only thread-pool workers. Threads
+made with `BeginThread`, `CreateThread` or `spawn` do not appear in them.
 
 `ThreadStats` returns an array of records with a stable schema. Each entry
 includes lifecycle flags (`active`, `idle`, `status_ready`, `result_consumed`),

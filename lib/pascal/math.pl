@@ -50,6 +50,7 @@ function SumOfSquares(const Data: array of Double): Double;
 function Mean(const Data: array of Double): Double;
 function MinValue(const Data: array of Double): Double;
 function MaxValue(const Data: array of Double): Double;
+function SquaredDeviations(const Data: array of Double): Double;
 function Variance(const Data: array of Double): Double;
 function StdDev(const Data: array of Double): Double;
 function PopnVariance(const Data: array of Double): Double;
