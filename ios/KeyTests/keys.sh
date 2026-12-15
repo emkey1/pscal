@@ -299,7 +299,7 @@ case_scp_password_prompt() { # scp asks a real server for a password at the term
     fi
     fresh
     rm -f "$H/kt/scp.err" "$H/kt/kt_known"
-    type_line "scp -o PubkeyAuthentication=no -o PreferredAuthentications=keyboard-interactive,password -o NumberOfPasswordPrompts=1 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=kt_known $KT_SCP_TARGET:/etc/hosts copied.out 2> scp.err; echo \"rc \$?\" > rc.out"
+    type_line "scp -o PubkeyAuthentication=no -o PreferredAuthentications=keyboard-interactive -o NumberOfPasswordPrompts=1 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=kt_known $KT_SCP_TARGET:/etc/hosts copied.out 2> scp.err; echo \"rc \$?\" > rc.out"
     sleep 12
     run "shot scp_password_prompt"
     cp "$CMD/scp_password_prompt.png" "$SHOTS/" 2>/dev/null
@@ -311,6 +311,11 @@ case_scp_password_prompt() { # scp asks a real server for a password at the term
     grep -q "Permission denied" "$H/kt/scp.err" 2>/dev/null && refused=yes
     check "scp_password_prompt, the server refused the typed answer" "$refused" "yes"
     prompt_answers scp_password_prompt
+    # BatchMode=yes asks nothing: with no key to offer it fails at once, as on Linux.
+    rm -f "$H/kt/rc.out"
+    type_line "ssh -o BatchMode=yes -o PubkeyAuthentication=no -o UserKnownHostsFile=kt_known $KT_SCP_TARGET true 2> bm.err; echo \"rc \$?\" > rc.out"
+    wait_for rc.out 20
+    check "scp_password_prompt, BatchMode=yes fails without a prompt" "$(got rc.out)" "rc 255~"
 }
 
 for c in "${CASES[@]}"; do

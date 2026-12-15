@@ -478,33 +478,13 @@ ssh_userauth2(struct ssh *ssh, const char *local_user,
 	    options.hostbased_authentication,
 	    options.number_of_password_prompts);
 
-	/* Force interactive auth to stay available in pipe-backed shells. */
-	if (options.batch_mode != 0) {
-		debug("PSCALI forcing BatchMode off to allow password prompts");
-		options.batch_mode = 0;
-	}
-	if (options.password_authentication == 0) {
-		debug("PSCALI enabling password authentication");
-		options.password_authentication = 1;
-	}
-	if (options.kbd_interactive_authentication == 0) {
-		debug("PSCALI enabling keyboard-interactive authentication");
-		options.kbd_interactive_authentication = 1;
-	}
-	if (options.number_of_password_prompts <= 0)
-		options.number_of_password_prompts = 3;
-	/* Ensure preferred list still contains password. */
-	if (options.preferred_authentications != NULL &&
-	    strstr(options.preferred_authentications, "password") == NULL) {
-		char *tmp;
-		if (asprintf(&tmp, "%s,password",
-		    options.preferred_authentications) != -1) {
-			free(options.preferred_authentications);
-			options.preferred_authentications = tmp;
-			debug("PSCALI adjusted preferred auth list to %s",
-			    options.preferred_authentications);
-		}
-	}
+	/*
+	 * BatchMode, PasswordAuthentication, KbdInteractiveAuthentication,
+	 * NumberOfPasswordPrompts and PreferredAuthentications are the user's, as
+	 * on Linux. They were overridden here to keep prompts when a shell had no
+	 * terminal, so BatchMode=yes still asked for a password and a list without
+	 * password got it appended.
+	 */
 
 	/* setup authentication context */
 	memset(&authctxt, 0, sizeof(authctxt));
