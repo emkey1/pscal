@@ -361,6 +361,85 @@ tests where the reference bash crashes or times out. The exsh suite needs
 no controlling terminal: under one, `ssh_keygen_forms_ios` stops on its
 passphrase prompt and the harness waits for good. Phase 1 is on main.
 
+### Level 3, first steps (2026-12-15)
+
+Level 3 is on by default under `--native` and `--build`
+(`PSCAL_NATIVE_LEVEL=2` turns it off). It needed no side table from the
+syntax tree so far: the types come from the bytecode (a parameter's
+declared type, a global's `DEFINE_GLOBAL_SLOT`, an array's element type)
+and from what the instructions do, and every assumption is checked where
+the typed code is entered. Where a check fails, the stack goes back to the
+VM's form and the level-2 C for that instruction carries on, so nothing
+runs twice and a failure costs time, not correctness.
+
+- **Typed regions.** A stretch of instructions whose operands are all
+  Integer, Int64, Double or Boolean runs on C `int64_t` and `double`
+  variables: locals, scalar globals, elements of one-dimensional arrays
+  (locals, `var` parameters, globals, array fields of a record, array
+  constants, packed Byte arrays for reads), record fields, and the inline
+  builtins (`Sqrt`, `Sin`, `Inc`, shifts, `Ord`). A region calls nothing.
+- **Frameless routines.** A routine that fits in one region, with scalar or
+  flat-record parameters by value and calls only to routines of the same
+  kind, is one C function with no VM frame: `tak`, the vector helpers of a
+  path tracer. A record of scalars is a C struct there, passed and returned
+  by value.
+- **Array checks once per entry.** That a local holds an unshared
+  one-dimensional array of the expected element type cannot change inside
+  a region, so it is checked where the region is entered and an access is a
+  bounds check and the element.
+
+The lesson of that last step: the first version made the fluid program
+twice as fast with gcc on x86_64 and half as fast with clang on arm64,
+because the kept facts stayed live across the routine's ordinary C and the
+loop's variables left registers. Each is now a variable of its own, set at
+every entry. A change to the generated C is timed on both before it is
+pushed.
+
+Level 3 against level 2, the 12 programs on the x86_64 Linux machine, best
+of two, every output the VM's, and the same run against Free Pascal 3.2.2
+`-O2`:
+
+| Program | level 2 ms | level 3 ms | speed-up | times fpc |
+|---|---:|---:|---:|---:|
+| strings | 2005 | 1976 | 1.02 | 1.5 |
+| trees | 14447 | 14225 | 1.02 | 50 |
+| recursion | 13366 | 10461 | 1.28 | 22 |
+| sets | 24356 | 23023 | 1.06 | 34 |
+| fileio | 1008 | 974 | 1.04 | 13 |
+| fannkuch | 66953 | 24907 | 2.69 | 18 |
+| path tracer | 3196 | 1379 | 2.32 | 32 |
+| fluid | 4720 | 404 | 11.7 | 5.2 |
+| nbody | 1110 | 360 | 3.08 | 35 |
+| spectral | 1002 | 443 | 2.26 | 15 |
+| mandelbrot | 1786 | 1650 | 1.08 | 32 |
+| bigint | 343 | 273 | 1.26 | 18 |
+
+A lattice Boltzmann program of the owner's (480x180, 8000 steps) takes 88
+seconds on an arm64 Mac, about 37 minutes in the VM.
+
+The full gate ran on this (macOS and x86_64 Linux, as for phase 1). Its
+failures were the known ones, a new `-O0` one of the same kind (a golden
+that holds a bytecode offset), and one real bug in the phase 1 code: a
+real division by zero inside `try`, EZeroDivide since the same day, went
+on at the next statement in translated code before the handler ran. Fixed
+with the landing.
+
+What the table says is left, in the order it is being taken on
+(pscal-core's `c-translation-phase2` branch until each step passes the
+suites translated):
+
+- Programs that use `SysUtils` or `try` got no typed code at all: the VM
+  skips stores while an exception is pending, and the regions did not
+  test for it. A test at each entry is enough.
+- A scalar global's store (`SET_GSLOT`) ended the region: the whole of
+  mandelbrot's inner loop, which is all globals.
+- A field of an array's element (`Sys[I].X`) is found by name on every
+  access: nbody.
+- The path tracer's remaining time is records copied to pass them: nested
+  records, `var` and `const` record parameters, arrays of records.
+- recursion, trees, sets and strings are bounded by the call frame, the
+  heap and the set and string representations, not by typing.
+
 
 1. **First: standalone executables.**
    `pascal --emit-c prog.pas -o prog.c` writes the C, and
