@@ -18,9 +18,11 @@ unless a command explicitly documents single-instance behavior as a hard require
 
 ## Thread naming conventions
 
-Each worker keeps a printable identifier capped at `THREAD_NAME_MAX` (64)
-characters. Names are truncated automatically when longer than the limit so
-callers should place the most distinctive tokens first.【F:src/vm/vm.h†L31-L120】
+Each worker keeps a printable identifier of at most 63 characters
+(`THREAD_NAME_MAX` is 64 bytes, the NUL included). A longer name is cut to its
+first 63 characters, so callers should place the most distinctive tokens
+first; `ThreadLookup` then finds the thread by those 63 characters, not by the
+longer name.【F:src/vm/vm.h†L31-L120】
 When no name is supplied the runtime falls back to `worker-<slot>` using the
 pool index, ensuring that reused slots remain recognisable in diagnostic output
 and across generations.【F:src/vm/vm.c†L952-L1005】 Wrapper helpers in the Pascal
@@ -38,8 +40,20 @@ workers and `ThreadLookup("label")` when you need to map those labels back to
 handles from another part of the program. Both helpers fall back to the slot
 owner when the caller executes inside an embedded VM so names remain visible to
 all front ends.【F:src/backend_ast/builtin.c†L5677-L5729】 `ThreadSetName` also
-works on a handle from `CreateThread`, and `ThreadLookup` of a name no thread
-has (`ThreadLookup('nope')`) returns -1.
+works on a handle from `CreateThread`; in Pascal it returns a Boolean (True when
+the name was set) and may be called as a statement. Renaming a thread drops its
+old name, and `ThreadLookup` of a name no thread has (`ThreadLookup('nope')`)
+returns -1.
+
+## Submitting builtins from Pascal
+
+`ThreadPoolSubmit(Builtin, Args..., Options)` and `ThreadSpawnBuiltin` take the
+builtin's arguments before the options record:
+`ThreadPoolSubmit('delay', 10, ThreadOptionsQueue('queue'))` queues `Delay(10)`
+on a thread named `queue`. The `Threading` unit's `PoolSubmitNamed(Builtin,
+Name)` and `SpawnBuiltinNamed(Builtin, Name)` pass no arguments, so they are
+for builtins that take none: `PoolSubmitNamed('delay', 'queue')` stops with
+`Delay requires an integer argument`.
 
 ## Pool sizing and environment overrides
 

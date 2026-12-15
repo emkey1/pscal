@@ -21,8 +21,8 @@ The project currently ships several optional built‑in groups:
 | **Math** | `src/ext_builtins/math` | `series` (`Factorial`, `Fibonacci`), `fractal` (`MandelbrotRow`), `constants` (`Chudnovsky`) |
 | **System** | `src/ext_builtins/system` | `filesystem` (`FileExists`), `process` (`GetPid`), `timing` (`RealTimeClock`), `utility` (`Swap`), `shell` (`__shell_exec`, `__shell_exec_body`, `__shell_pipeline`, `__shell_and`, `__shell_or`, `__shell_subshell`, `__shell_loop`, `__shell_if`, `cd`, `pwd`, `exit`, `export`, `unset`, `alias`) |
 | **Strings** | `src/ext_builtins/strings` | `conversion` (`Atoi`) |
-| **Yyjson** | `src/ext_builtins/yyjson` | `document` (`YyjsonRead`, `YyjsonReadFile`, `YyjsonDocFree`), `query` (`YyjsonFreeValue`, `YyjsonGetRoot`, `YyjsonGetKey`, `YyjsonGetIndex`, `YyjsonGetLength`, `YyjsonGetType`, `YyjsonHasKey`, `YyjsonHasIndex`), `primitives` (`YyjsonGetString`, `YyjsonGetNumber`, `YyjsonGetInt`, `YyjsonGetBool`, `YyjsonIsNull`) |
-| **Sqlite** | `src/ext_builtins/sqlite` | `connection` (`SqliteOpen`, `SqliteClose`, `SqliteExec`, `SqliteErrMsg`, `SqliteLastInsertRowId`, `SqliteChanges`), `statement` (`SqlitePrepare`, `SqliteFinalize`, `SqliteStep`, `SqliteReset`, `SqliteClearBindings`), `metadata` (`SqliteColumnCount`, `SqliteColumnType`, `SqliteColumnName`), `results` (`SqliteColumnInt`, `SqliteColumnDouble`, `SqliteColumnText`), `binding` (`SqliteBindText`, `SqliteBindInt`, `SqliteBindDouble`, `SqliteBindNull`) |
+| **Yyjson** | `src/ext_builtins/yyjson` | `document` (`YyjsonRead`, `YyjsonReadFile`, `YyjsonDocFree`), `query` (`YyjsonFreeValue`, `YyjsonGetRoot`, `YyjsonGetKey`, `YyjsonGetIndex`, `YyjsonHasKey`, `YyjsonHasIndex`, `YyjsonGetLength`, `YyjsonGetType`, `YyjsonGetKeys`), `primitives` (`YyjsonGetString`, `YyjsonGetNumber`, `YyjsonGetInt`, `YyjsonGetBool`, `YyjsonIsNull`, `YyjsonGetStringOr`, `YyjsonGetIntOr`, `YyjsonGetNumberOr`, `YyjsonGetBoolOr`): 21 functions |
+| **Sqlite** | `src/ext_builtins/sqlite` | `connection` (`SqliteOpen`, `SqliteClose`, `SqliteExec`, `SqliteErrMsg`, `SqliteLastInsertRowId`, `SqliteChanges`), `statement` (`SqlitePrepare`, `SqliteFinalize`, `SqliteStep`, `SqliteReset`, `SqliteClearBindings`), `metadata` (`SqliteColumnCount`, `SqliteColumnType`, `SqliteColumnName`), `results` (`SqliteColumnInt`, `SqliteColumnDouble`, `SqliteColumnText`), `binding` (`SqliteBindText`, `SqliteBindInt`, `SqliteBindDouble`, `SqliteBindNull`): 21 functions |
 | **3D** | `src/ext_builtins/threed` | `physics` (`BouncingBalls3DStep`, `BouncingBalls3DStepUltra`, `BouncingBalls3DStepAdvanced`, `BouncingBalls3DStepUltraAdvanced`, `BouncingBalls3DAccelerate`), `rendering` (`BouncingBalls3DDrawUnitSphereFast`) |
 | **Graphics** | `src/ext_builtins/graphics` | `window` (`InitGraph`, `CloseGraph`, `ClearDevice`, `UpdateScreen`, `GraphLoop`), `drawing` (`SetColor`, `DrawLine`, `FillRect`, `DrawCircle`, `GetPixelColor`), `textures` (`CreateTexture`, `LoadImageToTexture`, `RenderCopyEx`, `UpdateTexture`), `text` (`InitTextSystem`, `OutTextXY`, `RenderTextToTexture`), `input` (`PollKey`, `IsKeyDown`, `GetMouseState`, `WaitKeyEvent`), `audio` (`InitSoundSystem`, `LoadSound`, `PlaySound`, `StopAllSounds`, `IsSoundPlaying`), `opengl` (`GLBegin`, `GLRotatef`, `GLColor4f`, `GLIsHardwareAccelerated`) |
 | **User** | `src/ext_builtins/user` | `landscape` → `landscape/configure` (`LandscapeConfigureProcedural`), `landscape/rendering` (`LandscapeDrawTerrain`, `LandscapeDrawWater`, `LandscapeDrawCloudLayer`, `LandscapeDrawSkyDome`, `LandscapeShadersAvailable`; the cloud layer and sky dome need an OpenGL context, which a 3D window on Apple platforms has only with `PSCAL_APPLE_3D_OPENGL=1`), `landscape/precompute` (`LandscapePrecomputeWorldCoords`, `LandscapePrecomputeWaterOffsets`, `LandscapeBuildHeightField`, `LandscapeBakeVertexData`) |
@@ -47,9 +47,13 @@ otherwise so headless builds avoid the extra surface area by default.
 
 ### Math, Strings and System built-ins
 
-* `Factorial(n)` and `Fibonacci(n)` return an integer: `Factorial(20)` is
-  2432902008176640000 and `Fibonacci(10)` is 55.
-* `Atoi('zz')` is 0.
+* `Factorial(n)` and `Fibonacci(n)` return an integer: `Factorial(0)` is 1,
+  `Factorial(20)` is 2432902008176640000, `Fibonacci(0)` is 0 and
+  `Fibonacci(10)` is 55. `Factorial` of a negative number or of more than 20
+  is a run-time error that ends the program.
+* `Atoi` reads leading blanks, a sign and the digits that follow, and stops at
+  the first other character: `Atoi(' 7')` is 7, `Atoi('12abc')` is 12 and
+  `Atoi('zz')` is 0.
 * `FileExists(path)` is False for a directory, as Free Pascal's is. Pascal's
   SysUtils adds `DirectoryExists(Dir)`, True for a directory, and
   `GetCurrentDir`, the current directory as a string; like `FileExists`, both
@@ -62,10 +66,18 @@ The `yyjson` category wraps the bundled [yyjson](https://github.com/ibireme/yyjs
 Return values:
 
 * `YyjsonRead` of text that is not valid JSON returns -1.
-* `YyjsonGetType` returns the kind as text (`object`, `array`, and the scalar
-  kinds); `YyjsonGetLength` returns the member or element count.
-* `YyjsonGetNumber` returns a Double, `YyjsonGetInt` an integer and
-  `YyjsonGetBool` 0 or 1.
+* `YyjsonGetType` returns the kind as text: `object`, `array`, `string`,
+  `int`, `real`, `bool` or `null`. `YyjsonGetLength` returns the member or
+  element count.
+* `YyjsonGetNumber` returns a Double, `YyjsonGetInt` an integer,
+  `YyjsonGetBool` and `YyjsonIsNull` 0 or 1.
+* `YyjsonGetKeys(v)` returns an object's keys, in document order, as a dynamic
+  array of strings (empty for anything other than an object).
+* `YyjsonGetStringOr(v, key, fallback)`, `YyjsonGetIntOr`, `YyjsonGetNumberOr`
+  and `YyjsonGetBoolOr` return the value under `key` when it has that type
+  (an integer satisfies `YyjsonGetNumberOr`), else `fallback`: for a missing
+  key, a JSON `null` and a value of another type alike. A dotted key
+  (`'meta.code'`) walks nested objects, and no value handle is left to free.
 * `YyjsonGetKey` of an absent key and `YyjsonGetIndex` of an absent index return
   -1. `YyjsonHasKey(v, key)` and `YyjsonHasIndex(v, i)` return 0 or 1.
 * Where a string is expected, a Pascal `Char` is accepted too.
@@ -108,7 +120,7 @@ integration.
 The system category now enumerates a `shell` group that mirrors the runtime
 helpers used by the standalone exsh front end. These routines are implemented
 inside the VM, so scripts can orchestrate processes without spawning additional
-interpreters.
+shells.
 
 - `__shell_exec(meta, ...)` launches a single command, honouring simple
   redirections encoded in its argument vector and optionally running in the
@@ -123,7 +135,7 @@ interpreters.
   command, for subshells and for compound pipeline stages and background
   commands, which run apart from the shell.
 - Classic shell utilities (`cd`, `pwd`, `exit`, `export`, `unset`, `alias`) run
-  entirely inside the interpreter so callers avoid forking when they need to
+  entirely inside the VM so callers avoid forking when they need to
   mutate the current environment.
 
 Although primarily targeted by the exsh front end, these routines are exposed
@@ -150,7 +162,15 @@ the following helpers:
   category across all groups.
 - `ExtBuiltinFunctionName(category, index)` returns the name for a zero-based
   function index within the given category.
-- `HasExtBuiltin(category, function)` checks for a specific routine.
+- `HasExtBuiltin(category, function)` checks for a specific routine and
+  returns a Boolean.
+
+Category names are lower case (`math`, `strings`, `system`, `sqlite`,
+`yyjson`, `user`, `graphics`, `3d`, `openai`), as `--dump-ext-builtins`
+prints them; the table above capitalises them only for reading. Lookups by
+category and function name ignore case (`HasExtBuiltin('Yyjson',
+'yyjsonread')` is True). With every category built, `yyjson` has 3 groups and
+21 functions and `sqlite` 5 groups and 21 functions.
 
 Pascal uses the Pascal-cased names shown above.  The C-like and Rea front ends
 expose the same helpers with lowercase identifiers (for example,
@@ -211,7 +231,7 @@ compiled VM's capabilities.
 ## Threading considerations
 
 Extended built-ins execute inside the VM and may be called from multiple
-threads when the host application uses the interpreter concurrently.  To
+threads when the host application runs the VM concurrently.  To
 avoid race conditions or other undefined behavior:
 
 - Avoid mutable global or static state, or guard it with appropriate
@@ -229,8 +249,12 @@ Front ends can now queue vetted helpers on worker threads via
 `ThreadGetResult`/`ThreadGetStatus`, and manage slots through `ThreadSetName`,
 `ThreadLookup`, `ThreadPause`, `ThreadResume`, `ThreadCancel`, and
 `ThreadStats`. Only the allow-listed routines enumerated in
-`src/backend_ast/builtin.c` may execute this way; they are limited to re-entrant
-HTTP/API helpers and `dnslookup`. Builtins that touch mutable global state must
+`src/backend_ast/builtin.c` may execute this way: `delay`, the re-entrant
+HTTP/API helpers (`httprequest`, `httprequestasync`, `httpawait`, `apisend`,
+`apireceive` and the like) and `dnslookup`. A builtin's arguments go before the
+options record (`ThreadPoolSubmit('delay', 10, ThreadOptionsQueue('queue'))`);
+the Pascal `Threading` unit's `PoolSubmitNamed` and `SpawnBuiltinNamed` pass
+none, so they suit only builtins that take no arguments. Builtins that touch mutable global state must
 stay off the list unless they provide their own synchronisation.
 
 Consult [Docs/threading.md](threading.md) for pool sizing environment variables,
@@ -250,10 +274,15 @@ static Value vmBuiltinFoo(struct VM_s* vm, int argc, Value* args) {
 }
 
 void registerFooBuiltin(void) {
-    registerBuiltinFunction("Foo", AST_FUNCTION_DECL, NULL);
-    registerVmBuiltin("foo", vmBuiltinFoo);
+    registerVmBuiltin("foo", vmBuiltinFoo,
+                      BUILTIN_TYPE_FUNCTION, "Foo", FX_IO);
 }
 ```
+
+`registerVmBuiltin(vm_name, handler, type, display_name, effect_mask)` takes
+the lower-case lookup name, the handler, `BUILTIN_TYPE_FUNCTION` or
+`BUILTIN_TYPE_PROCEDURE`, the name front ends show, and the routine's effects
+(`FX_PURE`, `FX_IO`, `FX_PROC`, `FX_CLOCK` ...; `FX_IO` is the cautious choice).
 
 3. Update the category’s `register.c` to call `registerFooBuiltin`.
 4. Add the new source file to the category’s `CMakeLists.txt`.
@@ -276,8 +305,8 @@ static Value vmBuiltinGetPid(struct VM_s* vm, int arg_count, Value* args) {
 }
 
 void registerGetPidBuiltin(void) {
-    registerBuiltinFunction("GetPid", AST_FUNCTION_DECL, NULL);
-    registerVmBuiltin("getpid", vmBuiltinGetPid);
+    registerVmBuiltin("getpid", vmBuiltinGetPid,
+                      BUILTIN_TYPE_FUNCTION, "GetPid", FX_PROC);
 }
 ```
 
@@ -300,7 +329,7 @@ static Value vmBuiltinRealTimeClock(struct VM_s* vm, int arg_count, Value* args)
 
 void registerRealTimeClockBuiltin(void) {
     registerVmBuiltin("realtimeclock", vmBuiltinRealTimeClock,
-                      BUILTIN_TYPE_FUNCTION, "RealTimeClock");
+                      BUILTIN_TYPE_FUNCTION, "RealTimeClock", FX_CLOCK);
 }
 ```
 
@@ -337,8 +366,8 @@ static Value vmBuiltinSwap(struct VM_s* vm, int arg_count, Value* args) {
 }
 
 void registerSwapBuiltin(void) {
-    registerBuiltinFunction("Swap", AST_PROCEDURE_DECL, NULL);
-    registerVmBuiltin("swap", vmBuiltinSwap);
+    registerVmBuiltin("swap", vmBuiltinSwap,
+                      BUILTIN_TYPE_PROCEDURE, "Swap", FX_PROC);
 }
 ```
 
