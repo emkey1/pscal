@@ -65,12 +65,14 @@ The `yyjson` category wraps the bundled [yyjson](https://github.com/ibireme/yyjs
 
 Return values:
 
-* `YyjsonRead` of text that is not valid JSON returns -1.
+* `YyjsonRead` of text that is not valid JSON returns -1, and so does
+  `YyjsonReadFile` of a file that is missing, unreadable or not JSON.
 * `YyjsonGetType` returns the kind as text: `object`, `array`, `string`,
   `int`, `real`, `bool` or `null`. `YyjsonGetLength` returns the member or
   element count.
 * `YyjsonGetNumber` returns a Double, `YyjsonGetInt` an integer,
-  `YyjsonGetBool` and `YyjsonIsNull` 0 or 1.
+  `YyjsonGetBool` and `YyjsonIsNull` 0 or 1. `YyjsonGetBoolOr` returns a
+  Boolean (`True`/`False`; a fallback of 0 or 1 is taken as one).
 * `YyjsonGetKeys(v)` returns an object's keys, in document order, as a dynamic
   array of strings (empty for anything other than an object).
 * `YyjsonGetStringOr(v, key, fallback)`, `YyjsonGetIntOr`, `YyjsonGetNumberOr`
@@ -163,7 +165,11 @@ the following helpers:
 - `ExtBuiltinFunctionName(category, index)` returns the name for a zero-based
   function index within the given category.
 - `HasExtBuiltin(category, function)` checks for a specific routine and
-  returns a Boolean.
+  returns a Boolean. The function is found by name whatever category is
+  passed (`HasExtBuiltin('sqlite', 'YyjsonRead')` is True too), so the call
+  answers "can I call this?"; use `ExtBuiltinFunctionName` to list one
+  category's own functions. A name or category given as a one-letter literal
+  (a `Char`) is that one-letter string.
 
 Category names are lower case (`math`, `strings`, `system`, `sqlite`,
 `yyjson`, `user`, `graphics`, `3d`, `openai`), as `--dump-ext-builtins`

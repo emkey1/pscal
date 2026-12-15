@@ -329,7 +329,9 @@ end;
 
 function DayOfWeek(DateTime: TDateTime): Integer;
 begin
-  DayOfWeek := 1 + (Abs(Trunc(DateTime) - 1) mod 7);
+  { 1 is Sunday; dates before 1899-12-30 count backwards, so the remainder
+    is taken modulo 7 the positive way. }
+  DayOfWeek := 1 + (((Trunc(DateTime) - 1) mod 7) + 7) mod 7;
 end;
 
 function Now: TDateTime;
