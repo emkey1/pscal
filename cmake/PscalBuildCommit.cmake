@@ -6,6 +6,11 @@
 # append it to their VERSION (core/build_info.h), so `-v` names the exact
 # source a binary was built from.
 #
+# Each header also defines PSCAL_SUITE_COMMIT, the umbrella's own short commit
+# ("-dirty" when its tracked files or a submodule's commit differ from it):
+# a frontend's -v changes with every new build of the suite, also when only
+# pscal-core or another component moved and its own commit did not.
+#
 # A header is only rewritten when its content changes: an unchanged commit
 # must not recompile anything, since this runs on every build.
 #
@@ -13,6 +18,29 @@
 # components/; commas because a ;-list does not survive a custom command).
 
 string(REPLACE "," ";" COMPONENTS "${COMPONENTS}")
+
+set(suite "")
+execute_process(
+    COMMAND git -C "${PSCAL_SOURCE_DIR}" rev-parse --short=8 HEAD
+    OUTPUT_VARIABLE suite
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    ERROR_QUIET
+    RESULT_VARIABLE suite_result)
+if(suite_result EQUAL 0 AND NOT suite STREQUAL "")
+    # A submodule at another commit than the umbrella records counts; changes
+    # inside a submodule's own tree are its commit's "-dirty", not this one's.
+    execute_process(
+        COMMAND git -C "${PSCAL_SOURCE_DIR}" status --porcelain --untracked-files=no --ignore-submodules=dirty
+        OUTPUT_VARIABLE suite_changes
+        ERROR_QUIET)
+    if(NOT suite_changes STREQUAL "")
+        string(APPEND suite "-dirty")
+    endif()
+    set(suite_line "#define PSCAL_SUITE_COMMIT \"${suite}\"\n")
+else()
+    set(suite_line "")
+endif()
+
 foreach(component IN LISTS COMPONENTS)
     set(dir "${PSCAL_SOURCE_DIR}/components/${component}")
     set(commit "")
@@ -30,10 +58,10 @@ foreach(component IN LISTS COMPONENTS)
         if(NOT changes STREQUAL "")
             string(APPEND commit "-dirty")
         endif()
-        set(content "#define PSCAL_BUILD_COMMIT \"${commit}\"\n")
+        set(content "#define PSCAL_BUILD_COMMIT \"${commit}\"\n${suite_line}")
     else()
         # Source snapshot without git: report the VERSION alone.
-        set(content "/* no git checkout: build commit unknown */\n")
+        set(content "/* no git checkout: build commit unknown */\n${suite_line}")
     endif()
 
     set(header "${OUT_DIR}/${component}/pscal_build_commit.h")
