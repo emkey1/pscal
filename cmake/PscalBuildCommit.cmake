@@ -36,6 +36,11 @@ if(suite_result EQUAL 0 AND NOT suite STREQUAL "")
     if(NOT suite_changes STREQUAL "")
         string(APPEND suite "-dirty")
     endif()
+    # A staged build that merges branches into the pins names itself
+    # (PSCAL_SUITE_LABEL, e.g. <umbrella>-ct<branch>) instead of "-dirty".
+    if(NOT "$ENV{PSCAL_SUITE_LABEL}" STREQUAL "")
+        set(suite "$ENV{PSCAL_SUITE_LABEL}")
+    endif()
     set(suite_line "#define PSCAL_SUITE_COMMIT \"${suite}\"\n")
 else()
     set(suite_line "")
