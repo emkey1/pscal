@@ -12,7 +12,7 @@ APP=""
 UD=""
 WORK="${TMPDIR:-/tmp}/pscal-keytests"
 CASES=()
-ALL_CASES="eof_readln_loop eof_after_kill eof_ctrl_c_status readln_ctrl_c_quiet delay_ctrl_c wc_ctrl_c sort_ctrl_c pipe_ctrl_c utf8_typed micro_task_mask micro_keys_unbuffered micro_shell_cwd fd_names_at_prompt"
+ALL_CASES="eof_readln_loop eof_after_kill eof_ctrl_c_status readln_ctrl_c_quiet delay_ctrl_c wc_ctrl_c sort_ctrl_c pipe_ctrl_c utf8_typed micro_task_mask micro_keys_unbuffered micro_shell_cwd fd_names_at_prompt scp_password_prompt"
 
 while [ $# -gt 0 ]; do
     case $1 in
@@ -288,6 +288,29 @@ case_fd_names_at_prompt() { # /proc/$$/fd in a redirected group, typed at the pr
     wait_for pg.out 10
     check "fd_names_at_prompt, /proc/\$\$ in a redirected group" "$(got pg.out)" "a~"
     prompt_answers fd_names_at_prompt
+}
+
+case_scp_password_prompt() { # scp asks a real server for a password at the terminal and takes the typed answer
+    # A real server, and so the owner's say-so each time: KT_SCP_TARGET=user@host, whose sshd takes
+    # passwords. The answer typed is a wrong one on purpose, so the server refuses it.
+    if [ -z "${KT_SCP_TARGET:-}" ]; then
+        echo "SKIP scp_password_prompt: set KT_SCP_TARGET=user@host"
+        return
+    fi
+    fresh
+    rm -f "$H/kt/scp.err" "$H/kt/kt_known"
+    type_line "scp -o PubkeyAuthentication=no -o PreferredAuthentications=keyboard-interactive,password -o NumberOfPasswordPrompts=1 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=kt_known $KT_SCP_TARGET:/etc/hosts copied.out 2> scp.err; echo \"rc \$?\" > rc.out"
+    sleep 12
+    run "shot scp_password_prompt"
+    cp "$CMD/scp_password_prompt.png" "$SHOTS/" 2>/dev/null
+    check "scp_password_prompt, waiting at the prompt" "$(got rc.out)" ""
+    type_line "not-the-password"
+    wait_for rc.out 40
+    check "scp_password_prompt, the refused copy's status" "$(got rc.out)" "rc 255~"
+    local refused=no
+    grep -q "Permission denied" "$H/kt/scp.err" 2>/dev/null && refused=yes
+    check "scp_password_prompt, the server refused the typed answer" "$refused" "yes"
+    prompt_answers scp_password_prompt
 }
 
 for c in "${CASES[@]}"; do

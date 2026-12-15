@@ -478,6 +478,50 @@ static void assert_pipe_cross_vproc(void) {
     vprocDestroy(reader);
 }
 
+/* A socket keeps its host number; a slot of the task must never have the same one, either way round. */
+static void assert_socket_number_never_names_a_slot(void) {
+    VProc *vp = vprocCreate(NULL);
+    assert(vp);
+    vprocActivate(vp);
+    int pipes[2];
+    assert(vprocPipeShim(pipes) == 0);
+    /* Give the task a slot at the number the next host descriptor will take: hold that
+     * host number while the slot is made, so the slot's own host side lands elsewhere. */
+    int target = dup(2);
+    assert(target >= 0);
+    assert(vprocDup2Shim(pipes[0], target) == target);
+    close(target);
+    int made[1] = { target };
+    int made_count = 1;
+    int s = vprocSocketShim(AF_UNIX, SOCK_STREAM, 0);
+    assert(s >= 0);
+    struct stat st;
+    assert(vprocFstatShim(s, &st) == 0);
+    assert(S_ISSOCK(st.st_mode));
+    assert(vprocFstatShim(target, &st) == 0);
+    assert(!S_ISSOCK(st.st_mode));
+    /* And a slot made afterwards does not take the socket's number. */
+    int later[2][2];
+    for (int i = 0; i < 2; ++i) {
+        assert(vprocPipeShim(later[i]) == 0);
+        assert(later[i][0] != s && later[i][1] != s);
+    }
+    assert(vprocFstatShim(s, &st) == 0);
+    assert(S_ISSOCK(st.st_mode));
+    for (int i = 0; i < 2; ++i) {
+        vprocCloseShim(later[i][0]);
+        vprocCloseShim(later[i][1]);
+    }
+    for (int i = 0; i < made_count; ++i) {
+        vprocCloseShim(made[i]);
+    }
+    assert(vprocCloseShim(s) == 0);
+    vprocCloseShim(pipes[0]);
+    vprocCloseShim(pipes[1]);
+    vprocDeactivate();
+    vprocDestroy(vp);
+}
+
 static void assert_socket_closed_on_destroy(void) {
     VProc *vp = vprocCreate(NULL);
     assert(vp);
@@ -8739,6 +8783,8 @@ int main(void) {
     assert_replacing_stdin_leaves_no_descriptor();
     fprintf(stderr, "TEST pipe_cross_vproc\n");
     assert_pipe_cross_vproc();
+    fprintf(stderr, "TEST socket_number_never_names_a_slot\n");
+    assert_socket_number_never_names_a_slot();
     fprintf(stderr, "TEST socket_closed_on_destroy\n");
     assert_socket_closed_on_destroy();
     fprintf(stderr, "TEST dup2_isolated\n");

@@ -1092,10 +1092,14 @@ if(PSCAL_USE_BUNDLED_CURL)
             set(CURL_DISABLE_${_pscal_curl_proto} ON CACHE BOOL "Limit libcurl to HTTP/HTTPS on iOS builds" FORCE)
         endforeach()
         set(CURL_USE_LIBSSH2 OFF CACHE BOOL "No libssh2 in bundled libcurl" FORCE)
-        # curl 8.24 keeps an internal wakeup pipe it makes non-blocking with fcntl(),
-        # which the vproc shim does not route, so a read of it blocked for ever (Aether
-        # http_request hung) or set-up failed (curl exit 27). Upstream supports going
-        # without it: the threaded resolver is polled instead.
+        # No wakeup pipe in curl: the threaded resolver is polled instead, as upstream supports.
+        # The pipe first hung because fcntl() on it bypassed the vproc shim (fixed in pscal-core
+        # 269c521). With it back, curl_easy_cleanup once waited for good on the thread pool's lock
+        # with no worker left holding it (smoke net_http_head, `curl -sI URL | head -1`,
+        # 2026-12-15). A worker writes the wakeup byte while it holds that lock (thrdpool.c's
+        # fn_return), and the vproc shim can deliver a signal pending on the task, such as that
+        # SIGPIPE, at the write, so the likely cause is a worker ended there. Without the pipe the
+        # worker makes no such call while it holds the lock.
         set(CURL_DISABLE_SOCKETPAIR ON CACHE BOOL "No wakeup pipe in bundled libcurl on iOS" FORCE)
         # curl's check_symbol_exists() finds pipe2 when cross-compiling for iOS, but the
         # iOS SDK headers never declare it, so lib/socketpair.c fails to compile with

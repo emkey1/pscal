@@ -163,13 +163,15 @@ final class TerminalTabManager: ObservableObject {
     }
 
     /// A tab for one program: no prompt, only what the program prints and reads. When it ends
-    /// the tab says so and waits for a key, so short output can be read, then closes.
+    /// the tab says so and waits for a key or a tap, so short output can be read, then closes.
+    /// The OSC sequence before the wait, which the terminal ignores, tells the runtime a tap
+    /// may now close the tab.
     func openShellTab(runningProgram command: String, title: String?) -> Int32 {
         let result = openShellTab(restoreProfileDefaults: false)
         guard result == 0, let index = tabs.indices.last,
               case .shell(let runtime) = tabs[index].kind else { return result }
         runtime.oneShotCommand = command
-            + "; __pscal_st=$?; printf '\\n[Ended with status %d. Press a key to close.]' \"$__pscal_st\"; read -r -s -n 1 __pscal_key"
+            + "; __pscal_st=$?; printf '\\n[Ended with status %d. Press a key or tap to close.]\\033]6973;pscal-run-ended\\007' \"$__pscal_st\"; read -r -s -n 1 __pscal_key"
         if let title, !title.isEmpty {
             _ = applyTabTitle(title, toTabAtIndex: index, persist: false)
         }

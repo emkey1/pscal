@@ -1176,6 +1176,7 @@ final class HtermTerminalContainerView: UIView, UIScrollViewDelegate, UIGestureR
     private var loadStateCallback: ((Bool) -> Void)?
     private var attachCallback: ((HtermTerminalController) -> Void)?
     private var detachCallback: ((HtermTerminalController) -> Void)?
+    private var tapCallback: (() -> Void)?
 
     private var onScreen = true
     private var isActive = true
@@ -1299,6 +1300,7 @@ final class HtermTerminalContainerView: UIView, UIScrollViewDelegate, UIGestureR
         loadStateCallback = view.onLoadStateChange
         attachCallback = view.onReady
         detachCallback = view.onDetach
+        tapCallback = view.onTap
         // Handed over as they are: the key view has its own fallback when one of these is nil.
         keyInput.onInterrupt = view.onInterrupt
         keyInput.onSuspend = view.onSuspend
@@ -1566,6 +1568,7 @@ final class HtermTerminalContainerView: UIView, UIScrollViewDelegate, UIGestureR
 
     @objc private func handleTap() {
         requestKeyboardFocus()
+        tapCallback?()
     }
 
     // WebKit has tap recognisers of its own, and this one must not lose to them.
@@ -1678,6 +1681,8 @@ struct HtermTerminalView: UIViewRepresentable {
     var onPaste: ((String) -> Void)? = nil
     var onInterrupt: (() -> Void)? = nil
     var onSuspend: (() -> Void)? = nil
+    /// A tap on the terminal, after it has taken the keyboard.
+    var onTap: (() -> Void)? = nil
     var onResize: ((Int, Int) -> Void)? = nil
     var onReady: ((HtermTerminalController) -> Void)? = nil
     var onDetach: ((HtermTerminalController) -> Void)? = nil

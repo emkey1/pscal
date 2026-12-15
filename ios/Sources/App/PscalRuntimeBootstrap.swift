@@ -523,6 +523,35 @@ final class PscalRuntimeBootstrap: ObservableObject, @unchecked Sendable {
     /// no startup file, so the tab shows a program's own output and nothing else.
     var oneShotCommand: String?
 
+    /// A one-shot tab's program has ended and its shell waits for a key: a tap gives it one.
+    /// Set on the main queue when the output carries the mark the command prints then.
+    var awaitingCloseTap = false
+    private var runEndedTail = Data()
+    private static let runEndedMark = Data("\u{1b}]6973;pscal-run-ended\u{07}".utf8)
+
+    /// On the output queue: looks for the mark, across the end of one write and the start of the next.
+    private func noteRunEndedMark(_ data: Data) {
+        let mark = Self.runEndedMark
+        var window = runEndedTail
+        window.append(data)
+        if window.range(of: mark) != nil {
+            runEndedTail.removeAll()
+            DispatchQueue.main.async { [weak self] in
+                self?.awaitingCloseTap = true
+            }
+            return
+        }
+        runEndedTail = Data(window.suffix(mark.count - 1))
+    }
+
+    /// A tap on the terminal: the key an ended one-shot program's tab waits for, and nothing
+    /// before then.
+    func handleTerminalTap() {
+        guard awaitingCloseTap else { return }
+        awaitingCloseTap = false
+        send("\r")
+    }
+
     init() {
         // 1. Initialize properties first
         self.runtimeId = Self.nextRuntimeId()
@@ -1096,6 +1125,9 @@ final class PscalRuntimeBootstrap: ObservableObject, @unchecked Sendable {
         stateQueue.async { self.promptKickPending = false }
         outputDrainQueue.async { [weak self] in
             guard let self else { return }
+            if self.oneShotCommand != nil {
+                self.noteRunEndedMark(dataCopy)
+            }
             self.enqueueHtermOutput(dataCopy)
             self.appendOutput(dataCopy)
             self.withRuntimeContext {
@@ -1350,6 +1382,9 @@ final class PscalRuntimeBootstrap: ObservableObject, @unchecked Sendable {
         }
         guard count > 0, let base = outPtr else { return false }
         let data = Data(bytesNoCopy: base, count: Int(count), deallocator: .free)
+        if oneShotCommand != nil {
+            noteRunEndedMark(data)
+        }
         enqueueHtermOutput(data)
         appendOutput(data)
         return true

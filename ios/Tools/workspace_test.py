@@ -59,7 +59,8 @@ class App:
         self.simctl("install", self.udid, self.app_path)
         # A location dialog would keep the app inactive, and so without a first responder.
         self.simctl("privacy", self.udid, "grant", "location-always", BUNDLE, check=False)
-        self.data = self.simctl("get_app_container", self.udid, BUNDLE, "data")
+        # The last line: xcrun can print notices of its own first (an Xcode component it wants to install).
+        self.data = self.simctl("get_app_container", self.udid, BUNDLE, "data").splitlines()[-1]
 
     def launch(self, hooks=True):
         env = dict(os.environ)
@@ -555,6 +556,30 @@ def run_applet_tests(app, results):
         app.send("type", "%s x" % prog[0])
         dump = wait_for(app, lambda d: not any(t["id"] == prog[0] for t in d["tabs"]))
         results.check("a key closes a program's window", dump is not None and not any(t["id"] == prog[0] for t in dump["tabs"]), dump)
+    # The same window closes on a tap once its program has ended, and a tap before then does nothing.
+    with open(os.path.join(app.home, "wt_prog2"), "w") as handle:
+        handle.write("#!/bin/sh\nsleep 3\necho done > ~/wt_prog2_out\n")
+    os.chmod(os.path.join(app.home, "wt_prog2"), 0o755)
+    app.clear_file("wt_prog2_out")
+    tabs_before = [t["id"] for t in app.dump()["tabs"]]
+    app.send("run-program", "~/wt_prog2")
+    dump = wait_for(app, lambda d: len(d["tabs"]) == len(tabs_before) + 1)
+    prog = [t["id"] for t in (dump or {}).get("tabs", []) if t["id"] not in tabs_before]
+    if prog:
+        time.sleep(1)
+        app.send("tap-terminal", str(prog[0]))
+        time.sleep(1)
+        dump = app.dump()
+        results.check("a tap while a program runs leaves its window open",
+                      dump is not None and any(t["id"] == prog[0] for t in dump["tabs"]),
+                      [(t["id"], t.get("title")) for t in (dump or {}).get("tabs", [])])
+        text = app.wait_file("wt_prog2_out", timeout=30)
+        results.check("a tap while a program runs does not stop it", text == "done", text)
+        time.sleep(1.5)
+        app.send("tap-terminal", str(prog[0]))
+        dump = wait_for(app, lambda d: not any(t["id"] == prog[0] for t in d["tabs"]))
+        results.check("a tap closes a program's window once it has ended",
+                      dump is not None and not any(t["id"] == prog[0] for t in dump["tabs"]), dump)
     app.send("run-shortcut", "{clock}")
     dump = wait_for(app, lambda d: any(w["tool"] == "clock" for w in d.get("windows", [])))
     results.check("a {token} opens its applet", dump and any(w["tool"] == "clock" for w in dump["windows"]), dump)

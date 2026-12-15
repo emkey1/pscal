@@ -202,6 +202,14 @@ enum WorkspaceTestHooks {
             case .sdl:
                 return ["ok": false, "error": "not a terminal"]
             }
+        case "tap-terminal":
+            // What a tap on a terminal tab does once it has the keyboard.
+            guard let text = args.first, let tabID = UInt64(text),
+                  let tab = manager.tabs.first(where: { $0.id == tabID }),
+                  case .shell(let runtime) = tab.kind else {
+                return ["ok": false, "error": "no such terminal tab"]
+            }
+            runtime.handleTerminalTap()
         case "rotate":
             guard #available(iOS 16.0, *), let scene = root.view.window?.windowScene else {
                 return ["ok": false, "error": "can't rotate here"]

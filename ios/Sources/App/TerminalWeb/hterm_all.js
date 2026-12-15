@@ -10605,7 +10605,8 @@ hterm.PreferenceManager.defaultPreferences = {
       'Automatic selection halting (to the left)',
       hterm.PreferenceManager.Categories.CopyPaste,
       // TODO(vapier): Switch \u back to ‘“‹« once builders are fixed.
-      '[^\\s[\\](){}<>"\'^!@#$%&*,;:`\u{2018}\u{201c}\u{2039}\u{ab}]', 'string',
+      '[^\\s[\\](){}<>"\'^!@#$%&*,;:`\u{2018}\u{201c}\u{2039}\u{ab}' +
+      '\u{300c}\u{300d}\u{300e}\u{300f}\u{3010}\u{3011}\u{ff08}\u{ff09}]', 'string',
       `Regular expression to halt matching to the left (start) of a ` +
       `selection.\n` +
       `\n` +
@@ -10617,7 +10618,8 @@ hterm.PreferenceManager.defaultPreferences = {
       'Automatic selection halting (to the right)',
       hterm.PreferenceManager.Categories.CopyPaste,
       // TODO(vapier): Switch \u back to ’”›» once builders are fixed.
-      '[^\\s[\\](){}<>"\'^!@#$%&*,;:~.`\u{2019}\u{201d}\u{203a}\u{bb}]',
+      '[^\\s[\\](){}<>"\'^!@#$%&*,;:~.`\u{2019}\u{201d}\u{203a}\u{bb}' +
+      '\u{300c}\u{300d}\u{300e}\u{300f}\u{3010}\u{3011}\u{ff08}\u{ff09}]',
       'string',
       `Regular expression to halt matching to the right (end) of a ` +
       `selection.\n` +
@@ -10628,7 +10630,7 @@ hterm.PreferenceManager.defaultPreferences = {
   'word-break-match-middle': hterm.PreferenceManager.definePref_(
       'Word break characters',
       hterm.PreferenceManager.Categories.CopyPaste,
-      '[^\\s[\\](){}<>"\'^]*', 'string',
+      '[^\\s[\\](){}<>"\'^\u{300c}\u{300d}\u{300e}\u{300f}\u{3010}\u{3011}\u{ff08}\u{ff09}]*', 'string',
       `Regular expression to match all the characters in the middle.\n` +
       `\n` +
       `Normally this is a character class to reject specific characters.\n` +
@@ -11794,7 +11796,8 @@ hterm.Screen.prototype.getPositionWithinRow_ = function(row, node, offset) {
   for (let i = 0; i < row.childNodes.length; i++) {
     const currentNode = row.childNodes[i];
     if (currentNode == node) {
-      return position + offset;
+      return position +
+          lib.wc.strWidth(currentNode.textContent.slice(0, offset));
     }
     position += hterm.TextAttributes.nodeWidth(currentNode);
   }
@@ -11838,7 +11841,10 @@ hterm.Screen.prototype.getNodeAndOffsetWithinRow_ = function(row, position) {
         /** Drill down to node contained by SPAN. **/
         return this.getNodeAndOffsetWithinRow_(node, position);
       } else {
-        return [node, position];
+        return [
+          node,
+          hterm.TextAttributes.nodeSubstr(node, 0, position).length,
+        ];
       }
     }
     position -= nodeTextWidth;
@@ -11911,8 +11917,13 @@ hterm.Screen.prototype.expandSelectionWithWordBreakMatches_ =
   const rowText = this.getLineText_(row);
   const lineUpToRange = lib.wc.substring(rowText, 0, endPosition);
   const leftRegularExpression = new RegExp(leftMatch + insideMatch + '$');
-  const expandedStart = lineUpToRange.search(leftRegularExpression);
-  if (expandedStart == -1 || expandedStart > startPosition) {
+  const leftStart = lineUpToRange.search(leftRegularExpression);
+  if (leftStart == -1) {
+    return;
+  }
+  const expandedStart =
+      lib.wc.strWidth(lineUpToRange.substring(0, leftStart));
+  if (expandedStart > startPosition) {
     return;
   }
 
@@ -11954,9 +11965,11 @@ hterm.Screen.prototype.expandSelection = function(selection) {
 hterm.Screen.prototype.expandSelectionForUrl = function(selection) {
   this.expandSelectionWithWordBreakMatches_(
       selection,
-      '[^\\s[\\](){}<>"\'^!@#$%&*,;:`\u{2018}\u{201c}\u{2039}\u{ab}]',
-      '[^\\s[\\](){}<>"\'^!@#$%&*,;:~.`\u{2019}\u{201d}\u{203a}\u{bb}]',
-      '[^\\s[\\](){}<>"\'^]*');
+      '[^\\s[\\](){}<>"\'^!@#$%&*,;:`\u{2018}\u{201c}\u{2039}\u{ab}' +
+      '\u{300c}\u{300d}\u{300e}\u{300f}\u{3010}\u{3011}\u{ff08}\u{ff09}]',
+      '[^\\s[\\](){}<>"\'^!@#$%&*,;:~.`\u{2019}\u{201d}\u{203a}\u{bb}' +
+      '\u{300c}\u{300d}\u{300e}\u{300f}\u{3010}\u{3011}\u{ff08}\u{ff09}]',
+      '[^\\s[\\](){}<>"\'^\u{300c}\u{300d}\u{300e}\u{300f}\u{3010}\u{3011}\u{ff08}\u{ff09}]*');
 };
 
 /**
@@ -17837,14 +17850,16 @@ hterm.Terminal.prototype.getSelectionText = function() {
     return null;
   }
 
-  // Start offset measures from the beginning of the line.
-  let startOffset = selection.startOffset;
   let node = selection.startNode;
 
   // If an x-row isn't selected, |node| will be null.
   if (!node) {
     return null;
   }
+
+  // Start offset measures from the beginning of the line.
+  let startOffset =
+      lib.wc.strWidth(node.textContent.slice(0, selection.startOffset));
 
   if (node.nodeName != 'X-ROW') {
     // If the selection doesn't start on an x-row node, then it must be
@@ -17862,10 +17877,12 @@ hterm.Terminal.prototype.getSelectionText = function() {
     }
   }
 
+  node = lib.notNull(selection.endNode);
+
   // End offset measures from the end of the line.
-  let endOffset = (hterm.TextAttributes.nodeWidth(selection.endNode) -
-                   selection.endOffset);
-  node = selection.endNode;
+  let endOffset =
+      hterm.TextAttributes.nodeWidth(node) -
+      lib.wc.strWidth(node.textContent.slice(0, selection.endOffset));
 
   if (node.nodeName != 'X-ROW') {
     // If the selection doesn't end on an x-row node, then it must be

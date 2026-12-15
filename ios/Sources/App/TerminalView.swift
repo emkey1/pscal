@@ -212,6 +212,9 @@ struct TerminalContentView: View {
                         onSuspend: {
                             runtime.sendSuspend()
                         },
+                        onTap: {
+                            runtime.handleTerminalTap()
+                        },
                         onResize: { cols, rows in
                             applyTerminalSize(columns: cols, rows: rows, source: "webview")
                             startRuntimeIfNeeded()
