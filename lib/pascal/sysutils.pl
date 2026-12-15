@@ -95,6 +95,12 @@ var
 // --- String Manipulation ---
 function UpperCase(S: string): string;
 function LowerCase(S: string): string;
+// The Ansi forms change the ASCII letters, as Free Pascal does with no
+// widestring manager installed.
+function AnsiUpperCase(const S: string): string;
+function AnsiLowerCase(const S: string): string;
+function AnsiSameText(const S1, S2: string): Boolean;
+function AnsiSameStr(const S1, S2: string): Boolean;
 {override builtin: Trim}
 function Trim(S: string): string;
 function TrimLeft(S: string): string;
@@ -984,7 +990,7 @@ begin
   First := 1;
   while First <= Len do
   begin
-    if S[First] <> ' ' then
+    if S[First] > ' ' then
       break;
     Inc(First);
   end;
@@ -1001,7 +1007,7 @@ begin
   Last := Length(S);
   while Last > 0 do
   begin
-    if S[Last] <> ' ' then
+    if S[Last] > ' ' then
       break;
     Dec(Last);
   end;
@@ -1021,7 +1027,7 @@ begin
   // Find first non-space character
   while First <= Len do
   begin
-    if S[First] <> ' ' then
+    if S[First] > ' ' then
       break;
     Inc(First);
   end;
@@ -1030,7 +1036,7 @@ begin
   Last := Len;
   while Last >= First do
   begin
-    if S[Last] <> ' ' then
+    if S[Last] > ' ' then
       break;
     Dec(Last);
   end;
@@ -1039,6 +1045,26 @@ begin
     Trim := ''
   else
     Trim := Copy(S, First, Last - First + 1); // Use built-in Copy
+end;
+
+function AnsiUpperCase(const S: string): string;
+begin
+  AnsiUpperCase := UpperCase(S);
+end;
+
+function AnsiLowerCase(const S: string): string;
+begin
+  AnsiLowerCase := LowerCase(S);
+end;
+
+function AnsiSameText(const S1, S2: string): Boolean;
+begin
+  AnsiSameText := SameText(S1, S2);
+end;
+
+function AnsiSameStr(const S1, S2: string): Boolean;
+begin
+  AnsiSameStr := S1 = S2;
 end;
 
 function AnsiQuotedStr(const S: string; Quote: Char): string;
