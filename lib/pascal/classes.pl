@@ -1,4 +1,5 @@
 unit Classes;
+{$H+}
 { Free Pascal's TStringList, without classes.
 
   PSCAL Pascal has no classes. TStringList here is a pointer to a record
