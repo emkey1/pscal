@@ -17,11 +17,26 @@ interface
 type
   TFPUPrecisionMode = (pmSingle, pmReserved, pmDouble, pmExtended);
   TValueRelationship = -1..1;
+  { Math's Float, Double as on Free Pascal's 64-bit ARM targets. }
+  Float = Double;
+  PFloat = ^Float;
 
 const
   LessThanValue = -1;
   EqualsValue = 0;
   GreaterThanValue = 1;
+{$MINFPCONSTPREC DEFAULT} { as in Free Pascal these three are Singles, the smallest type that holds them }
+  NaN = 0.0 / 0.0;
+  Infinity = 1.0 / 0.0;
+  NegInfinity = -1.0 / 0.0;
+{$MINFPCONSTPREC 64}
+  MinFloat = 2.2250738585072014E-308;
+  MaxFloat = 1.7976931348623157E+308;
+
+procedure SinCos(Theta: Double; var SinValue, CosValue: Double);
+function ArcSinh(X: Double): Double;
+function ArcCosh(X: Double): Double;
+function ArcTanh(X: Double): Double;
 
 { Reals here are always computed as Double, as on Free Pascal's 64-bit
   targets: the mode is recorded and returned, and changes no arithmetic. }
@@ -123,6 +138,27 @@ end;
 function Ldexp(X: Double; P: Integer): Double;
 begin
   Ldexp := X * IntPower(2.0, P);
+end;
+
+procedure SinCos(Theta: Double; var SinValue, CosValue: Double);
+begin
+  SinValue := Sin(Theta);
+  CosValue := Cos(Theta);
+end;
+
+function ArcSinh(X: Double): Double;
+begin
+  ArcSinh := Ln(X + Sqrt(X * X + 1));
+end;
+
+function ArcCosh(X: Double): Double;
+begin
+  ArcCosh := Ln(X + Sqrt(X * X - 1));
+end;
+
+function ArcTanh(X: Double): Double;
+begin
+  ArcTanh := 0.5 * Ln((1 + X) / (1 - X));
 end;
 
 function Hypot(X, Y: Double): Double;

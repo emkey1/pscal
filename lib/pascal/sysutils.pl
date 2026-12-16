@@ -91,6 +91,11 @@ type
 
 var
   DefaultFormatSettings: TFormatSettings;
+  { DefaultFormatSettings are the settings the routines follow when given
+    none. As in Free Pascal, FormatSettings is the same variable under a
+    second name (the compiler reads FormatSettings as DefaultFormatSettings),
+    so a change made through either is seen through both; DecimalSeparator,
+    ShortDateFormat and the other old names are its fields. }
 
 // --- String Manipulation ---
 function UpperCase(S: string): string;
@@ -245,6 +250,94 @@ function _HIntToDouble(V: Int64): Double;
 function _HSingleToString(V: Single): string;
 function _HFloatIsPosInf(V: Real): Boolean;
 function _HFloatIsNegInf(V: Real): Boolean;
+
+
+// --- Files and paths (Free Pascal's names; '/' and '\' both separate
+// directories, as Free Pascal allows on every system) ---
+type
+  TBytes = array of Byte;
+  TSysCharSet = set of Char;
+const
+  PathDelim = '/';
+  DriveDelim = '';
+  PathSep = ':';
+  ExtensionSeparator = '.';
+  MaxPathLen = 4096;
+  faReadOnly = $01;
+  faHidden = $02;
+  faSysFile = $04;
+  faVolumeId = $08;
+  faDirectory = $10;
+  faArchive = $20;
+  faSymLink = $40;
+  faAnyFile = $3F;
+  fmOpenRead = $0000;
+  fmOpenWrite = $0001;
+  fmOpenReadWrite = $0002;
+  fmShareCompat = $0000;
+  fmShareExclusive = $0010;
+  fmShareDenyWrite = $0020;
+  fmShareDenyRead = $0030;
+  fmShareDenyNone = $0040;
+
+function ExtractFileName(const FileName: string): string;
+function ExtractFileExt(const FileName: string): string;
+function ExtractFileDir(const FileName: string): string;
+function ExtractFileDrive(const FileName: string): string;
+function ChangeFileExt(const FileName, Extension: string): string;
+function LastDelimiter(const Delimiters, S: string): Integer;
+function IsDelimiter(const Delimiters, S: string; Index: Integer): Boolean;
+// CreateDir, RemoveDir and RenameFile say whether it was done; nothing is
+// raised. ForceDirectories makes each missing directory of the path.
+function CreateDir(const NewDir: string): Boolean;
+function RemoveDir(const Dir: string): Boolean;
+function RenameFile(const OldName, NewName: string): Boolean;
+function ForceDirectories(const Dir: string): Boolean;
+
+// --- More date and time (Free Pascal's) ---
+type
+  TTimeStamp = record
+    Time: Longint;   { milliseconds since midnight }
+    Date: Longint;   { days since 1 January of year 1, plus one }
+  end;
+  TDayTable = array[1..12] of Word;
+const
+  HoursPerDay = 24;
+  MinsPerHour = 60;
+  SecsPerMin = 60;
+  MSecsPerSec = 1000;
+  MinsPerDay = 1440;
+  SecsPerHour = 3600;
+  SecsPerDay = 86400;
+  MSecsPerDay = 86400000;
+  DateDelta = 693594;      { days from 1 January of year 1 to 30 December 1899 }
+  UnixDateDelta = 25569;   { TDateTime of 1 January 1970 }
+var
+  { Free Pascal's typed constant (writable, as it is there). }
+  MonthDays: array[Boolean] of TDayTable;
+
+function IsLeapYear(Year: Word): Boolean;
+function IncMonth(const DateTime: TDateTime; NumberOfMonths: Integer = 1): TDateTime;
+function DateTimeToTimeStamp(DateTime: TDateTime): TTimeStamp;
+function TimeStampToDateTime(const TimeStamp: TTimeStamp): TDateTime;
+function TimeStampToMSecs(const TimeStamp: TTimeStamp): Int64;
+function TryEncodeDate(Year, Month, Day: Word; var Date: TDateTime): Boolean;
+function TryEncodeTime(Hour, Min, Sec, MSec: Word; var Time: TDateTime): Boolean;
+function ComposeDateTime(Date, Time: TDateTime): TDateTime;
+// StrToDate reads the day, month and year in ShortDateFormat's order,
+// separated by DateSeparator (a missing year is this year, a two-digit one
+// is placed by TwoDigitYearCenturyWindow). StrToTime reads h[:n[:s[.z]]]
+// with TimeSeparator and an optional AM/PM. Both raise EConvertError.
+function StrToDate(const S: string; FS: PFormatSettings = nil): TDateTime;
+function StrToTime(const S: string; FS: PFormatSettings = nil): TDateTime;
+function StrToDateTime(const S: string; FS: PFormatSettings = nil): TDateTime;
+function TryStrToDate(const S: string; var Value: TDateTime; FS: PFormatSettings = nil): Boolean;
+function TryStrToTime(const S: string; var Value: TDateTime; FS: PFormatSettings = nil): Boolean;
+function TryStrToDateTime(const S: string; var Value: TDateTime; FS: PFormatSettings = nil): Boolean;
+function StrToDateDef(const S: string; const Default: TDateTime): TDateTime;
+function StrToTimeDef(const S: string; const Default: TDateTime): TDateTime;
+function StrToDateTimeDef(const S: string; const Default: TDateTime): TDateTime;
+
 
 implementation
 
@@ -1732,12 +1825,452 @@ begin
   _HFloatIsNegInf := IsInfinite(V) and (V < 0);
 end;
 
+{ --- Files and paths --- }
+
+function _IsDirSep(C: Char): Boolean;
+begin
+  _IsDirSep := (C = '/') or (C = '\');
+end;
+
+function LastDelimiter(const Delimiters, S: string): Integer;
+var
+  I: Integer;
+begin
+  LastDelimiter := 0;
+  for I := Length(S) downto 1 do
+    if Pos(S[I], Delimiters) > 0 then
+    begin
+      LastDelimiter := I;
+      Exit;
+    end;
+end;
+
+function IsDelimiter(const Delimiters, S: string; Index: Integer): Boolean;
+begin
+  IsDelimiter := (Index > 0) and (Index <= Length(S)) and (Pos(S[Index], Delimiters) > 0);
+end;
+
+function ExtractFileName(const FileName: string): string;
+begin
+  ExtractFileName := Copy(FileName, LastDelimiter('/\', FileName) + 1, MaxInt);
+end;
+
+function ExtractFileExt(const FileName: string): string;
+var
+  I: Integer;
+begin
+  ExtractFileExt := '';
+  I := LastDelimiter('/\.', FileName);
+  if (I > 0) and (FileName[I] = '.') then
+    if not ((I = 1) or _IsDirSep(FileName[I - 1])) then
+      ExtractFileExt := Copy(FileName, I, MaxInt);
+end;
+
+function ExtractFileDir(const FileName: string): string;
+var
+  I: Integer;
+begin
+  I := LastDelimiter('/\', FileName);
+  if (I > 1) and _IsDirSep(FileName[I]) and not _IsDirSep(FileName[I - 1]) then
+    Dec(I);
+  ExtractFileDir := Copy(FileName, 1, I);
+end;
+
+function ExtractFileDrive(const FileName: string): string;
+var
+  I, J: Integer;
+begin
+  ExtractFileDrive := '';
+  if (Length(FileName) >= 2) and _IsDirSep(FileName[1]) and _IsDirSep(FileName[2]) then
+  begin
+    { a UNC name, //server/share }
+    I := 2;
+    J := 0;
+    while (I < Length(FileName)) and (J < 2) do
+    begin
+      Inc(I);
+      if _IsDirSep(FileName[I]) then Inc(J);
+    end;
+    if _IsDirSep(FileName[I]) then Dec(I);
+    ExtractFileDrive := Copy(FileName, 1, I);
+  end;
+end;
+
+function ChangeFileExt(const FileName, Extension: string): string;
+var
+  I: Integer;
+begin
+  I := LastDelimiter('/\.', FileName);
+  if (I = 0) or (FileName[I] <> '.') or (I = 1) or _IsDirSep(FileName[I - 1]) then
+    I := Length(FileName) + 1;
+  ChangeFileExt := Copy(FileName, 1, I - 1) + Extension;
+end;
+
+function CreateDir(const NewDir: string): Boolean;
+begin
+  if DirectoryExists(NewDir) then
+  begin
+    CreateDir := False;
+    Exit;
+  end;
+  MkDir(NewDir);
+  CreateDir := (IOResult = 0) and DirectoryExists(NewDir);
+end;
+
+function RemoveDir(const Dir: string): Boolean;
+begin
+  if not DirectoryExists(Dir) then
+  begin
+    RemoveDir := False;
+    Exit;
+  end;
+  RmDir(Dir);
+  RemoveDir := (IOResult = 0) and not DirectoryExists(Dir);
+end;
+
+function RenameFile(const OldName, NewName: string): Boolean;
+var
+  F: File;
+begin
+  if not (FileExists(OldName) or DirectoryExists(OldName)) then
+  begin
+    RenameFile := False;
+    Exit;
+  end;
+  Assign(F, OldName);
+  Rename(F, NewName);
+  RenameFile := IOResult = 0;
+end;
+
+function ForceDirectories(const Dir: string): Boolean;
+var
+  D, Parent: string;
+begin
+  D := Dir;
+  while (Length(D) > 1) and _IsDirSep(D[Length(D)]) do
+    Delete(D, Length(D), 1);
+  if (D = '') or DirectoryExists(D) then
+  begin
+    ForceDirectories := D <> '';
+    Exit;
+  end;
+  Parent := ExtractFileDir(D);
+  if (Parent <> '') and (Parent <> D) and not DirectoryExists(Parent) then
+    if not ForceDirectories(Parent) then
+    begin
+      ForceDirectories := False;
+      Exit;
+    end;
+  ForceDirectories := CreateDir(D);
+end;
+
+{ --- More date and time --- }
+
+function IsLeapYear(Year: Word): Boolean;
+begin
+  IsLeapYear := (Year mod 4 = 0) and ((Year mod 100 <> 0) or (Year mod 400 = 0));
+end;
+
+function TryEncodeDate(Year, Month, Day: Word; var Date: TDateTime): Boolean;
+var
+  Ok: Boolean;
+begin
+  Ok := (Year >= 1) and (Year <= 9999) and (Month >= 1) and (Month <= 12) and
+        (Day >= 1) and (Day <= MonthDays[IsLeapYear(Year)][Month]);
+  if Ok then
+    Date := EncodeDate(Year, Month, Day);
+  TryEncodeDate := Ok;
+end;
+
+function TryEncodeTime(Hour, Min, Sec, MSec: Word; var Time: TDateTime): Boolean;
+var
+  Ok: Boolean;
+begin
+  Ok := (Hour < 24) and (Min < 60) and (Sec < 60) and (MSec < 1000);
+  if Ok then
+    Time := EncodeTime(Hour, Min, Sec, MSec);
+  TryEncodeTime := Ok;
+end;
+
+function ComposeDateTime(Date, Time: TDateTime): TDateTime;
+begin
+  if Date < 0 then
+    ComposeDateTime := Trunc(Date) - Abs(Frac(Time))
+  else
+    ComposeDateTime := Trunc(Date) + Abs(Frac(Time));
+end;
+
+function IncMonth(const DateTime: TDateTime; NumberOfMonths: Integer = 1): TDateTime;
+var
+  Y, M, D: Word;
+  Total: Integer;
+begin
+  DecodeDate(DateTime, Y, M, D);
+  Total := Y * 12 + (M - 1) + NumberOfMonths;
+  Y := Total div 12;
+  M := Total mod 12 + 1;
+  if D > MonthDays[IsLeapYear(Y)][M] then
+    D := MonthDays[IsLeapYear(Y)][M];
+  IncMonth := ComposeDateTime(EncodeDate(Y, M, D), DateTime);
+end;
+
+function DateTimeToTimeStamp(DateTime: TDateTime): TTimeStamp;
+var
+  D: Double;
+  MS: Int64;
+  R: TTimeStamp;
+begin
+  D := DateTime * MSecsPerDay;
+  if D < 0 then D := D - 0.5 else D := D + 0.5;
+  MS := Trunc(D);
+  R.Time := Abs(MS) mod MSecsPerDay;
+  R.Date := DateDelta + MS div MSecsPerDay;
+  DateTimeToTimeStamp := R;
+end;
+
+function TimeStampToDateTime(const TimeStamp: TTimeStamp): TDateTime;
+begin
+  TimeStampToDateTime := ComposeDateTime(TimeStamp.Date - DateDelta, TimeStamp.Time / MSecsPerDay);
+end;
+
+function TimeStampToMSecs(const TimeStamp: TTimeStamp): Int64;
+begin
+  TimeStampToMSecs := Int64(TimeStamp.Date) * MSecsPerDay + TimeStamp.Time;
+end;
+
+{ The numbers of S between Sep, at most 3; False when a part is not digits. }
+function _SplitNumbers(const S: string; Sep: Char; var N: array of Integer; var Count: Integer): Boolean;
+var
+  I, V: Integer;
+  HaveDigit: Boolean;
+begin
+  _SplitNumbers := False;
+  Count := 0;
+  V := 0;
+  HaveDigit := False;
+  for I := 1 to Length(S) + 1 do
+  begin
+    if (I > Length(S)) or (S[I] = Sep) then
+    begin
+      if (not HaveDigit) or (Count > High(N)) then Exit;
+      N[Count] := V;
+      Inc(Count);
+      V := 0;
+      HaveDigit := False;
+    end
+    else if (S[I] >= '0') and (S[I] <= '9') then
+    begin
+      if V > 100000 then Exit;
+      V := V * 10 + Ord(S[I]) - Ord('0');
+      HaveDigit := True;
+    end
+    else
+      Exit;
+  end;
+  _SplitNumbers := True;
+end;
+
+{ 0 when S is a date, 1 when it has no date's form, 2 when its numbers make
+  no date. }
+function _StrToDateCode(const S: string; F: PFormatSettings; var Value: TDateTime): Integer;
+var
+  N: array[0..2] of Integer;
+  Count, I, K, Century: Integer;
+  Order: string;
+  Y, M, D, CurY, CurM, CurD: Word;
+  T: string;
+  C: Char;
+begin
+  _StrToDateCode := 1;
+  T := Trim(S);
+  if not _SplitNumbers(T, F^.DateSeparator, N, Count) then Exit;
+  Order := '';
+  for I := 1 to Length(F^.ShortDateFormat) do
+  begin
+    C := UpCase(F^.ShortDateFormat[I]);
+    if ((C = 'D') or (C = 'M') or (C = 'Y')) and (Pos(C, Order) = 0) then
+      Order := Order + C;
+  end;
+  if Length(Order) <> 3 then Order := 'DMY';
+  DecodeDate(Date, CurY, CurM, CurD);
+  Y := CurY;
+  M := CurM;
+  D := CurD;
+  if Count = 3 then
+  begin
+    for I := 1 to 3 do
+      case Order[I] of
+        'D': D := N[I - 1];
+        'M': M := N[I - 1];
+        'Y': Y := N[I - 1];
+      end;
+  end
+  else
+  begin
+    K := 0;
+    for I := 1 to 3 do
+      if (Order[I] <> 'Y') and (K < Count) then
+      begin
+        if Order[I] = 'D' then D := N[K] else M := N[K];
+        Inc(K);
+      end;
+  end;
+  if (Count = 3) and (Y < 100) then
+  begin
+    Century := CurY - F^.TwoDigitYearCenturyWindow;
+    Y := Y + (Century div 100) * 100;
+    if (F^.TwoDigitYearCenturyWindow > 0) and (Y < Century) then
+      Y := Y + 100;
+  end;
+  if TryEncodeDate(Y, M, D, Value) then
+    _StrToDateCode := 0
+  else
+    _StrToDateCode := 2;
+end;
+
+function _StrToTimeOK(const S: string; F: PFormatSettings; var Value: TDateTime): Boolean;
+var
+  T, U, MSPart: string;
+  N: array[0..2] of Integer;
+  Count, P, MS, I: Integer;
+  PM, AM: Boolean;
+begin
+  _StrToTimeOK := False;
+  T := Trim(S);
+  U := UpperCase(T);
+  PM := False;
+  AM := False;
+  if (Length(U) >= 2) and ((Copy(U, Length(U) - 1, 2) = 'PM') or (Copy(U, Length(U) - 1, 2) = 'AM')) then
+  begin
+    PM := Copy(U, Length(U) - 1, 2) = 'PM';
+    AM := not PM;
+    T := Trim(Copy(T, 1, Length(T) - 2));
+  end;
+  MS := 0;
+  P := Pos('.', T);
+  if P = 0 then P := Pos(F^.DecimalSeparator, T);
+  if P > 0 then
+  begin
+    MSPart := Copy(T, P + 1, MaxInt);
+    T := Copy(T, 1, P - 1);
+    if (MSPart = '') or (Length(MSPart) > 3) then Exit;
+    for I := 1 to Length(MSPart) do
+      if (MSPart[I] < '0') or (MSPart[I] > '9') then Exit;
+    MS := StrToInt(MSPart);
+  end;
+  if not _SplitNumbers(T, F^.TimeSeparator, N, Count) then Exit;
+  if Count < 3 then N[2] := 0;
+  if Count < 2 then N[1] := 0;
+  if PM or AM then
+  begin
+    if (N[0] < 1) or (N[0] > 12) then Exit;
+    if PM and (N[0] < 12) then N[0] := N[0] + 12;
+    if AM and (N[0] = 12) then N[0] := 0;
+  end;
+  _StrToTimeOK := TryEncodeTime(N[0], N[1], N[2], MS, Value);
+end;
+
+function TryStrToDate(const S: string; var Value: TDateTime; FS: PFormatSettings = nil): Boolean;
+begin
+  TryStrToDate := _StrToDateCode(S, _FS(FS), Value) = 0;
+end;
+
+function TryStrToTime(const S: string; var Value: TDateTime; FS: PFormatSettings = nil): Boolean;
+begin
+  TryStrToTime := _StrToTimeOK(S, _FS(FS), Value);
+end;
+
+function TryStrToDateTime(const S: string; var Value: TDateTime; FS: PFormatSettings = nil): Boolean;
+var
+  T: string;
+  P: Integer;
+  D, Tm: TDateTime;
+begin
+  TryStrToDateTime := False;
+  T := Trim(S);
+  P := Pos(' ', T);
+  if P > 0 then
+  begin
+    if (_StrToDateCode(Copy(T, 1, P - 1), _FS(FS), D) = 0) and
+       _StrToTimeOK(Copy(T, P + 1, MaxInt), _FS(FS), Tm) then
+    begin
+      Value := ComposeDateTime(D, Tm);
+      TryStrToDateTime := True;
+    end;
+  end
+  else if _StrToDateCode(T, _FS(FS), D) = 0 then
+  begin
+    Value := D;
+    TryStrToDateTime := True;
+  end
+  else if _StrToTimeOK(T, _FS(FS), Tm) then
+  begin
+    Value := Tm;
+    TryStrToDateTime := True;
+  end;
+end;
+
+function StrToDate(const S: string; FS: PFormatSettings = nil): TDateTime;
+var
+  V: TDateTime;
+begin
+  case _StrToDateCode(S, _FS(FS), V) of
+    1: raise EConvertError.Create('"' + S + '" is not a valid date format');
+    2: raise EConvertError.Create('Invalid date');
+  end;
+  StrToDate := V;
+end;
+
+function StrToTime(const S: string; FS: PFormatSettings = nil): TDateTime;
+var
+  V: TDateTime;
+begin
+  if not _StrToTimeOK(S, _FS(FS), V) then
+    raise EConvertError.Create('"' + S + '" is not a valid time');
+  StrToTime := V;
+end;
+
+function StrToDateTime(const S: string; FS: PFormatSettings = nil): TDateTime;
+var
+  V: TDateTime;
+begin
+  if not TryStrToDateTime(S, V, FS) then
+    raise EConvertError.Create('"' + S + '" is not a valid date format');
+  StrToDateTime := V;
+end;
+
+function StrToDateDef(const S: string; const Default: TDateTime): TDateTime;
+var
+  V: TDateTime;
+begin
+  if not TryStrToDate(S, V) then V := Default;
+  StrToDateDef := V;
+end;
+
+function StrToTimeDef(const S: string; const Default: TDateTime): TDateTime;
+var
+  V: TDateTime;
+begin
+  if not TryStrToTime(S, V) then V := Default;
+  StrToTimeDef := V;
+end;
+
+function StrToDateTimeDef(const S: string; const Default: TDateTime): TDateTime;
+var
+  V: TDateTime;
+begin
+  if not TryStrToDateTime(S, V) then V := Default;
+  StrToDateTimeDef := V;
+end;
+
+
 procedure _InitFormatSettings;
 const
   SMonths: array[1..12] of string = ('Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec');
   LMonths: array[1..12] of string = ('January', 'February', 'March', 'April', 'May', 'June', 'July',
     'August', 'September', 'October', 'November', 'December');
   SDays: array[1..7] of string = ('Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat');
+  _DaysInMonth: array[1..12] of Word = (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31);
   LDays: array[1..7] of string = ('Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday');
 var
   I: Integer;
@@ -1768,6 +2301,12 @@ begin
     DefaultFormatSettings.LongDayNames[I] := LDays[I];
   end;
   DefaultFormatSettings.TwoDigitYearCenturyWindow := 50;
+  for I := 1 to 12 do
+  begin
+    MonthDays[False][I] := _DaysInMonth[I];
+    MonthDays[True][I] := _DaysInMonth[I];
+  end;
+  MonthDays[True][2] := 29;
 end;
 
 begin
