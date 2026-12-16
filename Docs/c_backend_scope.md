@@ -497,6 +497,42 @@ typing:
 - Word, SmallInt and ShortInt locals, Byte globals and Single variables
   are not typed yet.
 
+### Level 3, third landing (2026-12-16)
+
+The path tracer's and bigint's items of that list are done:
+
+- **Records:** a record field of a flat record type is flat too (a ray's
+  origin and direction). A `var` or `const` parameter of Integer, Int64,
+  Double, Boolean, QWord or a flat record type, and a one-dimension array
+  of flat records passed by value, no longer keep a routine in the VM.
+- **QWord:** a typed scalar: bit operators, shifts, conversions, `+`, `-`
+  and `*` with the VM's overflow rule, unsigned `div` and `mod`, compares,
+  and arithmetic with another integer, a Double or a Single.
+- **Loops:** a loop that a typed region held whole had no instruction
+  through which the region was entered, so it ran untyped. It is now
+  entered at its first instruction. This is for every program.
+- A call stack overflow in translated code is reported at the call, as
+  the VM reports it.
+
+x86_64 Linux, gcc, milliseconds, and the time as a multiple of `fpc -O2`
+(fpc's times as in the table above); the nine programs not listed did not
+change:
+
+| Program | second landing | now | times fpc, before | times fpc, now |
+|---|---:|---:|---:|---:|
+| path tracer | 1400 | 212 | 32 | 5.0 |
+| bigint | 287 | 47 | 14 | 2.3 |
+| fileio | 846 | 575 | 11 | 7.6 |
+
+On an arm64 Mac the same three: 1050 to 150, 240 to 50, 1100 to 910.
+
+Switches: `PSCAL_NATIVE_NO_NESTED_RECORDS`, `PSCAL_NATIVE_NO_REFS`,
+`PSCAL_NATIVE_NO_U64`, `PSCAL_NATIVE_NO_LOOP_HEADS`.
+
+Left from this: a global record passed by `var` still sends the call
+through the VM, and the path tracer still copies records where translated
+code meets the VM.
+
 
 1. **First: standalone executables.**
    `pascal --emit-c prog.pas -o prog.c` writes the C, and
