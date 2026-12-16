@@ -440,6 +440,63 @@ suites translated):
 - recursion, trees, sets and strings are bounded by the call frame, the
   heap and the set and string representations, not by typing.
 
+### Level 3, second landing (2026-12-16)
+
+The first three items of that list are done, with more of what kept
+ordinary Pascal out of typed code:
+
+- **Programs with `SysUtils` or `try`** get typed regions (a test for a
+  pending exception at each entry).
+- **Globals:** a scalar global's store stays in the region.
+- **Arrays:** a record found once per region for `Sys[I].X`; an element at
+  a constant index; `Inc(x)` and `Dec(x)` on a local.
+- **More types:** Cardinal/DWord (where the VM types a result by its
+  value, the C carries the type beside the value), Byte locals, `and`,
+  `or`, `xor`, and Free Pascal's Single arithmetic for a literal such as
+  `1.0` with an integer. A `case` on a Byte no longer ends its region.
+- **Recursion:** `Exit` in a frameless routine; the C stack a frameless
+  recursion may use is the thread's own less a quarter, not 128 KB; the
+  test for a signal, an abort or a pause runs once in 256 calls or loop
+  turns of typed code (Ctrl-C still stops a tight loop within
+  milliseconds).
+
+x86_64 Linux, gcc, milliseconds, and the time as a multiple of
+`fpc -O2`:
+
+| Program | first landing | now | times fpc, before | times fpc, now |
+|---|---:|---:|---:|---:|
+| strings | 1976 | 1987 | 1.5 | 1.5 |
+| trees | 14225 | 14353 | 50 | 50 |
+| recursion | 10461 | 1871 | 22 | 3.9 |
+| sets | 23023 | 10417 | 34 | 15 |
+| fileio | 974 | 833 | 13 | 11 |
+| fannkuch | 24907 | 13440 | 18 | 9.6 |
+| path tracer | 1379 | 1352 | 32 | 32 |
+| fluid | 404 | 387 | 5.2 | 5.5 |
+| nbody | 360 | 147 | 35 | 11 |
+| spectral | 443 | 287 | 15 | 9.0 |
+| mandelbrot | 1650 | 361 | 32 | 6.7 |
+| bigint | 273 | 283 | 18 | 14 |
+
+(The fpc times of the short programs move by a millisecond or two between
+runs, which is the whole of fluid's change in the last column.)
+
+The full gate ran on this as before, on macOS and x86_64 Linux, with only
+the known failures.
+
+What is left needs a new representation in the translated code, not more
+typing:
+
+- **trees (50):** fields found by name, pointer objects allocated and
+  freed per node.
+- **path tracer (32):** records copied to pass them: nested records, `var`
+  and `const` record parameters, arrays of records.
+- **sets (15):** a set object allocated per operation.
+- **bigint (14):** QWord arithmetic and Byte element stores are still the
+  VM's.
+- Word, SmallInt and ShortInt locals, Byte globals and Single variables
+  are not typed yet.
+
 
 1. **First: standalone executables.**
    `pascal --emit-c prog.pas -o prog.c` writes the C, and
