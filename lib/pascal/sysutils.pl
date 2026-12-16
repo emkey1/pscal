@@ -152,6 +152,8 @@ function IsInfinite(Value: Real): Boolean;
 function IsZero(A: Real; Epsilon: Real = 0): Boolean;
 function SameValue(A, B: Real; Epsilon: Real = 0): Boolean;
 function IntToHex(Value: Int64; Digits: Integer): string;
+// IntToHex of an Int64 argument (the compiler calls it): 64-bit two's complement.
+function _IntToHex64(Value: Int64; Digits: Integer): string;
 function GetTempDir(Global: Boolean = True): string;
 function DeleteFile(const FileName: string): Boolean;
 // BoolToStr(B) is '-1' or '0', as in Free Pascal; BoolToStr(B, True) is
@@ -867,6 +869,24 @@ begin
   if Digits > Width then
     Width := Digits;
   IntToHex := HexStr(Value, Width);
+end;
+
+function _IntToHex64(Value: Int64; Digits: Integer): string;
+{ IntToHex with an Int64 argument, as Free Pascal's Int64 overload: a
+  negative value is its 64-bit two's complement. }
+var
+  Width: Integer;
+begin
+  if Value < 0 then
+    Width := 16
+  else begin
+    Width := 1;
+    while (Width < 16) and ((Value shr (4 * Width)) <> 0) do
+      Width := Width + 1;
+  end;
+  if Digits > Width then
+    Width := Digits;
+  _IntToHex64 := HexStr(Value, Width);
 end;
 
 function GetTempDir(Global: Boolean = True): string;
