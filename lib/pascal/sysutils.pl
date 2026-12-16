@@ -1017,8 +1017,10 @@ begin
     Exit;
   end;
   Assign(F, FileName);
+  {$I-}
   Erase(F);
   DeleteFile := (IOResult = 0) and not FileExists(FileName);
+  {$I+}
 end;
 
 function BoolToStr(B: Boolean; UseBoolStrs: Boolean = False): string;
@@ -1920,8 +1922,10 @@ begin
     CreateDir := False;
     Exit;
   end;
+  {$I-}
   MkDir(NewDir);
   CreateDir := (IOResult = 0) and DirectoryExists(NewDir);
+  {$I+}
 end;
 
 function RemoveDir(const Dir: string): Boolean;
@@ -1931,8 +1935,10 @@ begin
     RemoveDir := False;
     Exit;
   end;
+  {$I-}
   RmDir(Dir);
   RemoveDir := (IOResult = 0) and not DirectoryExists(Dir);
+  {$I+}
 end;
 
 function RenameFile(const OldName, NewName: string): Boolean;
@@ -1945,8 +1951,10 @@ begin
     Exit;
   end;
   Assign(F, OldName);
+  {$I-}
   Rename(F, NewName);
   RenameFile := IOResult = 0;
+  {$I+}
 end;
 
 function ForceDirectories(const Dir: string): Boolean;
