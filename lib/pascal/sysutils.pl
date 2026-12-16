@@ -435,13 +435,20 @@ begin
   DayOfWeek := 1 + (((Trunc(DateTime) - 1) mod 7) + 7) mod 7;
 end;
 
+{ The clock to the millisecond, as Free Pascal's: RealTimeClock's seconds
+  since 1970 (UTC), moved by the local offset. The offset is read from the
+  local date and time (Dos' GetDate and GetTime, to the hundredth) and
+  rounded to a quarter of an hour, which every time zone's offset is. }
 function Now: TDateTime;
 var
   y, mo, d, dow, h, mi, s, hs: Word;
+  Utc, Local: Double;
 begin
+  Utc := 25569.0 + RealTimeClock / 86400.0;
   GetDate(y, mo, d, dow);
   GetTime(h, mi, s, hs);
-  Now := EncodeDate(y, mo, d) + EncodeTime(h, mi, s, hs * 10);
+  Local := EncodeDate(y, mo, d) + EncodeTime(h, mi, s, hs * 10);
+  Now := Utc + Round((Local - Utc) * 96) / 96;
 end;
 
 function Date: TDateTime;
@@ -456,12 +463,12 @@ end;
 
 procedure GetLocalTime(var SystemTime: TSystemTime);
 var
-  dow, hs: Word;
+  T: TDateTime;
 begin
-  GetDate(SystemTime.Year, SystemTime.Month, SystemTime.Day, dow);
-  GetTime(SystemTime.Hour, SystemTime.Minute, SystemTime.Second, hs);
-  SystemTime.DayOfWeek := dow;
-  SystemTime.MilliSecond := hs * 10;
+  T := Now;
+  DecodeDate(T, SystemTime.Year, SystemTime.Month, SystemTime.Day);
+  DecodeTime(T, SystemTime.Hour, SystemTime.Minute, SystemTime.Second, SystemTime.MilliSecond);
+  SystemTime.DayOfWeek := DayOfWeek(T) - 1;   { 0 is Sunday, as Dos' GetDate gives it }
 end;
 
 function FDTLongMonth(M: Integer): string;
