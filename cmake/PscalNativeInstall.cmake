@@ -7,6 +7,8 @@
 # that file when the build's own flags file is missing.
 #
 # In: PSCAL_NATIVE_CFLAGS_FILE, PSCAL_NATIVE_SRC_DIR, PSCAL_NATIVE_BIN_DIR.
+# An install script runs under CMake 2.x policies, where `if(x IN_LIST y)` is an error.
+cmake_policy(SET CMP0057 NEW)
 if(NOT EXISTS "${PSCAL_NATIVE_CFLAGS_FILE}")
     message(STATUS "pscal-native: no ${PSCAL_NATIVE_CFLAGS_FILE}, nothing installed")
     return()
