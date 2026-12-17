@@ -673,6 +673,12 @@ spawner's return about 1 run in 10).
   `sqrtsd`. nbody on x86 1.5% faster; clang on Apple already behaves this
   way. `PSCAL_NATIVE_MATH_ERRNO` keeps errno.
 
+- **PointerObj free list (VM, Linux):** the thread's cache of freed
+  pointer objects is found through a `_Thread_local`, not
+  `pthread_getspecific` on every pointer copy and release. trees on x86:
+  10.39 to 9.92 s translated, 3.67 to 3.50 s in the VM. Darwin keeps the
+  key alone, because its TLS can be torn down before the key destructors run.
+
 Tried and dropped:
 - A second slot per element-record key (Sys[I] and Sys[J] each kept twice):
   nbody 50% slower on arm64, as the larger code cost more than the misses.
@@ -682,7 +688,8 @@ Tried and dropped:
 - Region constants as C literals: no difference on any benchmark.
 - `-fno-stack-protector` for generated code: no difference on recursion.
 - Dropping the attention counter from every call: about 2% on recursion.
-  The remaining cost is the C call itself.
+  Generated C with no per-call depth, frame or stack checks ran no faster,
+  so the remaining cost is the C call itself.
 
 Left:
 - A `ReadLn` from a file asks whether stdin is a terminal (`tcgetattr`)
