@@ -188,7 +188,6 @@ sys_out="$WORK_DIR/sys.out"
 sys_status=$?
 proc_out=$("$PASCAL_BIN" --deny proc --no-cache "$WORK_DIR/sys_test.pas" 2>&1)
 exsh_out=$("$EXSH_BIN" --deny sys,net -c 'builtin SystemInfo os; echo "sys=$?"; builtin DnsLookup localhost; echo "net=$?"; builtin SystemInfo cpu.logical >/dev/null 2>&1 || echo guarded' 2>&1)
-# (Not --deny proc: the shell's pipeline runner is class proc, so it refuses every command.)
 exsh_ok=$("$EXSH_BIN" --deny net -c 'builtin SystemInfo cpu.logical' 2>&1)
 if [ "$sys_status" -eq 0 ] || ! grep -q "denied by --deny" "$sys_out"; then
     harness_report FAIL "vm_fx_deny_sys" "--deny sys refuses SystemInfo, --deny proc does not" "$(cat "$sys_out")"
@@ -205,6 +204,28 @@ elif ! [ "$exsh_ok" -ge 1 ] 2>/dev/null; then
     harness_report FAIL "exsh_builtin_deny" "exsh's builtin command honours --deny" "under --deny net: $exsh_ok"
 else
     harness_report PASS "exsh_builtin_deny" "exsh's builtin command honours --deny"
+fi
+
+# --- Case 5: a refusal is one line, and --deny proc is the shell's "builtins only" ---
+# Pascal printed its crash context and stack dump after the refusal; exsh's
+# control flow and builtins were class proc, so --deny proc refused them all.
+if grep -q "Crash Context\|execution Failed\|VM_DEBUG\|State Dump" "$sys_out"; then
+    harness_report FAIL "vm_fx_deny_one_line" "a --deny refusal prints no crash dump" "$(cat "$sys_out")"
+else
+    harness_report PASS "vm_fx_deny_one_line" "a --deny refusal prints no crash dump"
+fi
+shell_out=$("$EXSH_BIN" --deny proc -c 'f() { echo "f $1"; }; if true && [ 1 -lt 2 ]; then echo ok; fi; f x; x=$(echo sub); echo "$x"; for i in 1 2; do printf "%s\n" "$i"; done | while read l; do echo "l$l"; done; ls / >/dev/null; echo "ls=$?"; (exec ls /) ; echo "exec=$?"' 2>&1)
+shell_want='ok
+f x
+sub
+l1
+l2'
+if [ "${shell_out#"$shell_want"}" = "$shell_out" ] \
+   || ! printf '%s\n' "$shell_out" | grep -qx "ls=126" || ! printf '%s\n' "$shell_out" | grep -qx "exec=126" \
+   || ! printf '%s\n' "$shell_out" | grep -q "ls: running a program is denied by --deny proc"; then
+    harness_report FAIL "exsh_deny_proc" "exsh --deny proc runs builtins and refuses programs" "$shell_out"
+else
+    harness_report PASS "exsh_deny_proc" "exsh --deny proc runs builtins and refuses programs"
 fi
 
 harness_summary "vm_fx_policy"

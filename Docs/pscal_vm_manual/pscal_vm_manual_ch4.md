@@ -140,6 +140,18 @@ the `thread_spawn_named` / `thread_pool_submit` wrappers behind Aether's
 `task_*`) is checked against the deny mask when the job is queued, because
 the worker runs its handler directly rather than through the dispatch-time
 gate; without that check a `dnslookup` on the pool ran under `--deny net`.
+A refusal is one line in every frontend. Pascal, which prints a crash context
+and stack dump for a runtime error, leaves them out for a refusal
+(`vmRunWasDenied()`).
+
+In exsh, `--deny proc` means "builtins only". The shell's own commands,
+functions, control flow, pipelines of builtins and `$(...)` still run.
+Refused are: starting a program (a command that is not a builtin or a
+function, `exec prog`, and on iOS an applet or another frontend), and the
+builtins that start, signal or wait on processes and threads (`kill`, `wait`,
+`fg`, `bg`, the `Thread*` builtins, the frontend commands). A refused program
+ends with status 126 and `NAME: running a program is denied by --deny proc in
+this run`.
 
 **Record/replay.** `--fx-record <path>` journals the return value and
 VAR-parameter writebacks of every *effectful* builtin call except the
