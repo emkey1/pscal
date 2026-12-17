@@ -1,0 +1,377 @@
+# PSCAL for macOS: plan for a native Mac app with the iOS GUI
+
+Status: third draft, 2026-12-17. Every question to the owner is answered, so
+this is the plan to work from. Planning only; no code has changed. Checked against the tree at umbrella
+`4b986c645`.
+
+## Owner's decisions (2026-12-17)
+
+| # | Question | Answer |
+|---|---|---|
+| 1 | Catalyst or fully native? | **Fully native** macOS app |
+| 2 | Intel Macs? | Ideally yes: universal binary (arm64 + x86_64) |
+| 3 | A tab that runs the Mac's own shell, outside the VM? | **Yes** |
+| 4 | Where `~` is | **The same as on iPad**: the app's own private home |
+| 5 | Mac App Store, direct download, or both | **Both** (section 6) |
+| 6 | Universal purchase | Yes, one listing with iOS; the app is free |
+| 7 | Offer the iPad build on Apple-silicon Macs meanwhile? | **No** |
+| 8 | First Mac release without micro? | **No**: micro must be in it |
+| 9 | Timing | **Alongside** the iOS App Store work |
+| 10 | Workspace in the first Mac release? | **Yes**: no Mac release without Workspace |
+| 11 | Oldest macOS | **macOS 13 Ventura** |
+| 12 | Developer ID certificate | **Yes**: the owner sets it up when distribution comes |
+
+## Summary
+
+Build a **second app target, `PscalMac`, for the macOS SDK**: SwiftUI for the
+app shell and settings, AppKit for everything the iOS app does in UIKit
+(terminal host view, Workspace, extra windows). It looks and behaves like the
+iPad app, but it's a real Mac app: real windows, a menu bar, Mac keyboard
+handling.
+
+Three things keep this from being a second app written from scratch:
+
+1. **The C runtime is shared unchanged.** The VM, the frontends, exsh,
+   smallclue and the vproc layer are built for macOS in the same "iOS flavour"
+   the app uses (`-DPSCAL_FORCE_IOS=ON`). That flavour already runs on macOS
+   today, as `Tests/run_exsh_ios_host_tests.sh` and `Tests/ios_host_statics.sh`
+   show. Programs see exactly what they see on iPad.
+2. **The terminal itself is shared.** The terminal is hterm in a web view
+   (`TerminalWeb/term.html`, `term.js`, `term.css`), and `WKWebView` exists on
+   macOS. The terminal looks identical on both, and only the native host view
+   around it is rewritten.
+3. **About a third of the Swift has no UIKit in it** (runtime sessions, the
+   bootstrap, asset installer, audio engine, file service, MotePad store, audio
+   library, metrics) and goes into both targets as it is.
+
+Rough size: the first Mac release needs Workspace (decision 10), so it comes at
+full parity, in about 4–6 months. An internal build with terminal tabs, SDL
+windows, ssh and the host shell tab is usable for testing after about 8–10
+weeks, and Workspace starts early so it isn't left to the end. The details are
+in section 8.
+
+## 1. What exists today
+
+| Piece | Where | Mac relevance |
+|---|---|---|
+| App entry | `ios/Sources/App/PscalApp.swift` | SwiftUI `App` + `UIApplicationDelegateAdaptor`; a Mac version is a new small file |
+| Terminal page | `TerminalWeb/` (hterm) | **shared**, unchanged |
+| Terminal host | `HtermTerminalView.swift` (1,700 lines), `TerminalInputBridge.swift` (1,067), `TerminalRenderer.swift`, `TerminalNativeTextView.swift`, `TerminalSelection.swift` | UIKit: `UIScrollView` container, hidden `UITextView` for keys; rewritten in AppKit |
+| Workspace | `WorkspaceViewController.swift` and about 20 `Workspace*.swift` files (about 15,000 lines) | UIKit views and controllers; rewritten in AppKit, models and theme kept |
+| Extra windows | `EditorWindowManager.swift`, `SshWindowManager.swift` | `UIScene` sessions; on the Mac these become ordinary windows |
+| Bridge | `ios/Sources/Bridge/PSCALRuntime.mm` (3,433 lines), `PSCALInterpose.c` | the runtime half is shared; the `UIWindow`/SDL focus half (from about line 2550) is iOS-only |
+| SDL | vendored SDL 2.32.10, with PSCAL patches only in `src/video/uikit` | macOS uses SDL's Cocoa backend; the uikit patches don't apply there |
+| SDL threading | `components/pscal-core/src/backend_ast/sdl_ios_dispatch.h` | SDL builtins run on the main queue under `PSCAL_TARGET_IOS`; Cocoa needs the same, so it carries over |
+| 3D | `graphics_3d_backend_ios.c` | already the default on macOS (Metal via the SDL renderer, memory `apple-3d-metal-frame-path`) |
+| vproc | `components/pscal-core/src/runtime/vproc/` (about 22,600 lines) | shared; `vproc_shim.h` remaps about 90 libc calls whenever `PSCAL_TARGET_IOS` is set |
+| micro | Go c-archive (`ios/Tools/build_micro_embed_archive.sh` takes `--goos ios\|darwin`) | Go supports `darwin/arm64` and `darwin/amd64` natively, so micro needs no special trick on a native Mac target |
+| Libraries | CMake `pscal_*_static`, SDL2 static, vendored OpenSSL, curl, OpenSSH, libgit2 | rebuilt for the macOS SDK |
+| Tests | `ios/Tools/app_smoke_test.py`, `workspace_test.py`, `PscalAppUITests`, `ios/KeyTests`, `Tests/run_ios_*` | adapt; see section 7 |
+| CI | `.github/workflows/ci.yml:305` builds the iOS app for the simulator | add a macOS app build job |
+
+Leftovers of an earlier Mac Catalyst attempt (CMake's `PSCAL_MACCATALYST`,
+`ios/Tools/build_maccatalyst_libs.sh`, the `[sdk=macosx*]` settings and
+`PSCAL.maccatalyst.entitlements` in the iOS project, three
+`targetEnvironment(macCatalyst)` branches) aren't on the native path. Remove
+them once the native target builds, so there's one Mac story (section 8,
+phase 1).
+
+### How much Swift is UI
+
+Lines in `ios/Sources/App` (about 36,000 in all), sorted by how much of each
+file touches UIKit:
+
+- **No or almost no UIKit (about 9,500 lines), shared as is or with a few `#if`:**
+  `PscalRuntimeBootstrap` (2,841, has 31 UIKit lines to split off),
+  `RuntimeAssetInstaller` (1,360), `WorkspaceAudioEngine` (1,356, `AVAudioSession`
+  is iOS-only), `ShellRuntimeSession`, `SshRuntimeSession`, `WorkspaceFileService`,
+  `WorkspaceMotePadStore`, `WorkspaceAudioLibrary`, `TerminalSessionMetrics`,
+  `TerminalUtils`, `TerminalGeometry*`, `PathTruncation`, `WorkspaceBridge`,
+  `WorkspaceTestHooks`.
+- **Mixed (about 5,500 lines), model shared, view split:** `TerminalBuffer`
+  (1,884), `TerminalFontSettings`, `WorkspaceTheme`, `SshWindowManager` (session
+  logic shared; window and picker code per platform).
+- **SwiftUI views (about 2,300 lines), mostly shared:** `TerminalSettingsView`,
+  `AppDiagnosticsView`, `TerminalView`, `ShellTerminalView`, `SshTerminalView`;
+  the `UIColor`/`UIFont` uses go through a small typealias layer.
+- **UIKit views and controllers (about 19,000 lines), rewritten in AppKit:**
+  Workspace (controller, window view, applet kit and the applets), the terminal
+  host and input, `EditorWindowManager`, `TerminalRootViewController`.
+
+## 2. Architecture
+
+### Targets and code sharing
+
+- One Xcode project (`ios/PSCAL.xcodeproj`; renaming the folder is optional),
+  two app targets: `PSCALApp` (iOS/iPadOS, unchanged; scheme `PscalApp`) and
+  `PscalMac` (macOS).
+- **Shared code goes in by target membership, not by moving files.** A
+  platform-neutral file is a member of both targets. That keeps the churn in
+  iOS files small while the iOS App Store work goes on (decision 9). A local
+  Swift package (`PscalShared`) can come later, once the split has settled.
+- A small `Platform.swift` gives the shared code `PlatformColor`,
+  `PlatformFont`, `PlatformImage` and `PlatformPasteboard` (`UIColor`/`NSColor`
+  and so on), which removes most `#if os(...)` from shared files.
+- Mac-only files live in `ios/Sources/Mac/` (or a renamed `apple/Mac/`), with the
+  Mac host view, Workspace port, window controllers and menus.
+- The bridge (`PSCALRuntime.mm`) splits into `PSCALRuntime.mm` (shared: start
+  the shell, output pump, tty callbacks) and `PSCALRuntime+UIKit.mm` (iOS: SDL
+  window tracking, key-window guards, the escape gesture). The Mac gets a small
+  `PSCALRuntime+AppKit.mm` that only brings the terminal window forward when an
+  SDL window closes.
+
+### The terminal on the Mac
+
+- `HtermMacView`: an `NSView` that hosts the same `WKWebView`, loads the same
+  page through the same custom URL scheme, and uses the same message-handler
+  protocol (`term.js` posts to `window.webkit.messageHandlers`).
+- Keys: on iOS, `term.js` leaves hterm's own keyboard handler off and keys
+  arrive through the hidden text view. On the Mac, an `NSView` subclass that
+  implements `keyDown` and `NSTextInputClient` (for dead keys, input methods and
+  emoji) feeds the same bytes to the session. Mac specifics: Option as Meta
+  (setting), Cmd shortcuts reserved for menus, function keys, Home/End/PgUp/PgDn.
+- Selection, copy and paste use `NSPasteboard`; the context menu becomes a
+  right-click `NSMenu`.
+- Window resize feeds the grid size to vproc's tty exactly as iOS does
+  (SIGWINCH on the session).
+
+### Windows, tabs and menus
+
+- Main window: the same tab bar UI as iPad (`TerminalTabsRootView`'s layout,
+  drawn in SwiftUI, so most of it is shared). Mac native tabs (`NSWindow`
+  tabbing) are a possible later setting.
+- The editor and ssh windows (`UIScene` sessions on iOS) become ordinary
+  `NSWindow`s.
+- Menu bar: PSCAL (About, Settings…, Quit), File (New Tab, New Window, New
+  Host Shell Tab, Close Tab), Edit (Copy, Paste, Select All, Find), View (font
+  size, Workspace), Window. The iOS `UIKeyCommand` list (73 uses in 8 files) is
+  the inventory of shortcuts to carry over.
+- Settings: the SwiftUI `TerminalSettingsView` in a SwiftUI `Settings` scene.
+
+### SDL windows
+
+- SDL's Cocoa backend makes each SDL window a real `NSWindow`, which is what a
+  Mac user expects: movable, resizable, beside the terminal. None of the iOS
+  key-window guards or the uikit patches are needed.
+- `sdl_ios_dispatch.h` already runs SDL builtins on the main queue; keep that on
+  the Mac (rename to `sdl_apple_dispatch.h` when convenient). The app owns the
+  main run loop, so SDL must not run its own `[NSApp run]`: start SDL with
+  `SDL_SetMainReady()` (already called on iOS, `PSCALRuntime.mm:87`) and let the
+  app pump events. Spike this first (phase 1).
+- 3D stays on the Metal path; OpenGL exists on macOS, so the
+  `PSCAL_APPLE_3D_OPENGL=1` fallback also works there.
+- Audio: SDL_mixer through CoreAudio; the Workspace audio engine already has a
+  "is SDL audio open" check.
+
+### Workspace
+
+- Kept as on iPad: a desktop inside the main window, with its own windows,
+  Desktops, dock or ☰ menu and applets. That's "the same GUI".
+- Shared: theme, MotePad store, file service, audio engine and library, the
+  `ws` command bridge (`WorkspaceBridge`), test hooks, the window arrangement
+  format, so a saved layout means the same on both.
+- Rewritten in AppKit: `WorkspaceViewController`, `WorkspaceWindowView`,
+  `WorkspaceAppletKit` and each applet's views. Applets that are mostly a web
+  view (Browser, Markdown) or a player (Video, Music) port fastest; File
+  Manager and MotePad are the largest.
+- Ports one applet at a time, but the first Mac release waits for all of them
+  (decision 10). Work on it starts in phase 2, once the window and theme
+  plumbing from phase 1 exists, and runs beside the other phases.
+
+## 3. Runtime layer
+
+### VM tabs: the iOS in-process model, unchanged
+
+- Built with `PSCAL_FORCE_IOS=ON` for the macOS SDK, so `PSCAL_TARGET_IOS`,
+  vproc, the virtual paths, virtual `$HOME`, the tool runner and the applet
+  rules are exactly the iPad ones. Every fix to vproc or the tty layer lands on
+  both. This follows the owner's rule that the VM is the kernel (memory
+  `ios-posix-api-vm-kernel`) and the OS goal (memory `pscal-os-goal`).
+- `CMakeLists.txt` already has a `PSCAL_FORCE_IOS AND NOT PSCAL_REAL_IOS` path
+  (lines 60 and 1931), used by the host tests; today it takes the host's
+  OpenSSL. The app build must use the vendored static OpenSSL and curl instead,
+  so the app doesn't depend on Homebrew.
+- `PSCALInterpose.c` turns runtime interposing on when `PSCALI_IOS_APP` isn't
+  defined. Define it (or an equivalent `PSCALI_MAC_APP`) for the Mac app so it
+  behaves as in the iOS app, and check the result in phase 1.
+
+### `~` on the Mac (decision 4: same as iPad)
+
+- On iPad, `~` in the app is the app's Documents folder (memory
+  `ios-virtual-home`), visible in the Files app.
+- On the Mac the same rule: `~` is the app's own private folder, never the
+  user's real home. In a sandboxed build that's the container's
+  `Data/Documents`, which `FileManager` returns by itself. In a build without
+  the sandbox `FileManager`'s Documents is the user's real `~/Documents`, so
+  the app picks its own folder instead (proposed:
+  `~/Library/Application Support/PSCAL/Home`).
+- The Files-app equivalent: a "Show Home in Finder" menu item. Real folders
+  elsewhere come in through the existing `mount` picker (`NSOpenPanel` plus
+  security-scoped bookmarks on the Mac).
+
+### Host shell tab (decision 3)
+
+- A separate tab type, labelled as such: the user's login shell (`$SHELL -l`)
+  on a real PTY, outside the VM, with the same hterm view. It's the one place
+  where the app reaches the Mac directly, kept apart from the VM's tabs as the
+  VM-as-kernel rule needs.
+- Start it with `posix_spawn` on a `posix_openpt` PTY, not `fork`: the app
+  process has VM threads running, and `fork` in a threaded process is unsafe.
+  The PTY and spawn code lives in Mac-only Objective-C compiled **without** the
+  vproc shim (`VPROC_SHIM_DISABLED`), so it reaches the real kernel.
+- Risks to check in phase 1: vproc's signal setup (SIGCHLD, SIGPIPE, SIGWINCH)
+  must not swallow the host child's signals; reap with a kqueue
+  `EVFILT_PROC` on the child's pid rather than a SIGCHLD handler.
+- **The sandbox decides whether this tab is useful** (section 6): in a
+  sandboxed app the shell inherits the sandbox and can barely do anything.
+
+## 4. Build
+
+### CMake
+
+- New presets `macos-app-debug` and `macos-app-release`:
+  `CMAKE_OSX_SYSROOT=macosx`, `PSCAL_FORCE_IOS=ON`, `PSCAL_BUILD_STATIC_LIBS=ON`,
+  `SDL=ON` with the vendored SDL (Cocoa backend), vendored static OpenSSL and
+  curl, `CMAKE_OSX_DEPLOYMENT_TARGET=13.0` (decision 11), and a define that
+  marks the app build. A separate build directory from the command-line
+  `build/`, so the two flavours never mix.
+- Universal binary (decision 2): `CMAKE_OSX_ARCHITECTURES="arm64;x86_64"` works
+  for our own C code and SDL. OpenSSL's own build is per arch, so build it
+  twice and `lipo` (the iOS build already builds it per platform). The Go
+  archive is built for `darwin/arm64` and `darwin/amd64` and `lipo`'d. This
+  roughly doubles the library build time on the build Mac; Debug builds stay
+  arm64-only.
+- `ios/Tools/ensure_static_libs.sh` and `embed_tool_runner.sh` get a `macosx`
+  branch for the new build directory.
+
+### Xcode
+
+- `PscalMac` target: `SDKROOT=macosx`, the same `PRODUCT_BUNDLE_IDENTIFIER`
+  as the shipped iOS app, `com.pscal.PSCAL` (the `PSCALApp` target's own
+  setting; `com.pscal.PscalApp` in the project file is only the unused
+  project-level default), for universal purchase (section 6), Hardened
+  Runtime on, its own entitlements file, its own Info.plist.
+- Linker flags as for `iphoneos`, with AppKit, Metal, OpenGL, CoreAudio,
+  AudioToolbox, AVFoundation, GameController, IOKit, Carbon (SDL Cocoa needs it)
+  and ForceFeedback in place of the iOS-only frameworks.
+- On the iOS target (`PSCALApp`), set `SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO`
+  (decision 7). Also untick "iPhone and iPad Apps on Apple Silicon Macs" in App
+  Store Connect, since that availability is on by default for iPad apps. This
+  matters for the current iOS submission and has been passed to that session.
+
+### CI
+
+- Add a job beside `ci.yml:305`:
+  `xcodebuild -project ios/PSCAL.xcodeproj -scheme PscalMac -destination
+  'generic/platform=macOS' build` (build and link only).
+- Add `Tests/run_exsh_ios_host_tests.sh` to the macOS CI job: the Mac app's
+  runtime is exactly that build, and it isn't in CI today.
+
+## 5. Signing and notarization
+
+- A direct-download Mac app must be signed with a **Developer ID Application**
+  certificate and **notarized** by Apple (uploaded to Apple's notary service,
+  which scans it and returns a ticket that is stapled to the app). Without
+  that, macOS refuses to open it by default. The team's Apple Developer account
+  can make the certificate; the owner has to create it, as it needs the
+  account holder.
+- The release script gains: build `PscalMac` Release, sign, `xcrun notarytool
+  submit --wait`, `xcrun stapler staple`, package as `.dmg`, attach to the
+  GitHub release beside the command-line tools.
+- Hardened Runtime entitlements: none expected. The VM doesn't JIT; plugins
+  (`Docs/pscal_ext_plugin_guide.md`) need `disable-library-validation` only if
+  the Mac app loads unsigned plugins, so leave plugins off as on iOS at first.
+
+## 6. Distribution: both channels (decision 5)
+
+There are two ways to get a Mac app to people, and the app can use one or both:
+
+- **Mac App Store.** Users install it from the App Store, it updates itself, and
+  it appears under the same free listing as the iOS app (decision 6). The price
+  of that: every Mac App Store app must run inside Apple's **App Sandbox**. The
+  sandbox lets the app touch only its own folder and folders the user picks, and
+  anything the app starts inherits the same limits. The VM tabs don't mind (they
+  already live by those rules on iPad). The **host shell tab would be nearly
+  useless** there: the user's shell couldn't read their files, and most tools
+  would fail.
+- **Direct download (Developer ID).** A notarized `.dmg` from the GitHub
+  releases page or a website. No sandbox is needed, so the host shell tab works
+  fully. Updates are by downloading a new version, unless an updater (Sparkle)
+  is added later.
+
+**Decided: both.** The App Store build is sandboxed and has no host shell tab;
+the direct-download build has no sandbox and has the tab. They're the same
+target with a different entitlements file, signing identity and one build flag
+(`PSCAL_MAC_HOST_SHELL`), and both carry the same bundle ID.
+
+Universal purchase (decision 6): a native macOS app that uses the iOS app's
+bundle ID joins the iOS app's App Store record, so it's one free listing for
+iPhone, iPad and Mac. The direct-download build carries the same bundle ID, but
+the two Mac builds keep separate homes and settings (the sandboxed one inside
+its container), so a user who switches between them sees two homes. The app
+can offer to copy one into the other.
+
+## 7. Tests
+
+- **`app_smoke_test.py`**: add `--platform mac`. Instead of a simulator
+  container it writes `smoke/auto.sh` and the `~/.exshrc` hook into the Mac
+  app's home (the container for the App Store build,
+  `~/Library/Application Support/PSCAL/Home` for the direct one), starts the
+  app with `open -n`, waits for the sentinel, reads the results and quits it.
+  Crash reports come from `~/Library/Logs/DiagnosticReports`. The command list
+  and KNOWN are reused, so the Mac runs the same checks as iOS. Runs on a
+  build Mac, never on the laptop.
+- **`PscalAppUITests`**: a `PscalMacUITests` target; XCUITest drives macOS apps
+  directly. `workspace_test.py` follows as Workspace ports applet by applet.
+- **Keys**: `ios/KeyTests` extended for Mac keys (Option as Meta, function keys,
+  Cmd shortcuts reaching menus, dead keys and input methods).
+- **Host shell tab**: a UI test that opens one, runs `echo $0; tty; stty size`,
+  resizes the window and checks the size changes.
+- **Intel**: run the smoke test under Rosetta (`arch -x86_64`) on an Apple-silicon
+  build Mac once per release.
+- **Gate**: the iOS release gate (memory `vproc-change-gate`) plus a Mac smoke
+  pass, once the Mac app ships.
+
+## 8. Phased roadmap
+
+Effort in focused working days or weeks for one person or session; rough, and
+assuming the phase 1 spikes come back clean. The first Mac release needs
+Workspace (decision 10), so Workspace runs as its own track from phase 2 on,
+beside the other phases, rather than coming last.
+
+| Phase | What | Done when | Effort |
+|---|---|---|---|
+| 0 | Turn off "Designed for iPad" on the iOS target and in App Store Connect (in the iOS submission plan) | iPad build not offered on Macs | <1 day |
+| 1 | **Foundation and spikes**: `macos-app` presets, universal libs, vendored OpenSSL/curl, Go `darwin` archive for micro; `PscalMac` target with a SwiftUI shell; shared files added by membership with `Platform.swift`; bridge split; exsh running in one window in the hterm page. Spikes: SDL Cocoa under an app-owned run loop; `posix_spawn` host shell beside VM threads; `PSCALInterpose` behaviour; remove the Catalyst leftovers; CI job | a Mac window shows an exsh prompt, `pascal hello.pas` and `micro` run | 2–3 weeks |
+| 2 | **Terminal parity**: tabs, `NSTextInputClient` input, Option as Meta, selection and copy/paste, font settings, scrollback, resize, menus, Settings window, "Show Home in Finder"; `app_smoke_test.py --platform mac` | smoke test passes the iOS command list (modulo KNOWN) | 2–3 weeks |
+| 3 | **SDL and graphics**: SDL windows as Mac windows, focus back to the terminal, Metal 3D, audio | the SDL smoke list (`sdl_open_close`, `gl_quad_strip` and the rest) passes 5 of 5 runs | 1–2 weeks |
+| 4 | **Other windows**: editor window, ssh windows, `mount` picker via `NSOpenPanel` and bookmarks, diagnostics | ssh and editor UI tests pass | 1–2 weeks |
+| 5 | **Host shell tab** (direct-download build only) | its UI test passes; no stray signals in the VM tabs | 1 week |
+| W | **Workspace track**, from phase 2 on: controller, window view, applet kit, then the applets one by one (smallest first, File Manager and MotePad last); `workspace_test.py` on the Mac | `workspace_test.py` passes on the Mac | 8–12 weeks |
+| 6 | **Distribution**: Developer ID certificate (owner), signing, notarization and `.dmg` in the release script; sandboxed App Store build without the host shell tab; Mac build added to the iOS app's App Store record | a notarized download opens with no warning; App Store Connect accepts a Mac build | 1 week |
+| 7 | **Release gate**: full Mac smoke, Workspace and key tests on arm64 and under Rosetta; TestFlight for Mac | owner's hands-on review passes | 1–2 weeks |
+| — | **Internal test build** (phases 1–5) | | **about 8–10 weeks** |
+| — | **First Mac release** (all phases) | | **about 4–6 months** |
+
+With two sessions in parallel (one on phases 1–5, one on the Workspace track
+once phase 1 is done) the release moves towards the 4-month end.
+
+Working alongside the iOS App Store submission (decision 9):
+
+- All Mac work happens on a branch (umbrella and the components it touches)
+  until phase 1 is done. The changes to shared iOS files (target membership,
+  `Platform.swift` typealiases, the bridge split, a few `#if os(...)`) land on
+  `main` between iOS builds, never inside a release window, and each such
+  landing passes the iOS gate (smoke test on the simulator, vproc gate if C
+  changed).
+- Mac-only files (`ios/Sources/Mac/`, the new target) don't affect the iOS
+  build and can land at any time once CI builds both.
+- Coordinate bundle ID, privacy answers and review notes with the App Store
+  session (`plan-pscal-app-store-sub`).
+
+## 9. Open questions
+
+None for the owner at the moment; every question so far is answered in the
+table at the top. The phase 1 spikes may raise new ones (SDL under an
+app-owned run loop, the host shell beside VM threads), and they'll come back
+here.
