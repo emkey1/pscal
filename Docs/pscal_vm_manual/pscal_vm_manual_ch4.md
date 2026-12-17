@@ -127,7 +127,7 @@ record/replay journal), that's the entire cost: a few static-bool/int
 comparisons, no mutex, no per-id lookup. This is what makes the feature a
 true no-op for every program that doesn't opt in.
 
-**Enforce (the sandbox).** `--deny io,net,proc,clock,random` (or `all`; also
+**Enforce (the sandbox).** `--deny io,net,proc,clock,random,ext,sys` (or `all`; also
 settable via `PSCAL_VM_DENY`) makes any builtin whose mask intersects the
 denied set raise a clean `runtimeError()` before the handler runs — the same
 error path as any other runtime error, not a crash. This is the mechanism

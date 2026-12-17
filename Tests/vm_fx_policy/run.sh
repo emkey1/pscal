@@ -172,6 +172,41 @@ else
     harness_report PASS "vm_fx_replay_corrupt_journal" "replay against a truncated journal aborts cleanly"
 fi
 
+# --- Case 4: the sys class, and exsh's `builtin` command under --deny -----
+# SystemInfo is class sys (its own): --deny sys refuses it, --deny proc does not.
+# exsh's `builtin NAME` calls a handler past the VM's dispatch gate, and ran
+# `builtin DnsLookup` under --deny net until the shell checked the list itself.
+cat > "$WORK_DIR/sys_test.pas" <<'PAS'
+program SysTest;
+begin
+  writeln(Length(SystemInfo('os')) > 0);
+end.
+PAS
+EXSH_BIN="$ROOT_DIR/build/bin/exsh"
+sys_out="$WORK_DIR/sys.out"
+"$PASCAL_BIN" --deny sys --no-cache "$WORK_DIR/sys_test.pas" > "$sys_out" 2>&1
+sys_status=$?
+proc_out=$("$PASCAL_BIN" --deny proc --no-cache "$WORK_DIR/sys_test.pas" 2>&1)
+exsh_out=$("$EXSH_BIN" --deny sys,net -c 'builtin SystemInfo os; echo "sys=$?"; builtin DnsLookup localhost; echo "net=$?"; builtin SystemInfo cpu.logical >/dev/null 2>&1 || echo guarded' 2>&1)
+# (Not --deny proc: the shell's pipeline runner is class proc, so it refuses every command.)
+exsh_ok=$("$EXSH_BIN" --deny net -c 'builtin SystemInfo cpu.logical' 2>&1)
+if [ "$sys_status" -eq 0 ] || ! grep -q "denied by --deny" "$sys_out"; then
+    harness_report FAIL "vm_fx_deny_sys" "--deny sys refuses SystemInfo, --deny proc does not" "$(cat "$sys_out")"
+elif [ "$proc_out" != "TRUE" ] && [ "$proc_out" != "true" ]; then
+    harness_report FAIL "vm_fx_deny_sys" "--deny sys refuses SystemInfo, --deny proc does not" "under --deny proc: $proc_out"
+else
+    harness_report PASS "vm_fx_deny_sys" "--deny sys refuses SystemInfo, --deny proc does not"
+fi
+if ! printf '%s\n' "$exsh_out" | grep -qx "sys=1" || ! printf '%s\n' "$exsh_out" | grep -qx "net=1" \
+   || ! printf '%s\n' "$exsh_out" | grep -q "builtin: SystemInfo denied by --deny sys" \
+   || ! printf '%s\n' "$exsh_out" | grep -qx "guarded" || printf '%s\n' "$exsh_out" | grep -q "127.0.0.1"; then
+    harness_report FAIL "exsh_builtin_deny" "exsh's builtin command honours --deny" "$exsh_out"
+elif ! [ "$exsh_ok" -ge 1 ] 2>/dev/null; then
+    harness_report FAIL "exsh_builtin_deny" "exsh's builtin command honours --deny" "under --deny net: $exsh_ok"
+else
+    harness_report PASS "exsh_builtin_deny" "exsh's builtin command honours --deny"
+fi
+
 harness_summary "vm_fx_policy"
 harness_exit_code
 exit $?
