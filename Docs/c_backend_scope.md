@@ -547,6 +547,112 @@ code meets the VM.
    for programs bundled with it. Scripts a user writes in the app stay on
    the VM. This also rules out the native cache on iOS.
 
+### Level 3, fourth landing (2026-12-17)
+
+pscal-core main ce96fb3c, aether d9916b82 (external pin).
+
+- **Scalars:** Byte, Word, ShortInt, SmallInt, LongWord and Char locals and
+  globals are typed; Single globals, and Single locals, parameters and
+  results of framed routines. Byte element stores. Int64 `+ - *` wrap as
+  the VM's do.
+- **Builtins in regions:** Odd, Round, Trunc, Sqr, Chr, Ord, Low, High, and
+  the `char(x)` cast.
+- **Strings:** a string read by index is bounded once and scanned with
+  memchr only when needed; a string constant indexed or measured is read
+  in place.
+- **Sets:** `x in S` of a constant set, a set global, or a set local is
+  tested in place; `x in (A + B)`, `(A - B)`, `(A * B)` without building
+  the set; `Include(S, x)` of a member already there costs nothing.
+- **Calls:** the main program's calls into translated routines; a global
+  record passed by value; Inc and Dec of Integer, Int64 and QWord locals of
+  framed code.
+- **Stores:** an element store's type cache is one atomic word per site,
+  not `_Thread_local` (a call per store on macOS). A store through a
+  pointer field (`Node^.Key := v`) resolves the field's type once per type
+  node.
+- **Wide products:** an Integer times an Integer constant of 65536 or more
+  is an Integer-or-Int64 by its value (a TN), as the VM gives it, instead
+  of an Integer that falls back to the VM past the range (05_fileio's
+  binary loop fell back on every element).
+- **Strings and sets in regions:** `s[i] := c` on a string local stays in
+  the region, so a loop reading and writing characters measures each
+  string once instead of once per character (it was quadratic).
+  `Include(S, x)` appends x in place when S's set is its own, instead of
+  building a new set through the VM's union. A `#0` stored into a string
+  is now left to the VM in translated code too, which refuses it as the
+  VM always has (translated code used to write it).
+- **Files (VM):** Write to a file opened by name keeps its buffer, as
+  fpc's files do; its bytes reach the file when the buffer fills, at Flush
+  or Close, and at the program's end. Devices, the standard streams and the
+  iOS app still flush every Write (owner's decision, 2026-12-17).
+- **Frameless routines:** Single parameters, results and locals (a Double
+  or Integer argument rounded to Single as the VM's call does); Low, High
+  and Length of a var parameter's array, and a for loop's limit stored from
+  them; Length of an array local or parameter in typed code generally.
+- **Pointers:** `p = nil` and `p^ = nil` on a pointer local answer from the
+  local, without the copy of the pointer (a new PointerObj) the comparison
+  used to push.
+- **Records:** an array element's flat-record layout check remembers the
+  last four records that passed it.
+- **Generated C:** TT_BOX and makeNil are always inlined (gcc stopped
+  inlining them into very large routines).
+- **ReadLn (VM):** the two fstat calls that ask whether a file is standard
+  input run only where the answer is used.
+- **New:** a record's pack alignment comes from its cached layout, not two
+  strncasecmp on its type's token per New.
+
+x86_64 Linux, gcc, seconds, and the time as a multiple of `fpc -O3`:
+
+| Program | fpc | translated | times fpc | VM | VM times fpc |
+|---|---:|---:|---:|---:|---:|
+| strings | 1.340 | 0.389 | 0.29 | 3.73 | 2.8 |
+| trees | 0.287 | 10.507 | 37 | 16.27 | 57 |
+| recursion | 0.471 | 1.400 | 3.0 | 36.37 | 77 |
+| sets | 0.683 | 0.756 | 1.1 | 23.99 | 35 |
+| fileio | 0.075 | 0.267 | 3.6 | 1.32 | 18 |
+| fannkuch | 1.414 | 1.678 | 1.2 | 130.07 | 92 |
+| path tracer | 0.040 | 0.202 | 5.0 | 3.88 | 97 |
+| fluid | 0.058 | 0.359 | 6.2 | 7.12 | 123 |
+| nbody | 0.010 | 0.056 | 5.6 | 1.33 | 133 |
+| spectral | 0.027 | 0.015 | 0.6 | 1.45 | 54 |
+| mandelbrot | 0.018 | 0.061 | 3.4 | 2.49 | 138 |
+| bigint | 0.015 | 0.027 | 1.8 | 0.44 | 29 |
+
+Against the third landing: sets 6.1 to 0.77, recursion 1.87 to 1.39,
+strings 2.02 to 0.40, fannkuch 13.9 to 1.69, spectral 0.29 to 0.015,
+mandelbrot 0.37 to 0.061, nbody 0.14 to 0.056, fileio 0.59 to 0.27,
+bigint 0.043 to 0.027. Every output equals the VM's.
+
+Switches: PSCAL_NATIVE_NO_IN_VARS, _NO_IN_EXPR, _NO_SET_INCLUDE,
+_NO_CONST_STRINGS, _NO_LOCAL_INC, _NO_CHAR_CAST, _NO_MAIN_CALLS,
+_NO_GLOBAL_REC_ARGS, _NO_WIDE_MUL, _NO_CHAR_STORE, _NO_SET_APPEND,
+_NO_REC_MEMO, _NO_FORCE_INLINE, _NO_NIL_TEST, _NO_FL_SINGLE,
+_NO_REF_LOW_HIGH, _NO_ARR_LENGTH (and the earlier ones).
+
+Tried and dropped: a 64-element record check cache (slower on both
+machines); skipping fstat in ReadLn's stdin test (isatty costs the same);
+reading the PointerObj free list through a `_Thread_local` instead of
+pthread_getspecific (about 3% of trees, but a Darwin thread's exit could
+reach that variable after its storage is gone); keeping a global's
+stores in C until the region ends (mandelbrot: no gain on either machine,
+its loop is bound by the floating-point chain); compiling very large
+generated files at -O1 (slower to compile than -O2).
+
+Left:
+- trees: pointer objects are created and freed through the VM (create,
+  free, alias nulling); needs a different pointer representation.
+- fluid, nbody: elements are 16-byte boxed Values with a tag check per
+  access; unboxed Double arrays would be a representation change.
+- enum objects (heap objects through globals; a region type is needed).
+- fluid's compile time: 16.8 s cold on x86, one 2.4 MB routine that is
+  mostly typed-entry stubs.
+- recursion: the remaining cost is the C call itself.
+
+Also fixed on the way (in the VM, not translation): an escaping closure
+binds a captured VAR parameter's referent, not the spawning routine's slot
+(pscal-core 9306f5e3; a spawned worker writing through `var dst` raced the
+spawner's return about 1 run in 10).
+
 ## Compiler and language
 
 - **Emit portable C11.** Build with the system `cc`: clang on macOS and
