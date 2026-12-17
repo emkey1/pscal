@@ -653,6 +653,48 @@ binds a captured VAR parameter's referent, not the spawning routine's slot
 (pscal-core 9306f5e3; a spawned worker writing through `var dst` raced the
 spawner's return about 1 run in 10).
 
+### Level 3, fifth landing (2026-12-17)
+
+- **BlockRead and BlockWrite (VM):** a typed buffer of 1-, 2-, 4- or
+  8-byte integers is copied cell by cell with fixed-size copies, without
+  the per-cell type dispatch of the general encoder. This applies on
+  little-endian hosts only; other cells and hosts take the general path.
+  05_fileio translated: 0.265 to 0.241 s on x86.
+- **Builtin procedure calls (VM):** whether a call site's builtin id
+  agrees with its encoded name is checked once per site, not with two
+  string compares on every call.
+- **Element record memo:** the check that an array element is a record of
+  the expected flat type is skipped for the last eight records that passed,
+  not four. nbody's five bodies missed every time with four. nbody: 0.399
+  to 0.356 s on x86, 0.254 to 0.222 s on arm64; other benchmarks
+  unchanged. `PSCAL_NATIVE_REC_MEMO_N=4` restores four.
+- **`-fno-math-errno`:** generated C never reads errno (a negative sqrt or
+  non-positive ln is checked first), so gcc drops the errno branch after
+  `sqrtsd`. nbody on x86 1.5% faster; clang on Apple already behaves this
+  way. `PSCAL_NATIVE_MATH_ERRNO` keeps errno.
+
+Tried and dropped:
+- A second slot per element-record key (Sys[I] and Sys[J] each kept twice):
+  nbody 50% slower on arm64, as the larger code cost more than the misses.
+- A typed entry resetting only the array caches its region reaches. It
+  cut fluid's C by 11% but not its compile time: gcc's time goes to
+  expanding one very large function, and dead stores cost it nothing.
+- Region constants as C literals: no difference on any benchmark.
+- `-fno-stack-protector` for generated code: no difference on recursion.
+- Dropping the attention counter from every call: about 2% on recursion.
+  The remaining cost is the C call itself.
+
+Left:
+- A `ReadLn` from a file asks whether stdin is a terminal (`tcgetattr`)
+  on every line, about 3% of fileio with the system call. Skipping it must
+  keep a stream that aliases the terminal interruptible.
+- `getVmBuiltinHandlerById` checks frontend visibility on every builtin
+  call (about 2% of fileio). A per-site handler cache would remove it.
+- trees needs a pointer representation that does not allocate a
+PointerObj per copy. Copy-on-write (retain on copy, clone before an
+in-place write) means auditing about 80 sites that write PointerObjs in
+place.
+
 ## Compiler and language
 
 - **Emit portable C11.** Build with the system `cc`: clang on macOS and
