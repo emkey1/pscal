@@ -2,7 +2,7 @@
 
 Base: `V.1R34`
 
-Status: build 35, validated at umbrella `a875a2031`; TestFlight upload pending.
+Status: released 2026-12-18 as tag `V.1R35` (umbrella `40261fac3`, validated at `a875a2031`); build 35 uploaded to TestFlight.
 
 ## Highlights
 - **Aether 1.21**, the first Aether release after 1.2, bundled at its release commit. It adds `system_info`, a bug-hunting campaign's fixes and many clearer coded messages. See "Aether 1.21" below.
