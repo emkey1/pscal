@@ -853,7 +853,7 @@ TESTS: List[Tuple[str, str, Union[None, str, Callable[[Optional[str]], bool]]]] 
     ("stdin_control_text", f"pascal smoke/rl3.pas < smoke/ctl.txt {R}", "[^cat][^Zoo][a\x03b]\n"),
     ("stdin_control_pipe", f"cat smoke/ctl.txt | pascal smoke/rl3.pas {R}", "[^cat][^Zoo][a\x03b]\n"),
     # Read and Readln share a buffer, and a program's own file is not its stdin.
-    ("stdin_read_mixed", f"printf '12 30 rest of line\\nQnext\\n' | pascal smoke/rdmix.pas {R}", "42|rest of line|Q|next\n"),
+    ("stdin_read_mixed", f"printf '12 30 rest of line\\nQnext\\n' | pascal smoke/rdmix.pas {R}", "42| rest of line|Q|next\n"),  # read(b) leaves the blank before "rest", as Free Pascal does
     ("stdin_own_file", f"pascal smoke/rlown.pas < smoke/d.txt {R}", "bba\n"),
     ("stdin_large_pipe", f"{{ seq 1 50000; echo end; }} | pascal smoke/rlcount.pas {R}", "50000 50000\n"),
     ("stdin_large_file", f"{{ seq 1 50000; echo end; }} > smoke/big; pascal smoke/rlcount.pas < smoke/big {R}", "50000 50000\n"),
@@ -879,7 +879,7 @@ TESTS: List[Tuple[str, str, Union[None, str, Callable[[Optional[str]], bool]]]] 
     ("stdin_clike_eof_scanf", f"clike smoke/rlmix.clike < smoke/d.txt {R}", "[b]\n[a]\n[c]\n"),
     ("stdin_clike_large", f"seq 1 50000 | clike smoke/rlgen.clike {R}", "50000 50000\n"),
     ("stdin_rea_pipe", f"printf 'x y\\n' | rea smoke/rl.rea {R}", "rea got x y\n"),
-    ("stdin_rea_eof", f"rea smoke/rlall.rea < smoke/d.txt {R}", "[ b]\n[ a]\n[ c]\n"),
+    ("stdin_rea_eof", f"rea smoke/rlall.rea < smoke/d.txt {R}", "[b]\n[a]\n[c]\n"),
     ("stdin_aether_pipe", f"printf 'p\\nq\\n' | aether smoke/rl.aether {R}", "aether got p\nthen q\n"),
     ("stdin_aether_end", f"aether smoke/rl.aether < /dev/null {R}", "aether got \nthen \n"),
     ("stdin_aether_all", f"aether smoke/all.aether < smoke/d.txt {R}", "b\na\nc\n"),
@@ -1759,7 +1759,9 @@ TESTS: List[Tuple[str, str, Union[None, str, Callable[[Optional[str]], bool]]]] 
     # Killing a foreground pipeline's stages leaves the tab's shell: the last one is on its thread.
     ("kill_last_stage", f"( sleep 0.5; lps | grep '[s]leep 3.1' | while read kp kr; do kill -TERM $kp; done ) & sleep 3.1 | sleep 3.1; echo alive {A}", "alive\n"),
     # A frontend there too: what waits for its thread was the program's as well, and went with the kill.
-    ("kill_last_stage_frontend", f"( sleep 0.5; lps | grep '[s]pin.pas' | while read kp kr; do kill -TERM $kp; done ) & echo | pascal smoke/spin.pas; echo alive {A}", "alive\n"),
+    # Waits for the row rather than a fixed 0.5 s, and notes each kill in .sent, so a stall here
+    # tells a lost TERM (a line in .sent) from a kill never sent (no file).
+    ("kill_last_stage_frontend", f"rm -f smoke/res/kill_last_stage_frontend.sent; ( i=0; while [ $i -lt 100 ] && ! lps | grep -q '[s]pin.pas'; do sleep 0.1; i=$((i+1)); done; lps | grep '[s]pin.pas' | while read kp kr; do kill -TERM $kp; echo \"sent $kp\" >> smoke/res/kill_last_stage_frontend.sent; done ) & echo | pascal smoke/spin.pas; echo alive {A}", "alive\n"),
     # The first, killed, lets go of its end of the pipe, so the last one, reading it, ends too.
     ("kill_first_stage", f"( sleep 0.5; lps | grep '[s]leep 3.3' | while read kp kr; do [ $kp = $$ ] || kill -TERM $kp; done ) & sleep 3.3 | cat; echo st=${{PIPESTATUS[0]}} {A}", "st=143\n"),
     # A foreground subshell or command is not the shell, so another task's signal ends it there.

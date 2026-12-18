@@ -207,7 +207,7 @@ Mitigations to put in place:
   them as privilege escalation.
 - **2.1 completeness.** The reviewer will try it on an iPad and an iPhone, likely the
   newest models, and on the iOS version current at review time. The validation runs
-  on simulators with Xcode 26.6 and iOS 26.5 on mbp5; the archive is built with
+  on simulators with Xcode 26.6 and iOS 26.5 on the build Mac; the archive is built with
   Xcode 27.1. One run of the smoke test on the newest simulator runtime before
   submitting is cheap insurance.
 - **4.2 minimum functionality / 4.1 copycats.** Not a concern; the app is original.
@@ -472,7 +472,7 @@ Phase C: App Store Connect (in parallel with B)
 18. [O] App Privacy: "Data Not Collected" (decided).
 19. [C][O] Name, subtitle, description, keywords, categories: Claude drafts, owner
     approves and enters them.
-20. [C][O] Screenshots: Claude makes them in the simulator on mbp5 at the required
+20. [C][O] Screenshots: Claude makes them in the simulator on the build Mac at the required
     sizes; owner picks and uploads.
 21. [O] Price Free; all storefronts but France; untick "iPhone and iPad Apps on Apple
     Silicon Macs" (on by default) and Apple Vision Pro.
