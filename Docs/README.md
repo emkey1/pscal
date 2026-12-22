@@ -2,6 +2,8 @@
 
 Start here to explore the available guides and references in this directory.
 
+The iOS and iPadOS app ships only the pages that its own index, `ios/AppDocs/README.md`, links to.
+
 ## Project overview
 - [project_overview.md](project_overview.md): high-level architecture, features, and build instructions.
 - [Architecture](Architecture): Mermaid diagram of system components (rendered as [Architecture.png](Architecture.png)).

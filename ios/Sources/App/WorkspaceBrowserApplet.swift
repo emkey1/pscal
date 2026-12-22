@@ -12,7 +12,8 @@ import WebKit
 /// is a URL's text, or the shell's path for a local file: a real path holds the app's container,
 /// which moves when the app is updated.
 private enum WorkspaceBrowserStore {
-    static let defaultAddress = "https://duckduckgo.com/"
+    /// No page: a tab with no address says what opens here.
+    static let defaultAddress = ""
 
     private static let homeKey = "com.pscal.workspace.browser.home"
     private static let bookmarksKey = "com.pscal.workspace.browser.bookmarks"
@@ -20,12 +21,14 @@ private enum WorkspaceBrowserStore {
 
     static var homeAddress: String {
         let stored = UserDefaults.standard.string(forKey: homeKey)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return stored.isEmpty ? defaultAddress : stored
+        // A home page saved before 1.35 can be a website, which opens in Safari now.
+        if case .website = WorkspaceBrowserAddress.target(for: stored) { return defaultAddress }
+        return stored
     }
 
     static func setHomeAddress(_ address: String?) {
         let trimmed = address?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if trimmed.isEmpty || trimmed == defaultAddress {
+        if trimmed.isEmpty {
             UserDefaults.standard.removeObject(forKey: homeKey)
         } else {
             UserDefaults.standard.set(trimmed, forKey: homeKey)
@@ -99,16 +102,20 @@ private enum WorkspaceBrowserLimits {
 /// What the address field and `ws open` mean by what they're given, and what a local page may read.
 private enum WorkspaceBrowserAddress {
     enum Target {
+        case start
+        /// A page from a server on this device.
         case web(URL)
+        /// Any other http or https address: Safari's.
+        case website(URL)
         case localFile(String)
         case otherScheme(URL)
         case invalid
     }
 
     static func target(for input: String) -> Target {
-        var trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
-            trimmed = WorkspaceBrowserStore.defaultAddress
+            return .start
         }
         if trimmed.hasPrefix("/") {
             return .localFile(trimmed)
@@ -116,12 +123,12 @@ private enum WorkspaceBrowserAddress {
         let lower = trimmed.lowercased()
         let explicit = lower.hasPrefix("http://") || lower.hasPrefix("https://") || lower.hasPrefix("file://")
         if !explicit && trimmed.rangeOfCharacter(from: .whitespacesAndNewlines) != nil {
-            return searchTarget(trimmed)
+            return .invalid
         }
         if let url = parsed(trimmed), let scheme = url.scheme?.lowercased(), !isHostAndPort(trimmed, scheme: scheme) {
             switch scheme {
             case "http", "https":
-                return .web(url)
+                return webTarget(url)
             case "file":
                 return .localFile(WorkspaceFileService.shownPath(url.path))
             case "about":
@@ -132,14 +139,24 @@ private enum WorkspaceBrowserAddress {
                 return .otherScheme(url)
             }
         }
-        return parsed((isLocalHost(trimmed) ? "http://" : "https://") + trimmed).map(Target.web) ?? .invalid
+        return parsed((isLocalHost(trimmed) ? "http://" : "https://") + trimmed).map(webTarget) ?? .invalid
     }
 
-    private static func searchTarget(_ text: String) -> Target {
-        var allowed = CharacterSet.urlQueryAllowed
-        allowed.remove(charactersIn: "&+=")
-        let query = text.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
-        return URL(string: "https://duckduckgo.com/?q=\(query)").map(Target.web) ?? .invalid
+    private static func webTarget(_ url: URL) -> Target {
+        isOnThisDevice(url) ? .web(url) : .website(url)
+    }
+
+    /// Whether an http or https address is a server on this device: `localhost`, or an address
+    /// that only reaches the device itself. It goes by the host's text, whole: `127.example.com`
+    /// is a website.
+    static func isOnThisDevice(_ url: URL) -> Bool {
+        guard var host = url.host?.lowercased() else { return false }
+        if host.hasPrefix("[") && host.hasSuffix("]") {
+            host = String(host.dropFirst().dropLast())
+        }
+        if ["localhost", "::1", "0.0.0.0"].contains(host) { return true }
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+        return parts.count == 4 && parts[0] == "127" && parts.allSatisfy { UInt8($0) != nil }
     }
 
     /// Before iOS 17 a URL can't hold a space or a non-ASCII character unescaped.
@@ -227,10 +244,16 @@ private final class WorkspaceBrowserTab {
     }
 }
 
-/// A web browser with tabs, bookmarks and a home page, for http, https and local files.
+/// A browser with tabs, bookmarks and a home page, for local files and for servers on this
+/// device: a person's own pages. Websites open in Safari.
 ///
-/// Anything else a page links to leaves through `UIApplication.open`, only after a tap on the
-/// link and the person's yes. A page's own script can do neither.
+/// That limit is what lets the app say it has no unrestricted web access, which the App Store
+/// rates 16+ (ios/AppStore/metadata.md). So no website becomes a page here by any road: not a
+/// typed address, a link, a script, a redirect, a frame or a link's preview. A local page can
+/// still load a script or an image from the web.
+///
+/// A link to a website goes to Safari on a tap. Any other kind of address also wants the
+/// person's yes. A page's own script can do neither.
 @MainActor
 final class WorkspaceBrowserAppletViewController: WorkspaceAppletViewController, WorkspaceFileOpenable, WorkspaceStatefulTool, WorkspaceTextScalable, WorkspaceFocusable, UITextFieldDelegate, UIGestureRecognizerDelegate, WKNavigationDelegate, WKUIDelegate {
     private static let fileQueue = DispatchQueue(label: "com.pscal.workspace.browser.files", qos: .userInitiated)
@@ -312,6 +335,12 @@ final class WorkspaceBrowserAppletViewController: WorkspaceAppletViewController,
     var refusedURLForTesting: String? { refusedURL?.absoluteString }
     /// The address in the "Open in another app?" question, while it's showing.
     var externalPromptURLForTesting: String? { externalPromptURL?.absoluteString }
+    /// The last address sent to Safari. Under test it stops here, and the app stays in front.
+    private(set) var safariURLForTesting: String?
+    func goForTesting(_ address: String) {
+        addressField.text = address
+        commitAddress()
+    }
 
     // MARK: - Building
 
@@ -376,14 +405,12 @@ final class WorkspaceBrowserAppletViewController: WorkspaceAppletViewController,
         configure(bookmarkButton, title: "☆", phoneWidth: 30, padWidth: 34, label: "Bookmark",
                   hint: "Toggles a bookmark for the current page. Touch and hold to view bookmarks.", identifier: "workspace.browser.bookmark", action: #selector(toggleBookmark))
         configure(goButton, title: "Go", phoneWidth: 42, padWidth: 48, label: "Go",
-                  hint: "Loads the entered address.", identifier: "workspace.browser.go", action: #selector(commitAddress))
+                  hint: "Loads the entered address. A website opens in Safari.", identifier: "workspace.browser.go", action: #selector(commitAddress))
         configure(addTabButton, title: "+", phoneWidth: 30, padWidth: 34, label: "Add Tab",
                   hint: "Opens a new browser tab.", identifier: "workspace.browser.addTab", action: #selector(addTabTapped))
         configure(closeTabButton, title: "×", phoneWidth: 30, padWidth: 34, label: "Close Tab",
                   hint: "Closes the current browser tab.", identifier: "workspace.browser.closeTab", action: #selector(closeCurrentTab))
         addLongPress(to: homeButton, action: #selector(homeLongPressed(_:)))
-        // Some sites reject embedded web views whatever they can do. The fix is handing the
-        // page to Safari, not pretending to be it.
         addLongPress(to: reloadButton, action: #selector(reloadLongPressed(_:)))
         addLongPress(to: bookmarkButton, action: #selector(bookmarkLongPressed(_:)))
         [backButton, forwardButton, reloadButton, bookmarkButton, goButton].forEach(controlsRow.addSubview)
@@ -525,6 +552,8 @@ final class WorkspaceBrowserAppletViewController: WorkspaceAppletViewController,
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
+        // Holding a link would show its page in a preview, a website's too.
+        webView.allowsLinkPreview = false
         webView.layer.cornerRadius = phone ? 12 : 16
         webView.layer.masksToBounds = true
         webView.scrollView.keyboardDismissMode = .interactive
@@ -817,9 +846,20 @@ final class WorkspaceBrowserAppletViewController: WorkspaceAppletViewController,
     /// `byPerson` means the person asked for this just now by typing or tapping, which is what
     /// lets an address of another kind go to another app.
     private func load(_ address: String, in tab: WorkspaceBrowserTab, byPerson: Bool) {
+        let target = WorkspaceBrowserAddress.target(for: address)
+        if byPerson, case .website(let url) = target {
+            openInSafari(url)
+            refreshChrome(ifCurrent: tab)
+            return
+        }
         tab.loadGeneration += 1
         tab.statusMessage = nil
-        switch WorkspaceBrowserAddress.target(for: address) {
+        switch target {
+        case .start:
+            tab.requestedAddress = address
+            setStatus("Open a web page of your own here: a file’s path, or the address of a server on this device, such as localhost:8080.\n\nWebsites open in Safari.", in: tab)
+        case .website(let url):
+            showWebsiteMessage(url, in: tab)
         case .web(let url):
             tab.requestedAddress = WorkspaceBrowserAddress.display(url)
             tab.webView.load(URLRequest(url: url))
@@ -833,12 +873,24 @@ final class WorkspaceBrowserAppletViewController: WorkspaceAppletViewController,
                 confirmOpeningElsewhere(url)
             } else {
                 tab.requestedAddress = address
-                setStatus("Only web pages and local files open here, and “\(url.scheme ?? address)” is neither.", in: tab)
+                setStatus("Only web pages of your own open here, and “\(url.scheme ?? address)” is another kind of address.", in: tab)
             }
         case .invalid:
             tab.requestedAddress = address
             setStatus("That address can’t be opened here.", in: tab)
         }
+    }
+
+    private func openInSafari(_ url: URL) {
+        safariURLForTesting = url.absoluteString
+        guard !WorkspaceTestHooks.isEnabled else { return }
+        UIApplication.shared.open(url)
+    }
+
+    /// For a website that the person didn't just ask for. Its address waits in the field.
+    private func showWebsiteMessage(_ url: URL, in tab: WorkspaceBrowserTab) {
+        tab.requestedAddress = WorkspaceBrowserAddress.display(url)
+        setStatus("“\(url.host ?? url.absoluteString)” is a website, and websites open in Safari. Tap Go to open it there.", in: tab)
     }
 
     /// Checks the file first: WebKit would wait for ever on a FIFO, say nothing useful about a
@@ -984,7 +1036,7 @@ final class WorkspaceBrowserAppletViewController: WorkspaceAppletViewController,
         addressContainer.layer.borderColor = colors.stroke.cgColor
         addressField.textColor = colors.primary
         addressField.tintColor = colors.accent
-        addressField.attributedPlaceholder = NSAttributedString(string: "Enter URL or search", attributes: [.foregroundColor: colors.secondary])
+        addressField.attributedPlaceholder = NSAttributedString(string: "File path or localhost address", attributes: [.foregroundColor: colors.secondary])
         progressView.trackTintColor = colors.backgroundTop.withAlphaComponent(0.24)
         progressView.progressTintColor = colors.accent
         // Opaque, so a message stands on its own over whatever page failed behind it.
@@ -1062,10 +1114,10 @@ final class WorkspaceBrowserAppletViewController: WorkspaceAppletViewController,
 
     @objc private func homeLongPressed(_ recognizer: UILongPressGestureRecognizer) {
         guard recognizer.state == .began else { return }
-        let alert = UIAlertController(title: "Browser Home", message: "Set the page opened by the Home button.", preferredStyle: .alert)
+        let alert = UIAlertController(title: "Browser Home", message: "Set the page opened by the Home button: a file’s path, or an address on this device.", preferredStyle: .alert)
         alert.addTextField { field in
             field.text = WorkspaceBrowserStore.homeAddress
-            field.placeholder = WorkspaceBrowserStore.defaultAddress
+            field.placeholder = "File path or localhost address"
             field.clearButtonMode = .whileEditing
             field.autocapitalizationType = .none
             field.autocorrectionType = .no
@@ -1193,7 +1245,7 @@ final class WorkspaceBrowserAppletViewController: WorkspaceAppletViewController,
         presentSheet(sheet, from: button)
     }
 
-    // MARK: - Other schemes
+    // MARK: - Websites and other schemes
 
     @objc private func pageTapped() {
         lastPageTap = CACurrentMediaTime()
@@ -1201,6 +1253,22 @@ final class WorkspaceBrowserAppletViewController: WorkspaceAppletViewController,
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
         true
+    }
+
+    /// A page asked to go to a website, itself or in a frame. A tap on a link or a form's button
+    /// sends it to Safari. A script or a redirect gets a message, and a frame stays empty.
+    private func handleWebsite(_ url: URL, _ action: WKNavigationAction, in webView: WKWebView) {
+        let asked = action.navigationType == .linkActivated
+            || (action.navigationType == .formSubmitted && action.request.httpMethod?.uppercased() == "GET")
+        if asked, CACurrentMediaTime() - lastPageTap < Self.tapWindow, !isWindowHidden {
+            lastPageTap = 0
+            openInSafari(url)
+            return
+        }
+        refusedURL = url
+        if action.targetFrame?.isMainFrame ?? true, let tab = tab(for: webView) {
+            showWebsiteMessage(url, in: tab)
+        }
     }
 
     /// A page asked to go to an address of another kind. A script can click a link but can't
@@ -1235,7 +1303,8 @@ final class WorkspaceBrowserAppletViewController: WorkspaceAppletViewController,
 
     // MARK: - WKNavigationDelegate
 
-    /// Only http, https and local files become pages. A frame a page builds for itself can be
+    /// Only local files and servers on this device become pages. This is asked again for each
+    /// redirect, so a server here can't hand the page on to a website. A frame a page builds for itself can be
     /// empty, or come from `data:` or `blob:`, which as a whole page can pose as anything.
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
         guard let url = navigationAction.request.url, let scheme = url.scheme?.lowercased() else {
@@ -1245,7 +1314,11 @@ final class WorkspaceBrowserAppletViewController: WorkspaceAppletViewController,
         let mainFrame = navigationAction.targetFrame?.isMainFrame ?? true
         switch scheme {
         case "http", "https":
-            decisionHandler(.allow)
+            let local = WorkspaceBrowserAddress.isOnThisDevice(url)
+            decisionHandler(local ? .allow : .cancel)
+            if !local {
+                handleWebsite(url, navigationAction, in: webView)
+            }
         case "about":
             let empty = url.absoluteString.hasPrefix("about:blank") || url.absoluteString.hasPrefix("about:srcdoc")
             decisionHandler(empty ? .allow : .cancel)
@@ -1311,7 +1384,8 @@ final class WorkspaceBrowserAppletViewController: WorkspaceAppletViewController,
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         guard let tab = tab(for: webView) else { return }
-        if let message = message(forNavigationError: error, in: tab) {
+        // A refused redirect ends the load too, and has said why already.
+        if tab.statusMessage == nil, let message = message(forNavigationError: error, in: tab) {
             setStatus(message, in: tab)
         } else {
             refreshChrome(ifCurrent: tab)
@@ -1333,6 +1407,7 @@ final class WorkspaceBrowserAppletViewController: WorkspaceAppletViewController,
         guard navigationAction.targetFrame?.isMainFrame != true, let url = navigationAction.request.url, let scheme = url.scheme?.lowercased() else { return nil }
         switch scheme {
         case "http", "https":
+            // The policy check comes first and again, and stops a website.
             webView.load(navigationAction.request)
         case "file":
             if webView.url?.isFileURL == true, let tab = tab(for: webView), let scope = tab.readScope(containing: url) {

@@ -20,10 +20,11 @@ copy_dir() {
 copy_dir "${repo_root}/lib" lib
 copy_dir "${repo_root}/fonts" fonts
 copy_dir "${repo_root}/etc" etc
-copy_dir "${repo_root}/Docs" Docs
 copy_dir "${repo_root}/Tests/libs" TestsLibs
 copy_dir "${repo_root}/Examples" Examples
 copy_dir "${PROJECT_DIR}/Sources/App/TerminalWeb" TerminalWeb
+# Empties Docs, so it goes before the two that add to it.
+/bin/bash "${PROJECT_DIR}/Tools/bundle_docs.sh" "${bundle_root}"
 /bin/bash "${PROJECT_DIR}/Tools/bundle_aether_docs.sh" "${bundle_root}"
 /bin/bash "${PROJECT_DIR}/Tools/bundle_examples.sh" "${bundle_root}"
 /bin/bash "${PROJECT_DIR}/Tools/bundle_tiny_assets.sh" "${bundle_root}"

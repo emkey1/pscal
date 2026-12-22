@@ -606,6 +606,8 @@ TESTS: List[Tuple[str, str, Union[None, str, Callable[[Optional[str]], bool]]]] 
     ("aether_version_commit", f"aether --version | cut -d' ' -f4 | tr -d '0-9a-z-' {R}", "+\n"),
     # ~/Docs carries the full Aether guide, and its builtin inventory is this binary's.
     ("aether_guide_bundled", f"{{ cmp Docs/Aether/aether_for_llms_and_others.md smoke/guide.md && echo same; }} {R}", "same\n"),
+    # Docs holds the pages its index lists, and no plan or specification of ours.
+    ("docs_for_users", f"for p in $(grep -o '](' Docs/README.md | wc -l) ; do test $p -gt 15 && echo index; done {R}; for p in $(grep -oE '\\]\\([^):]+\\)' Docs/README.md | sed 's/^](//;s/)$//'); do test -s Docs/$p || echo missing $p; done {A}; find Docs -name '*plan*' -o -name '*spec*' -o -name '*ios_*' | wc -l | tr -d ' ' {A}; grep -l '【' Docs/*.md {A}; test -s Docs/pascal_language_reference.md && grep -c '^    clike path/to\\|^clike path/to' Docs/clike_tutorial.md {A}", "index\n0\n1\n"),
     # Every licence text is there (13 and their index), and none is empty. Up to build 35 none shipped.
     ("licences_bundled", f"ls Docs/Licenses | wc -l | tr -d ' ' {R}; find Docs/Licenses -size 0 | wc -l | tr -d ' ' {A}; grep -c 'LibXDiff\\|GENERAL PUBLIC LICENSE' Docs/Licenses/libgit2_LICENSE.txt > smoke/lic.n; test $(cat smoke/lic.n) -gt 1 && echo libgit2 {A}", "14\n0\nlibgit2\n"),
     ("aether_guide_inventory", f"aether --no-cache smoke/builtins.aether {R}", guide_inventory_matches),

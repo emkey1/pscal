@@ -42,6 +42,7 @@ import UIKit
 ///   opens-at-launch <0|1>          Settings' Open at Launch
 ///   dismiss-presented              dismiss whatever sheet or alert is on top
 ///   open-file <tool> <path>        what `ws open` does with a path
+///   browser-go <window> <address>  types an address in the Browser and taps Go
 ///   fm-navigate <id> <path>        go to a folder in that File Manager
 ///   fm-refresh <id>                list its folder again
 ///   motepad-insert <id> <text>     type into that MotePad
@@ -298,6 +299,12 @@ enum WorkspaceTestHooks {
                 return ["ok": false, "error": "usage: open-file <tool> <path>"]
             }
             workspace.open(tool: pieces[0], path: decode(pieces[1]))
+        case "browser-go":
+            guard let target = window(args.first),
+                  let browser = workspace?.applet(of: target) as? WorkspaceBrowserAppletViewController else {
+                return ["ok": false, "error": "usage: browser-go <window> [<address>]"]
+            }
+            browser.goForTesting(args.count > 1 ? args[1] : "")
         case "fm-navigate":
             let pieces = rest.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
             guard pieces.count == 2, let target = window(pieces[0]),
@@ -381,7 +388,8 @@ enum WorkspaceTestHooks {
         case let browser as WorkspaceBrowserAppletViewController:
             return ["path": browser.currentPathForTesting ?? "", "address": browser.currentAddressForTesting ?? "",
                     "title": browser.pageTitleForTesting ?? "", "tabs": browser.tabCountForTesting,
-                    "loading": browser.isLoadingForTesting, "message": browser.statusMessageForTesting ?? "",
+                    "loading": browser.isLoadingForTesting, "refused": browser.refusedURLForTesting ?? "",
+                    "safari": browser.safariURLForTesting ?? "", "message": browser.statusMessageForTesting ?? "",
                     "suspended": browser.isMediaSuspendedForTesting, "attached": browser.isWebViewAttachedForTesting]
         case let video as WorkspaceVideoPlayerAppletViewController:
             return ["path": video.currentPathForTesting ?? "", "url": video.currentURLForTesting ?? "",

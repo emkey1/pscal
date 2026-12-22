@@ -27,11 +27,12 @@ The app makes no network connection on its own. It does not check for updates
 or report installs.
 
 Connections happen when you ask for them. `ssh`, `curl`, `git`, `rsync` and
-programs you write or run reach the hosts you name. The Workspace's web browser
-goes to the sites you visit, with DuckDuckGo as its start page and search
-engine; cookies and caches stay on your device. The video player fetches a video
-or playlist whose address you give it. What a site or server does with
-what you send it is governed by its own policy, not this one.
+programs you write or run reach the hosts you name. The Workspace's browser shows
+your own web pages, from your files or from a server on your device; a page can
+load what it names, such as an image from the web. Links to websites open in
+Safari. The video player fetches a video or playlist whose address you give it.
+What a site or server does with what you send it is governed by its own policy,
+not this one.
 
 ## Device permissions
 
@@ -55,8 +56,8 @@ any code of ours.
 
 ## Children
 
-The app has unrestricted internet access and is not directed at young children.
-We do not knowingly collect information from anyone, because we do not collect
+PSCAL is for anyone learning to program, teenagers included, and is not directed
+at young children. Its commands can reach the internet. We do not knowingly collect information from anyone, because we do not collect
 information at all.
 
 ## Changes and contact

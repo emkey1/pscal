@@ -164,7 +164,7 @@ enum WorkspaceLauncherStore {
     static var builtIns: [(name: String, command: String)] {
         let all: [(name: String, command: String, identifier: String?)] = [
             ("New Terminal", "", nil),
-            ("Web Browser", "{browser}", WorkspaceToolRegistry.browser),
+            ("Browser", "{browser}", WorkspaceToolRegistry.browser),
             ("Music", "{music}", WorkspaceToolRegistry.music),
             ("Equalizer", "{equalizer}", WorkspaceToolRegistry.equalizer),
             ("MotePad", "{motepad}", WorkspaceToolRegistry.motePad),
