@@ -1,7 +1,8 @@
 # PSCAL on the App Store: submission plan
 
-Status: draft, 2026-12-17; the owner's first answers are recorded below. Planning only: nothing here has
-been changed in code or in App Store Connect.
+Status, 2026-12-22: the code fixes are done on branch `claude/app-store-fixes` (section
+"Where it stands"); nothing has been sent to App Store Connect. The rest of this file is
+the plan as written on 2026-12-17, with corrections marked.
 
 This file is in `ios/` on purpose, not in `Docs/`. The Xcode target copies the whole
 top-level `Docs/` folder into the app bundle (and `Examples/`, `lib/`, `etc/`, `fonts/`
@@ -13,6 +14,42 @@ What was checked, at umbrella `4b986c64`: `ios/PSCAL.xcodeproj/project.pbxproj`,
 `CMakeLists.txt` (SDL options), `NOTICE`, and a source scan for required-reason APIs.
 Apple's current requirements were checked on the web on the same day (sources at the
 end). Where this plan relies on memory rather than a source, it says so.
+
+---
+
+## Where it stands, 2026-12-22
+
+| Item | State |
+|---|---|
+| Hidden executable (`pscal_tool_runner.deflate`) | **Removed**, with its build phases and stager. Nothing ran it on any platform, Catalyst included |
+| Licences | **Ship now**: 13 texts in `Docs/Licenses`, shown by a Licences screen and by `licenses`. They were copied before the Docs copy, whose `rsync --delete` removed them |
+| Privacy manifest | **Added**. The APIs build 35's binary imports match what it declares |
+| Uptime | **Fixed**: the Workspace monitor shows how long the app has been running |
+| Info.plist | **Done**: `ITSAppUsesNonExemptEncryption` NO, purpose strings rewritten |
+| Version 1.35, no "Designed for iPad" on Mac | **Set** |
+| Release check | **Added**: `ios/Tools/check_app_bundle.sh PSCAL.app`, in CI too. Build 35 fails it on all four counts |
+| Privacy policy, review notes, appeal, metadata | **Drafted** in `ios/AppStore/`, for the owner to edit |
+| Privacy page | Not published |
+| Restricted fallback build | Designed in `ios/AppStore/appeal.md`, not built |
+| Screenshots | Not taken |
+| `altool --validate-app` on the first 1.35 IPA | Not run; needs an archive |
+
+Corrections to the plan below:
+
+- **libgit2 does contain LGPL code:** LibXDiff, under LGPL 2.1. Its text is in libgit2's
+  `COPYING`, which now ships, and since all of PSCAL's source is public anyone can relink
+  the app with a changed copy, which is what the LGPL asks for.
+- **No LGPL audio decoder is linked:** build 35's binary has no symbol or string of
+  mpg123, FluidSynth, ModPlug or Timidity.
+- **Roboto is under the SIL Open Font License**, not Apache 2.0. dvtm is not in the app.
+- **`uptime` in the shell keeps reading `KERN_BOOTTIME`.** That `sysctl` is not on Apple's
+  required-reason list; `systemUptime` is.
+- **`etc/words`** is a list of about 3,100 common English words of unknown origin, in the
+  repository since 2025-04. Low risk; replacing it with a public domain list would settle it.
+- **AOK-Workstation 1.3 was approved on 2026-11-29**, two days after it was submitted. It
+  was missing from all 27 EU countries until the account's trader status was declared on
+  2026-11-30, which is per account, so PSCAL should only need checking (Q13).
+- **Age rating:** BlackJack and DiceGame have no betting, so "simulated gambling" is no.
 
 ---
 
@@ -519,9 +556,8 @@ the top). Still open:
    issues page)?
 10. **Age rating:** answer as AOK did (unrestricted web access yes, everything else
     none, giving 16+)?
-13. **EU trader status:** declare it (address, phone and email become public on the
-    EU store pages) or not (the app is then not offered in the EU)? Still open for AOK
-    too.
+13. **EU trader status:** declared for the account on 2026-11-30, for AOK. Check in App
+    Store Connect that it covers PSCAL; without it the app is not offered in the EU.
 14. **Docs in the bundle:** ship a curated user-facing subset of `Docs/` instead of
     the whole folder?
 

@@ -113,7 +113,7 @@ text "Micro's syntax files" "${root}/third-party/micro/runtime/syntax/LICENSE"
 text "Go and the libraries in Micro" "${root}/third-party/micro/LICENSE-THIRD-PARTY"
 
 begin nextvi_LICENSE.txt "Nextvi" "ISC style"
-text "Nextvi" "${root}/src/smallclue/third-party/nextvi/LICENSE"
+text "Nextvi" "${root}/components/pscal-core/third-party/nextvi/LICENSE"
 
 begin openrsync_LICENSE.txt "openrsync" "ISC"
 text "openrsync" "${root}/third-party/openrsync/LICENSE.md"
