@@ -16,6 +16,10 @@ endif()
 message(STATUS "PSCAL build type: ${CMAKE_BUILD_TYPE}")
 
 option(PSCAL_FORCE_IOS "Force iOS mode (PSCAL_TARGET_IOS + vproc shims) on non-iOS hosts." OFF)
+option(PSCAL_MAC_APP "Build the static libraries of the native macOS app (PSCAL_FORCE_IOS plus the app's vendored libraries)." OFF)
+if(PSCAL_MAC_APP)
+    set(PSCAL_FORCE_IOS ON CACHE BOOL "Force iOS mode (PSCAL_TARGET_IOS + vproc shims) on non-iOS hosts." FORCE)
+endif()
 option(VPROC_ENABLE_STUBS_FOR_TESTS "Build vproc with test stubs (host-only helpers)." OFF)
 
 set(PSCAL_REAL_IOS OFF)
@@ -26,6 +30,16 @@ elseif(APPLE AND CMAKE_OSX_SYSROOT)
     if(_pscal_sysroot_lower MATCHES "iphoneos" OR _pscal_sysroot_lower MATCHES "iphonesimulator")
         set(PSCAL_REAL_IOS ON)
     endif()
+endif()
+
+if(PSCAL_MAC_APP AND (NOT APPLE OR PSCAL_REAL_IOS))
+    message(FATAL_ERROR "PSCAL_MAC_APP=ON needs the macOS SDK.")
+endif()
+# An app bundle, on either platform: its libraries are the vendored ones, micro is real and
+# the libraries it links are merged into one archive. The forced-iOS host tests are not one.
+set(PSCAL_APP_BUILD OFF)
+if(PSCAL_REAL_IOS OR PSCAL_MAC_APP)
+    set(PSCAL_APP_BUILD ON)
 endif()
 
 set(PSCAL_PLATFORM_IOS ${PSCAL_REAL_IOS})
@@ -57,7 +71,7 @@ endif()
 
 if(NOT DEFINED PSCAL_USE_HOST_OPENSSL)
     set(PSCAL_USE_HOST_OPENSSL OFF)
-    if(PSCAL_FORCE_IOS AND NOT PSCAL_REAL_IOS AND NOT PSCAL_MACCATALYST)
+    if(PSCAL_FORCE_IOS AND NOT PSCAL_APP_BUILD AND NOT PSCAL_MACCATALYST)
         set(PSCAL_USE_HOST_OPENSSL ON)
     endif()
     if(PSCAL_MACCATALYST)
@@ -104,6 +118,9 @@ if(NOT PSCAL_PLATFORM_IOS OR PSCAL_USE_HOST_OPENSSL)
         set(PSCAL_OPENSSL_SSL_TARGET ${OPENSSL_SSL_LIBRARY})
         set(PSCAL_OPENSSL_CRYPTO_TARGET ${OPENSSL_CRYPTO_LIBRARY})
     endif()
+endif()
+if(PSCAL_MAC_APP)
+    add_compile_definitions(PSCAL_MAC_APP=1)
 endif()
 if(PSCAL_PLATFORM_IOS)
     add_compile_definitions(PSCAL_TARGET_IOS __progname=pscal_progname __progname_full=pscal_progname_full)
@@ -288,7 +305,18 @@ if(PSCAL_PLATFORM_IOS AND NOT PSCAL_USE_HOST_OPENSSL)
     else()
         set(_pscal_openssl_arch "arm64")
     endif()
-    if(PSCAL_MACCATALYST)
+    set(_pscal_openssl_jobs "")
+    if(PSCAL_MAC_APP)
+        set(_pscal_openssl_jobs -j6)
+        if(NOT _pscal_openssl_arch MATCHES "^(arm64|x86_64)$" OR NOT CMAKE_OSX_DEPLOYMENT_TARGET)
+            message(FATAL_ERROR "The macOS app's libraries build for one architecture at a time, with a deployment target; "
+                "ios/Tools/ensure_static_libs.sh joins the two.")
+        endif()
+        set(_pscal_openssl_platform "macOS app")
+        set(_pscal_openssl_target "darwin64-${_pscal_openssl_arch}-cc")
+        set(_pscal_openssl_version_flag "-mmacosx-version-min=${CMAKE_OSX_DEPLOYMENT_TARGET}")
+        set(_pscal_openssl_bitcode_flag "")
+    elseif(PSCAL_MACCATALYST)
         set(_pscal_openssl_platform "Mac Catalyst")
         if(_pscal_openssl_arch MATCHES "x86_64")
             set(_pscal_openssl_target "darwin64-x86_64-cc")
@@ -385,7 +413,7 @@ if(PSCAL_PLATFORM_IOS AND NOT PSCAL_USE_HOST_OPENSSL)
     add_custom_command(
         OUTPUT "${PSCAL_OPENSSL_INSTALL_DIR}/lib/libssl.a" "${PSCAL_OPENSSL_INSTALL_DIR}/lib/libcrypto.a"
         COMMAND ${CMAKE_COMMAND} -E env ${_pscal_openssl_env} ${_pscal_openssl_configure}
-        COMMAND ${CMAKE_COMMAND} -E env ${_pscal_openssl_env} ${PSCAL_MAKE_EXECUTABLE} build_libs
+        COMMAND ${CMAKE_COMMAND} -E env ${_pscal_openssl_env} ${PSCAL_MAKE_EXECUTABLE} ${_pscal_openssl_jobs} build_libs
         COMMAND ${CMAKE_COMMAND} -E env ${_pscal_openssl_env} ${PSCAL_MAKE_EXECUTABLE} install_dev
         WORKING_DIRECTORY "${PSCAL_OPENSSL_BUILD_DIR}"
         DEPENDS "${PSCAL_OPENSSL_SOURCE_DIR}/Configure"
@@ -835,7 +863,11 @@ if(SDL)
         set(PC_SDL_TTF_LIBRARY_DIRS "")
         set(PC_SDL_TTF_LDFLAGS_OTHER "")
 
-        list(APPEND PSCAL_SDL_PLATFORM_LIBS "-framework ImageIO" "-framework MobileCoreServices")
+        if(PSCAL_REAL_IOS)
+            list(APPEND PSCAL_SDL_PLATFORM_LIBS "-framework ImageIO" "-framework MobileCoreServices")
+        else()
+            list(APPEND PSCAL_SDL_PLATFORM_LIBS "-framework ImageIO" "-framework CoreServices")
+        endif()
     else()
         find_package(PkgConfig REQUIRED)
         set(_PSCAL_SDL_CANDIDATES "2")
@@ -974,7 +1006,7 @@ if(SDL)
                 "-framework Foundation")
         endif()
 
-        if(NOT PSCAL_PLATFORM_IOS)
+        if(NOT PSCAL_PLATFORM_IOS OR PSCAL_MAC_APP)
             find_package(OpenGL REQUIRED)
             if(TARGET OpenGL::GL)
                 set(PSCAL_OPENGL_TARGET OpenGL::GL)
@@ -1059,7 +1091,7 @@ endif()
 # Option A: build against a bundled libcurl (default on iOS where the SDK does not provide one).
 # Option B: rely on the system SDK via FindCURL (with optional Homebrew hints on macOS).
 set(_PSCAL_DEFAULT_BUNDLED_CURL OFF)
-if(PSCAL_REAL_IOS)
+if(PSCAL_APP_BUILD)
     set(_PSCAL_DEFAULT_BUNDLED_CURL ON)
 endif()
 option(PSCAL_USE_BUNDLED_CURL "Build libcurl from third-party/curl-8.24.0" ${_PSCAL_DEFAULT_BUNDLED_CURL})
@@ -1079,7 +1111,7 @@ if(PSCAL_USE_BUNDLED_CURL)
     set(CURL_DISABLE_TFTP ON CACHE BOOL "Disable TFTP support in libcurl" FORCE)
     set(CURL_DISABLE_SMTP ON CACHE BOOL "Disable SMTP support in libcurl" FORCE)
     set(CURL_USE_LIBPSL OFF CACHE BOOL "Disable libpsl dependency for bundled libcurl" FORCE)
-    if(PSCAL_REAL_IOS)
+    if(PSCAL_APP_BUILD)
         # Prefer OpenSSL with Apple SecTrust so we can rely on the system
         # certificate store instead of shipping our own CA bundle.
         set(CURL_USE_OPENSSL ON CACHE BOOL "Use OpenSSL for bundled libcurl" FORCE)
@@ -1087,6 +1119,7 @@ if(PSCAL_USE_BUNDLED_CURL)
         set(CURL_BROTLI OFF CACHE BOOL "Disable brotli to avoid extra dependencies on iOS" FORCE)
         set(CURL_ZSTD OFF CACHE BOOL "Disable zstd to avoid extra dependencies on iOS" FORCE)
         set(USE_NGHTTP2 OFF CACHE BOOL "Disable nghttp2 on iOS builds" FORCE)
+        set(USE_LIBIDN2 OFF CACHE BOOL "Never link the build host's libidn2 into an app" FORCE)
         # curl 8.23 dropped HTTP_ONLY; switch off what it used to (SMB is gone upstream).
         foreach(_pscal_curl_proto DICT FILE FTP GOPHER IMAP IPFS LDAP LDAPS MQTT POP3 RTSP SMTP TELNET TFTP)
             set(CURL_DISABLE_${_pscal_curl_proto} ON CACHE BOOL "Limit libcurl to HTTP/HTTPS on iOS builds" FORCE)
@@ -1109,7 +1142,7 @@ if(PSCAL_USE_BUNDLED_CURL)
     else()
         set(CURL_USE_OPENSSL ON CACHE BOOL "Use OpenSSL for bundled libcurl" FORCE)
     endif()
-    if(PSCAL_REAL_IOS)
+    if(PSCAL_APP_BUILD)
         if(NOT DEFINED PSCAL_OPENSSL_INSTALL_DIR)
             message(FATAL_ERROR "Bundled libcurl on iOS requires PSCAL_OPENSSL_INSTALL_DIR (ensure PSCAL_PLATFORM_IOS OpenSSL logic runs first).")
         endif()
@@ -1142,7 +1175,7 @@ if(PSCAL_USE_BUNDLED_CURL)
     if(_PSCAL_LIBCURL_TARGET STREQUAL "")
         message(FATAL_ERROR "Bundled libcurl target not found after configuring third-party/curl-8.24.0.")
     endif()
-    if(PSCAL_REAL_IOS AND TARGET pscal_openssl)
+    if(PSCAL_APP_BUILD AND TARGET pscal_openssl)
         add_dependencies(${_PSCAL_LIBCURL_TARGET} pscal_openssl)
     endif()
     if(APPLE)
@@ -1928,7 +1961,7 @@ endif()
 
 if(PSCAL_PLATFORM_IOS)
     set(_pscal_micro_embed_stub OFF)
-    if(PSCAL_FORCE_IOS AND NOT PSCAL_REAL_IOS AND NOT PSCAL_MACCATALYST)
+    if(PSCAL_FORCE_IOS AND NOT PSCAL_APP_BUILD AND NOT PSCAL_MACCATALYST)
         set(_pscal_micro_embed_stub ON)
     endif()
 
@@ -1957,7 +1990,11 @@ if(PSCAL_PLATFORM_IOS)
         endif()
 
         string(TOLOWER "${CMAKE_OSX_SYSROOT}" _pscal_micro_sysroot)
-        if(PSCAL_MACCATALYST)
+        if(PSCAL_MAC_APP)
+            set(_pscal_micro_goos "darwin")
+            set(_pscal_micro_sdk "macosx")
+            set(_pscal_micro_target "${_pscal_micro_arch}-apple-macos${CMAKE_OSX_DEPLOYMENT_TARGET}")
+        elseif(PSCAL_MACCATALYST)
             set(_pscal_micro_goos "ios")
             set(_pscal_micro_sdk "macosx")
             set(_pscal_micro_deployment "${CMAKE_OSX_DEPLOYMENT_TARGET}")
@@ -2054,8 +2091,8 @@ endif()
 
 # The OpenSSH integration on real iOS requires interposing getaddrinfo so the
 # container-scoped hosts file is honored. Forced-iOS host parity builds should
-# not override the system resolver, so this stays real-iOS only.
-if(PSCAL_REAL_IOS)
+# not override the system resolver, so only the apps do.
+if(PSCAL_APP_BUILD)
     list(APPEND PSCAL_CORE_SOURCES
         src/ios/hosts_override.c)
     # When using the custom resolver/interposer, suppress the portable wrapper
@@ -2227,7 +2264,7 @@ if(PSCAL_PLATFORM_IOS)
             "$<TARGET_FILE:${PSCAL_LIBGIT2_TARGET}>"
         )
     endif()
-    if(PSCAL_REAL_IOS)
+    if(PSCAL_APP_BUILD)
         target_compile_definitions(pscal_core_static PRIVATE __progname=pscal_progname __progname_full=pscal_progname_full)
         list(APPEND _pscal_core_embed_archives
             "${PSCAL_OPENSSL_INSTALL_DIR}/lib/libssl.a"

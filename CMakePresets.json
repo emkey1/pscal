@@ -108,6 +108,60 @@
         "PSCAL_USE_BREW_CURL": "ON",
         "BUILD_DASCAL": "ON"
       }
+    },
+    {
+      "name": "macos-app-debug",
+      "displayName": "macOS app (Debug)",
+      "description": "Static libs of the native macOS app, arm64, with debug settings",
+      "inherits": [
+        "base"
+      ],
+      "cacheVariables": {
+        "PSCAL_MAC_APP": "ON",
+        "CMAKE_OSX_SYSROOT": "macosx",
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "13.0",
+        "CMAKE_OSX_ARCHITECTURES": "arm64",
+        "SDL": "ON",
+        "ENABLE_EXT_BUILTIN_3D": "ON",
+        "PSCAL_BUILD_STATIC_LIBS": "ON",
+        "BUILD_DASCAL": "ON"
+      }
+    },
+    {
+      "name": "macos-app-release",
+      "displayName": "macOS app (Release, arm64)",
+      "description": "Static libs of the native macOS app, arm64, with release optimization",
+      "inherits": [
+        "base-release"
+      ],
+      "cacheVariables": {
+        "PSCAL_MAC_APP": "ON",
+        "CMAKE_OSX_SYSROOT": "macosx",
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "13.0",
+        "CMAKE_OSX_ARCHITECTURES": "arm64",
+        "SDL": "ON",
+        "ENABLE_EXT_BUILTIN_3D": "ON",
+        "PSCAL_BUILD_STATIC_LIBS": "ON",
+        "BUILD_DASCAL": "ON"
+      }
+    },
+    {
+      "name": "macos-app-release-x86_64",
+      "displayName": "macOS app (Release, x86_64)",
+      "description": "Static libs of the native macOS app, x86_64, with release optimization",
+      "inherits": [
+        "base-release"
+      ],
+      "cacheVariables": {
+        "PSCAL_MAC_APP": "ON",
+        "CMAKE_OSX_SYSROOT": "macosx",
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "13.0",
+        "CMAKE_OSX_ARCHITECTURES": "x86_64",
+        "SDL": "ON",
+        "ENABLE_EXT_BUILTIN_3D": "ON",
+        "PSCAL_BUILD_STATIC_LIBS": "ON",
+        "BUILD_DASCAL": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -134,6 +188,18 @@
     {
       "name": "ios-device-release",
       "configurePreset": "ios-device-release"
+    },
+    {
+      "name": "macos-app-debug",
+      "configurePreset": "macos-app-debug"
+    },
+    {
+      "name": "macos-app-release",
+      "configurePreset": "macos-app-release"
+    },
+    {
+      "name": "macos-app-release-x86_64",
+      "configurePreset": "macos-app-release-x86_64"
     }
   ]
 }
