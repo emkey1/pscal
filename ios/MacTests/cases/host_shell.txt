@@ -23,7 +23,7 @@ wait 0.3
 hosttype echo tstp-$?; kill %1; wait; yes | head -1; (sleep 0.2; exit 3) & wait $!; echo chld-$?<cr>
 hostuntil 5 tstp-146
 hostuntil 5 chld-3
-hosttype yes 0123456789 | head -200000 | tail -1; echo flood-ok<cr>
+hosttype yes 0123456789 | head -200000 | tail -1; echo flood''-ok<cr>
 lag 1 100
 hostuntil 8 flood-ok
 hosttype exit 7<cr>

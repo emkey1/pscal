@@ -124,6 +124,15 @@ final class TerminalFontSettings: ObservableObject {
             pathTruncationEnabled = !pathTruncationPath.isEmpty
         }
 
+        #if os(macOS)
+        // Not a choice on a Mac: without a sandbox, the app's own tree is all that keeps the VM's
+        // programs off the user's files.
+        pathTruncationPath = PathTruncationManager.shared.normalize(
+            PathTruncationManager.shared.defaultDocumentsPath()
+        )
+        pathTruncationEnabled = true
+        #endif
+
         if UserDefaults.standard.object(forKey: locationDeviceKey) != nil {
             locationDeviceEnabled = UserDefaults.standard.bool(forKey: locationDeviceKey)
         } else {

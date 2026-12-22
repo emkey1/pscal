@@ -81,6 +81,10 @@ final class PathTruncationManager {
     }
 
     func applyStoredPreference() {
+        #if os(macOS)
+        // Always on: see TerminalFontSettings.
+        apply(enabled: true, path: normalize(defaultDocumentsPath()))
+        #else
         let defaults = UserDefaults.standard
         let storedPath = defaults.string(
             forKey: PathTruncationPreferences.pathDefaultsKey
@@ -101,5 +105,6 @@ final class PathTruncationManager {
         }
 
         apply(enabled: enabled, path: normalizedPath)
+        #endif
     }
 }

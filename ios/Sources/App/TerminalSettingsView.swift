@@ -195,6 +195,7 @@ struct TerminalSettingsView: View {
                     .accessibilityHint("Copies background and foreground colors from the first tab to the current tab")
                 }
 
+                #if os(iOS)
                 Section(header: Text("Filesystem Paths")) {
                     Toggle(
                         "Present sandbox as /",
@@ -242,6 +243,7 @@ struct TerminalSettingsView: View {
                         .font(.footnote)
                         .foregroundColor(.secondary)
                 }
+                #endif
 
                 Section(header: Text("Devices")) {
                     Toggle(

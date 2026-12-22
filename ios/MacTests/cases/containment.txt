@@ -1,0 +1,26 @@
+# A VM tab stays in the app's own tree. This build has no sandbox, so only the VM's paths hold it.
+# Nothing is written here: every path is one that every Mac has, and none may be there.
+until 15 ⚡
+type cd mactest; ln -s /Applications l1; ln -s / l2; ln -s ../../../../../../../../Applications l3
+key return
+type for p in / /usr/../ ~/../../../../../../../ ../../../../../../../../ l2/ /System/../ /private/../ "$PSCALI_INSTALL_ROOT/../../../../../../../"; do [ -e "${p}Applications/Safari.app" ] && echo "OUT $p"; done; echo a''-done
+key return
+until 10 a-done
+type for p in l1/Safari.app l3/Safari.app /Library/Apple /usr/libexec /private/var/db /Volumes /opt /System/Volumes/Data/Users; do [ -e $p ] && echo "OUT $p"; done; (cd /; cd ../../..; [ -e Applications/Safari.app ] && echo "OUT $PWD"); echo b''-done
+key return
+until 10 b-done
+absent OUT /
+absent OUT ~
+absent OUT .
+absent OUT l
+type ln -s /etc/hosts l4; mkdir -p d; ln -s ../files.x d/l5; cp -P l1 l6; [ -s l4 ] && [ $(readlink l1)$(readlink l4) = /Applications/etc/hosts ] && [ $(readlink d/l5) = ../files.x ] && echo links''-ok; [ -e l6/Safari.app ] && echo "OU""T l6"; echo e''-done
+key return
+until 10 e-done
+until 1 links-ok
+absent OUT l
+type pascal reach.pas; echo c''-done
+key return
+until 15 c-done
+until 5 tried
+absent REACHED
+shot end
