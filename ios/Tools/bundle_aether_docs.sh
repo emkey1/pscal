@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
 # Stage the Aether guide into the app bundle's Docs/Aether, which
-# RuntimeAssetInstaller copies to ~/Docs with the rest of Docs. Run after the
-# Docs copy in "Bundle Toolchain Data", whose rsync --delete would remove it.
+# RuntimeAssetInstaller copies to ~/Docs with the rest of Docs. Run after
+# bundle_docs.sh, which empties Docs.
 #
 # The guide is the full one, aether_for_llms_and_others.md: it ends in the
 # generated inventory of every builtin, which aether's standalone build

@@ -4,9 +4,10 @@ Status, 2026-12-22: the code fixes are done on branch `claude/app-store-fixes` (
 "Where it stands"); nothing has been sent to App Store Connect. The rest of this file is
 the plan as written on 2026-12-17, with corrections marked.
 
-This file is in `ios/` on purpose, not in `Docs/`. The Xcode target copies the whole
-top-level `Docs/` folder into the app bundle (and `Examples/`, `lib/`, `etc/`, `fonts/`
-and `Tests/libs`), so anything put in `Docs/` ships to every user.
+This file is in `ios/`, not in `Docs/`, because the Xcode target used to copy the whole
+top-level `Docs/` folder into the app bundle. Since 2026-12-22 the app ships only the pages
+that `ios/AppDocs/README.md` links to. (It still copies `Examples/`, `lib/`, `etc/`, `fonts/`
+and `Tests/libs` whole.)
 
 What was checked, at umbrella `4b986c64`: `ios/PSCAL.xcodeproj/project.pbxproj`,
 `ios/Sources/App/Info.plist`, the entitlements, `ios/Tools/embed_tool_runner.sh`,
@@ -32,6 +33,7 @@ end). Where this plan relies on memory rather than a source, it says so.
 | Store name | **PSCAL** (owner, 2026-12-22) |
 | Privacy page | **Published** 2026-12-22 at `https://emkey1.github.io/pscal/privacy/` by `tools/publish_pages.sh`; run that after every change to the policy. The app links to it in the terminal settings, under About |
 | Restricted fallback build | Designed in `ios/AppStore/appeal.md`, not built |
+| Bundled `Docs/` | **Trimmed** to user pages, listed in `ios/AppDocs/README.md`; plans, specifications and internal notes stay in the repository |
 | Screenshots | Not taken |
 | `altool --validate-app` on the first 1.35 IPA | Not run; needs an archive |
 

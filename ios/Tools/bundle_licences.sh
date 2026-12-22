@@ -5,9 +5,8 @@
 # command both read them there; most of these licences ask for their notice to
 # travel with the binary, and a link to a website doesn't.
 #
-# Run after the Docs copy in "Bundle Toolchain Data", whose rsync --delete
-# would remove them. (It did, until 2026-12-22: they were copied in an earlier
-# phase, and builds up to 35 shipped none.)
+# Run after bundle_docs.sh, which empties Docs. (Builds up to 35 shipped none:
+# they were copied before Docs was, and that copy removed them.)
 #
 # A missing or empty text stops the build. A new library in the app needs an
 # entry here; `licenses` in src/smallclue/src/core.c has its own list of the

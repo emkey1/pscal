@@ -6,7 +6,8 @@ notes, approved on 2026-11-29. Not sent.
 
 Check before every submission, since Apple can test these claims: no `MAP_JIT`,
 `PROT_EXEC` or `VM_PROT_EXECUTE` in our code (none on 2026-12-22), no JIT
-entitlement, no connection the app makes by itself, and
+entitlement, no `dlopen` of anything but system libraries (the plugin loader and
+`--native` are compiled out on iOS), no connection the app makes by itself, and
 `ios/Tools/check_app_bundle.sh` passes on the archived app.
 
 ```

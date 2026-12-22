@@ -20,7 +20,7 @@ graph LR
     FE --> AST --> BC --> VM --> NB
 ```
 
-**VM 2.0 ([Docs/pscal_vm2_plan.md](../pscal_vm2_plan.md)) is complete in
+**VM 2.0 ([Docs/pscal_vm2_plan.md](https://github.com/emkey1/pscal/blob/main/Docs/pscal_vm2_plan.md)) is complete in
 full as of Phase 7** (the core track: format/verifier/immutability/growable
 stacks/Value re-representation; the concurrency track: Tasks and Channels;
 the sandbox track: effect classes/`--deny`/record-replay; the extension

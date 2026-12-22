@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 #
 # Check a built PSCAL.app for what App Review and the bundled licences need:
-# one privacy manifest, the export compliance key, every licence text, and no
-# executable besides the app's own, compressed or not.
+# one privacy manifest, the export compliance key, every licence text, no
+# executable besides the app's own, compressed or not, and no page in Docs that
+# its index does not list (plans and other internal notes stay out).
 #
 # Usage: check_app_bundle.sh PATH/PSCAL.app
 set -uo pipefail
@@ -28,6 +29,14 @@ if [ -s "${index}" ]; then
 else
     fail "no Docs/Licenses/index.tsv"
 fi
+
+while IFS= read -r file; do
+    page="${file#"${app}"/Docs/}"
+    case "${page}" in
+        README.md | Licenses/*) continue ;;
+    esac
+    /usr/bin/grep -qF "](${page})" "${app}/Docs/README.md" || fail "not in the index of Docs: ${page}"
+done < <(/usr/bin/find "${app}/Docs" -type f)
 
 while IFS= read -r file; do
     fail "compressed payload: ${file#"${app}"/}"
