@@ -33,7 +33,7 @@ end). Where this plan relies on memory rather than a source, it says so.
 | Store name | **PSCAL** (owner, 2026-12-22) |
 | Privacy page | **Published** 2026-12-22 at `https://emkey1.github.io/pscal/privacy/` by `tools/publish_pages.sh`; run that after every change to the policy. The app links to it in the terminal settings, under About |
 | Restricted fallback build | Designed in `ios/AppStore/appeal.md`, not built |
-| Bundled `Docs/` | **Trimmed** to user pages, listed in `ios/AppDocs/README.md`; plans, specifications and internal notes stay in the repository |
+| Bundled `Docs/` | **Trimmed** to user pages, with the language guides, listed in `ios/AppDocs/README.md`; plans, specifications and internal notes stay in the repository |
 | Screenshots | Not taken |
 | `altool --validate-app` on the first 1.35 IPA | Not run; needs an archive |
 

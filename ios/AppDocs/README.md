@@ -5,16 +5,27 @@ Markdown reader, or type `md` and its name in the shell.
 
 ## Languages
 
-- [The Aether guide](Aether/aether_for_llms_and_others.md): the whole language,
+Some of these were written for PSCAL on a desktop, and start with how to build
+it. Skip that part: everything is already installed here. The example programs
+they mention are in `~/Examples`.
+
+- Aether: [the guide](Aether/aether_for_llms_and_others.md), the whole language
   with every builtin.
+- Pascal: [overview](pascal_overview.md),
+  [language reference](pascal_language_reference.md) and
+  [closures](pascal_closures_for_dummies.md).
+- CLike: [tutorial](clike_tutorial.md), [overview](clike_overview.md) and
+  [language reference](clike_language_reference.md).
+- Rea: [programmer's guide](rea_programmers_guide.md),
+  [language reference](rea_language_reference.md) and
+  [tutorial](rea_tutorial.md), which explains a graphics program line by line.
+- exsh, the shell: [overview](exsh_overview.md).
+- Tiny: [the compiler](clike_tiny_compiler.md), and
+  [adding to the language](tiny_language_expansion_tutorial.md).
+- [The builtin functions](pscal_vm_builtins.md) that these languages share.
 - [A Go-style program in Pascal](go_style_closure_interface_demo.md): closures,
   records and interfaces, from the example `GoStyleClosureInterfaceDemo`.
-- [Adding to the Tiny language](tiny_language_expansion_tutorial.md): how a small
-  compiler is built, and how to extend it.
 - [Threads](threading.md): threads and the worker pool.
-
-The Pascal, CLike, Rea and exsh references are at
-<https://github.com/emkey1/pscal>.
 
 ## Examples
 
