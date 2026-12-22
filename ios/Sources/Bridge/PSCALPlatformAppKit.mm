@@ -9,6 +9,38 @@
 
 // The Mac app's half of the bridge. PSCALPlatformUIKit.mm is the iOS app's.
 
+extern char **environ;
+
+/// The app's shells start with the app's environment. On iOS that is a handful of variables; on a
+/// Mac it is all that whatever opened the app had, a terminal's tokens and tool paths included. So
+/// it's cut down to what iOS gives, and what is only ever set on purpose for this app or to debug
+/// it. Before main, while nothing else can be reading it.
+__attribute__((constructor)) static void PSCALKeepOnlyOwnEnvironment(void) {
+    static const char *const names[] = {"HOME", "TMPDIR", "USER", "LOGNAME", "TZ"};
+    static const char *const prefixes[] = {"PSCAL", "EXSH_", "APP_SANDBOX", "__CF", "XPC_", "DYLD_", "Malloc", "OBJC_", "NS",
+                                           "ASAN_", "TSAN_", "UBSAN_", "MTL_"};
+    size_t kept = 0;
+    for (size_t i = 0; environ && environ[i]; i++) {
+        const char *entry = environ[i];
+        size_t length = strcspn(entry, "=");
+        bool keep = false;
+        for (const char *name : names) {
+            keep = keep || (strlen(name) == length && strncmp(entry, name, length) == 0);
+        }
+        for (const char *prefix : prefixes) {
+            keep = keep || strncmp(entry, prefix, strlen(prefix)) == 0;
+        }
+        if (keep) {
+            environ[kept++] = environ[i];
+        }
+    }
+    if (environ) {
+        environ[kept] = NULL;
+    }
+    setenv("PATH", "/usr/bin:/bin", 1);
+    setenv("SHELL", "/bin/sh", 1);
+}
+
 extern "C" const char *PSCALPlatformContainerRoot(void) {
     static const char *root = [] {
         // The sandbox gives the app a home folder of its own, laid out like the iOS container.

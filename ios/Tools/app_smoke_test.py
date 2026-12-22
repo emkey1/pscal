@@ -11,6 +11,11 @@ command with its output redirected to a result file and touches a sentinel at
 the end. The host then reads the result files from the container. Afterwards
 the app is uninstalled, and a simulator this run booted is shut down.
 
+With --platform mac it runs the Mac app instead, on this Mac, which has to have
+someone logged in at the screen. That copy of the app keeps its files in a new
+temporary folder (PSCAL_MAC_FOLDER), so a user's own home is left alone. Its
+windows open behind whatever is in front.
+
 Failures listed under Known Issues in the release notes are in KNOWN, below, and
 do not count against a run.
 
@@ -24,6 +29,7 @@ import gzip
 import http.server
 import json
 import os
+import platform
 import plistlib
 import re
 import shutil
@@ -40,6 +46,7 @@ from typing import Callable, List, NamedTuple, Optional, Sequence, Tuple, Union
 
 ROOT = Path(__file__).resolve().parents[2]
 RELEASE_BUILD = "Build/Products/Release-iphonesimulator/PSCAL.app"
+MAC_RELEASE_BUILD = "Build/Products/Release/PSCAL.app"
 REPORTS = Path.home() / "Library/Logs/DiagnosticReports"
 DEVICES = Path.home() / "Library/Developer/CoreSimulator/Devices"
 HOOK = '[ -f "$HOME/smoke/auto.sh" ] && . "$HOME/smoke/auto.sh"'
@@ -2338,6 +2345,11 @@ KNOWN = {
 }
 
 
+# What the Mac app isn't asked: the simulator is given a place and leave to tell it, and a Mac would
+# put a question on the user's screen.
+NOT_ON_MAC = {"dev_location"}
+
+
 class SetupError(Exception):
     """The run could not be set up or the simulator refused a command."""
 
@@ -2368,23 +2380,25 @@ def simctl(*args: str, timeout: float = 300) -> subprocess.CompletedProcess:
         raise SetupError(f"simctl {args[0]} did not finish in {timeout:.0f} s") from None
 
 
-def find_app(given: Optional[str]) -> Tuple[Path, dict]:
+def find_app(given: Optional[str], mac: bool = False) -> Tuple[Path, dict]:
+    release, inside = (MAC_RELEASE_BUILD, "Contents/MacOS/PSCAL") if mac else (RELEASE_BUILD, "PSCAL")
     if given:
         app = Path(given).expanduser().resolve()
     else:
-        found = [ROOT / "build/DerivedData-ios-sim" / RELEASE_BUILD]
-        found += Path.home().glob(f"Library/Developer/Xcode/DerivedData/*/{RELEASE_BUILD}")
-        found = [path for path in found if (path / "PSCAL").exists()]
+        found = [ROOT / "build" / ("DerivedData-macos" if mac else "DerivedData-ios-sim") / release]
+        found += Path.home().glob(f"Library/Developer/Xcode/DerivedData/*/{release}")
+        found = [path for path in found if (path / inside).exists()]
         if not found:
-            raise SetupError("no Release simulator build found: build one (see ios/README.md) or pass --app")
-        app = max(found, key=lambda path: (path / "PSCAL").stat().st_mtime)
+            raise SetupError(f"no Release {'Mac' if mac else 'simulator'} build found: "
+                             "build one (see ios/README.md) or pass --app")
+        app = max(found, key=lambda path: (path / inside).stat().st_mtime)
     try:
-        with open(app / "Info.plist", "rb") as handle:
+        with open(app / ("Contents/Info.plist" if mac else "Info.plist"), "rb") as handle:
             info = plistlib.load(handle)
     except (OSError, plistlib.InvalidFileException) as error:
         raise SetupError(f"not an app bundle: {app}: {error}") from None
-    if "iPhoneSimulator" not in info.get("CFBundleSupportedPlatforms", []):
-        raise SetupError(f"not a simulator build: {app}")
+    if ("MacOSX" if mac else "iPhoneSimulator") not in info.get("CFBundleSupportedPlatforms", []):
+        raise SetupError(f"not a {'Mac' if mac else 'simulator'} build: {app}")
     return app, info
 
 
@@ -2490,12 +2504,15 @@ class Session:
         container = simctl("get_app_container", udid, self.bundle, "data")
         if container.returncode:
             raise SetupError(f"no app container: {container.stderr.strip()}")
-        self.home = Path(container.stdout.strip()) / "Documents/home"
-        self.smoke = self.home / "smoke"
+        self.set_up_home(Path(container.stdout.strip()) / "Documents/home", self.app)
+
+    def set_up_home(self, home: Path, resources: Path) -> None:
+        self.home = home
+        self.smoke = home / "smoke"
         self.home.mkdir(parents=True, exist_ok=True)
         # The app keeps an .exshrc that already exists, so write the one it would
         # seed on first launch, plus the hook.
-        skel = self.app / "etc/skel/.exshrc"
+        skel = resources / "etc/skel/.exshrc"
         # As an upgrade finds it: build 33's skeleton put the app's bin in PATH by the device's path,
         # and the launch rewrites that line (exshrc_migrated).
         rc = (skel.read_text() if skel.exists() else "").replace(
@@ -2523,8 +2540,7 @@ class Session:
 
     def run(self, lines: Sequence[str], timeout: float) -> Run:
         """Launch the app once with these lines after SETUP, on a clean smoke directory."""
-        udid = self.device.udid
-        simctl("terminate", udid, self.bundle)
+        self.terminate()
         shutil.rmtree(self.smoke, ignore_errors=True)
         self.smoke.mkdir(parents=True)
         for name, body in FIXTURES.items():
@@ -2541,21 +2557,30 @@ class Session:
         (records / "log/wtmp").write_text("\0" * WTMP_SEED_BYTES)
 
         before = set(REPORTS.glob("PSCAL-*.ips"))
-        launched = simctl("launch", udid, self.bundle)
-        if launched.returncode:
-            raise SetupError(f"launch failed: {launched.stderr.strip()}")
-        launched_pid = re.search(r":\s*(\d+)\s*$", launched.stdout)
-        if not launched_pid:
-            raise SetupError(f"no process id in simctl's answer: {launched.stdout.strip()}")
-        pid = int(launched_pid[1])
+        pid = self.launch()
         started = time.time()
         state = self._wait(pid, timeout)
         seconds = time.time() - started
         if state == "stalled":
             self._sample(pid)
-        simctl("terminate", udid, self.bundle)
+        self.terminate()
         # Reports land a little after the process goes.
         return Run(state, seconds, self._last_step(), self._new_crashes(before, 20 if state == "died" else 2))
+
+    def terminate(self) -> None:
+        simctl("terminate", self.device.udid, self.bundle)
+
+    def launch(self) -> int:
+        launched = simctl("launch", self.device.udid, self.bundle)
+        if launched.returncode:
+            raise SetupError(f"launch failed: {launched.stderr.strip()}")
+        launched_pid = re.search(r":\s*(\d+)\s*$", launched.stdout)
+        if not launched_pid:
+            raise SetupError(f"no process id in simctl's answer: {launched.stdout.strip()}")
+        return int(launched_pid[1])
+
+    def report_is_ours(self, report: Path) -> bool:
+        return report_is_for(report, self.device.udid)
 
     def _wait(self, pid: int, timeout: float) -> str:
         done = self.smoke / "AUTODONE"
@@ -2594,7 +2619,7 @@ class Session:
         deadline = time.time() + wait
         while True:
             new = [report for report in set(REPORTS.glob("PSCAL-*.ips")) - before
-                   if report_is_for(report, self.device.udid)]
+                   if self.report_is_ours(report)]
             if new or time.time() >= deadline:
                 return sorted(new)
             time.sleep(0.5)
@@ -2604,6 +2629,73 @@ class Session:
             return NOISE.sub("", (self.smoke / "res" / f"{name}.txt").read_text(errors="replace"))
         except OSError:
             return None
+
+
+class MacSession(Session):
+    """The Mac app on this Mac, with a folder of its own."""
+
+    def __init__(self, app: Path, info: dict) -> None:
+        super().__init__(app, info, None)
+        self.folder = Path()
+        self.pid: Optional[int] = None
+        self.pids: set = set()
+
+    def start(self, replace_installed: bool) -> None:
+        user = subprocess.run(["stat", "-f", "%Su", "/dev/console"], capture_output=True, text=True).stdout.strip()
+        if user != Path.home().name:
+            raise SetupError(f"the app needs a login at this Mac's screen, and that's {user or 'nobody'}")
+        self.folder = Path(tempfile.mkdtemp(prefix="smoke-mac-")).resolve()
+        self.set_up_home(self.folder / "Documents/home", self.app / "Contents/Resources")
+        (self.folder / "tmp").mkdir()  # iOS makes one beside Documents.
+
+    def finish(self, keep: bool) -> None:
+        self.terminate()
+        if keep:
+            print(f"kept: {self.folder}")
+        elif self.folder.name.startswith("smoke-mac-"):
+            shutil.rmtree(self.folder, ignore_errors=True)
+
+    def running(self) -> set:
+        listed = subprocess.run(["pgrep", "-f", str(self.app / "Contents/MacOS/PSCAL")], capture_output=True, text=True)
+        return {int(pid) for pid in listed.stdout.split()}
+
+    def launch(self) -> int:
+        others = self.running()
+        # The user's settings for the app are left out where they would change the run.
+        opened = subprocess.run(["open", "-g", "-n", "--env", f"PSCAL_MAC_FOLDER={self.folder}", str(self.app), "--args",
+                                 "-com.pscal.terminal.initialTabCount", "1",
+                                 "-com.pscal.terminal.runInitAsPid1OnFirstTab", "NO"], capture_output=True, text=True)
+        if opened.returncode:
+            raise SetupError(f"launch failed: {opened.stderr.strip()}")
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            new = self.running() - others
+            if new:
+                self.pid = min(new)
+                self.pids.add(self.pid)
+                return self.pid
+            time.sleep(0.1)
+        raise SetupError("the app did not start")
+
+    def terminate(self) -> None:
+        """As iOS ends an app, without notice."""
+        if self.pid is None:
+            return
+        try:
+            os.kill(self.pid, signal.SIGKILL)
+            deadline = time.time() + 10
+            while time.time() < deadline:
+                os.kill(self.pid, 0)
+                time.sleep(0.1)
+        except ProcessLookupError:
+            pass
+        self.pid = None
+
+    def report_is_ours(self, report: Path) -> bool:
+        try:
+            return json.loads(report.read_text(errors="replace").split("\n", 1)[1]).get("pid") in self.pids
+        except (OSError, IndexError, ValueError):
+            return True
 
 
 def script_lines(tests: Sequence[Tuple[str, str, Optional[str]]]) -> List[str]:
@@ -2714,7 +2806,9 @@ def parse_args() -> argparse.Namespace:
 --probe is for crashes: --probe 'for i in 1 2 3; do split -l 1 smoke/d.txt smoke/q.; cat smoke/q.aa >> {o} 2>&1; done'
 --bisect is for a test that fails only in a long run: --bisect awk_lt""",
     )
-    parser.add_argument("--app", help="the PSCAL.app to test (default: the newest Release simulator build)")
+    parser.add_argument("--platform", choices=("ios", "mac"), default="ios",
+                        help="the app in a simulator, or the Mac app on this Mac (default: %(default)s)")
+    parser.add_argument("--app", help="the PSCAL.app to test (default: the newest Release build for the platform)")
     parser.add_argument("--device", help="simulator UDID or name (default: a shut-down iPad or iPhone without the app, "
                                          "on the newest iOS)")
     parser.add_argument("--timeout", type=float, default=180, metavar="SECONDS",
@@ -2748,18 +2842,23 @@ def main() -> int:
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     session = None
     try:
-        app, info = find_app(args.app)
-        device = find_device(args.device, app)
-        built = time.strftime("%Y-%m-%d %H:%M", time.localtime((app / "PSCAL").stat().st_mtime))
+        mac = args.platform == "mac"
+        app, info = find_app(args.app, mac)
+        device = f"this Mac, macOS {platform.mac_ver()[0]}" if mac else find_device(args.device, app)
+        program = app / ("Contents/MacOS/PSCAL" if mac else "PSCAL")
+        built = time.strftime("%Y-%m-%d %H:%M", time.localtime(program.stat().st_mtime))
         print(f"app: {app} (build {info.get('CFBundleVersion')}, linked {built})\ndevice: {device}")
         start_web()
-        session = Session(app, info, device)
+        session = MacSession(app, info) if mac else Session(app, info, device)
         session.start(args.replace_installed)
         if args.probe:
             return run_probes(session, args.probe, args.timeout)
         if args.bisect:
             return run_bisect(session, args.bisect, args.timeout)
         tests = [BY_NAME[name] for name in named] if named else TESTS
+        if mac:
+            print(f"not asked of the Mac app: {', '.join(sorted(NOT_ON_MAC))}")
+            tests = [test for test in tests if test[0] not in NOT_ON_MAC]
         return run_tests(session, tests, args.timeout, args.verbose)
     except SetupError as error:
         print(f"error: {error}", file=sys.stderr)

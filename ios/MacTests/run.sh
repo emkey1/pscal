@@ -37,7 +37,8 @@ for name in "${cases[@]}"; do
     cp "${here}/cases/${name}.txt" "${dir}/script" || exit 2
     mkdir -p "${home}/mactest"
     rm -rf "${home}/mactest" && cp -R "${here}/files" "${home}/mactest" || exit 2
-    open -g -n --env PSCAL_MAC_SELFTEST="${dir}" --env PSCAL_MAC_FOLDER="${folder}" --stdout "${dir}/out" --stderr "${dir}/err" "${app}" || exit 2
+    open -g -n --env PSCAL_MAC_SELFTEST="${dir}" --env PSCAL_MAC_FOLDER="${folder}" \
+        --env TEST_SECRET=hostile --stdout "${dir}/out" --stderr "${dir}/err" "${app}" || exit 2
     pid=""
     for ((i = 0; i < 480; i++)); do
         grep -q 'DONE failures=' "${dir}/log" 2>/dev/null && break

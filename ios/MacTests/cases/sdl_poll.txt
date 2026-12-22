@@ -1,0 +1,13 @@
+# PollKeyAny and ReadKey with a window up.
+until 15 ⚡
+type cd mactest; pascal keypoll.pas
+key return
+until 10 polling
+sdl 5
+wait 0.5
+post d
+until 10 polled 100
+post s
+until 5 read s
+nosdl 5
+until 5 ⚡

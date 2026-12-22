@@ -24,3 +24,8 @@ until 15 c-done
 until 5 tried
 absent REACHED
 shot end
+# Nothing of the environment the app was opened from. run.sh puts TEST_SECRET there.
+type clear; env | grep -q hostile && echo lea''ked; echo env''-checked
+key return
+until 5 env-checked
+absent leaked
