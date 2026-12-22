@@ -103,7 +103,11 @@ struct TerminalView: View {
 //            .accessibilityLabel("Reset Terminal")
 
             Button {
+#if os(macOS)
+                MacSettingsWindow.show()
+#else
                 showingSettings = true
+#endif
             } label: {
                 Image(systemName: "textformat.size")
                     .font(.system(size: 16, weight: .semibold))

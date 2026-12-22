@@ -18,8 +18,20 @@ extension HtermTerminalController {
 final class TerminalWebView: WKWebView {
     var copyAction: (() -> Void)?
     var pasteAction: ((String) -> Void)?
+    /// Only while the page's find bar is open, which types into the page itself.
+    var takesKeyboard = false
 
-    override var acceptsFirstResponder: Bool { false }
+    override var acceptsFirstResponder: Bool { takesKeyboard }
+
+    /// WebKit makes its view first responder at each click in the page without asking the above,
+    /// and the terminal would be deaf from then on.
+    override func becomeFirstResponder() -> Bool {
+        guard !takesKeyboard else { return super.becomeFirstResponder() }
+        DispatchQueue.main.async { [weak self] in
+            (self?.superview as? HtermMacContainerView)?.requestKeyboardFocus()
+        }
+        return false
+    }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
@@ -31,7 +43,8 @@ final class TerminalWebView: WKWebView {
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = NSMenu()
         for (title, action) in [("Copy", #selector(HtermMacContainerView.copy(_:))),
-                                ("Paste", #selector(HtermMacContainerView.paste(_:)))] {
+                                ("Paste", #selector(HtermMacContainerView.paste(_:))),
+                                ("Select All", #selector(HtermMacContainerView.selectAll(_:)))] {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
             item.target = superview
             menu.addItem(item)
@@ -61,12 +74,19 @@ final class HtermMacContainerView: NSView, HtermTerminalDisplay {
     private var lastFocusToken = 0
     private var applicationCursor = false
     private var markedText = ""
-    private var keyEventBeingInterpreted = false
+    private let markedLabel = NSTextField(labelWithString: "")
+    /// The cursor's cell in this view, as the page last said.
+    private var cursorCell = NSRect(x: 8, y: 8, width: 8, height: 16)
+    /// The self-test uses one of its own, so as to leave the user's alone.
+    static var pasteboard = NSPasteboard.general
 
     init(controller: HtermTerminalController) {
         self.controller = controller
         super.init(frame: .zero)
         wantsLayer = true
+        markedLabel.isHidden = true
+        markedLabel.drawsBackground = true
+        markedLabel.lineBreakMode = .byClipping
         let center = NotificationCenter.default
         for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
             center.addObserver(self, selector: #selector(windowKeyStatusChanged(_:)), name: name, object: nil)
@@ -110,6 +130,9 @@ final class HtermMacContainerView: NSView, HtermTerminalDisplay {
             refreshPageFocus()
             showWebView()
         }
+        markedLabel.font = view.font
+        markedLabel.textColor = view.foregroundColor
+        markedLabel.backgroundColor = view.backgroundColor
         controller.applyStyle(font: view.font, foreground: view.foregroundColor, background: view.backgroundColor)
 
         if view.focusToken != lastFocusToken {
@@ -131,6 +154,7 @@ final class HtermMacContainerView: NSView, HtermTerminalDisplay {
             web.autoresizingMask = [.width, .height]
             controller.applyWebViewSettings()
             addSubview(web)
+            addSubview(markedLabel, positioned: .above, relativeTo: web)
             controller.scheduleGridMeasure()
         }
         reportHostSize()
@@ -209,6 +233,7 @@ final class HtermMacContainerView: NSView, HtermTerminalDisplay {
     }
 
     func requestKeyboardFocus() {
+        (controller.webView as? TerminalWebView)?.takesKeyboard = false
         focusWaiting = true
         honourFocusRequest()
     }
@@ -246,6 +271,8 @@ final class HtermMacContainerView: NSView, HtermTerminalDisplay {
     // MARK: Keyboard
 
     override func keyDown(with event: NSEvent) {
+        // WebKit hands on what the find bar had no use for, and that isn't for the program.
+        guard window?.firstResponder === self else { return }
         guard !event.modifierFlags.contains(.command) else {
             super.keyDown(with: event)
             return
@@ -262,6 +289,8 @@ final class HtermMacContainerView: NSView, HtermTerminalDisplay {
             deliver(interruptCallback, orSend: "\u{03}")
         case .suspend:
             deliver(suspendCallback, orSend: "\u{1A}")
+        case .scroll(let command):
+            controller.perform(command)
         case .compose:
             interpret(event)
         }
@@ -277,9 +306,18 @@ final class HtermMacContainerView: NSView, HtermTerminalDisplay {
     }
 
     private func interpret(_ event: NSEvent) {
-        keyEventBeingInterpreted = true
         interpretKeyEvents([event])
-        keyEventBeingInterpreted = false
+    }
+
+    // The menu's Bigger is Command and +, which needs Shift on many keyboards. Take it without.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+           event.charactersIgnoringModifiers == "=", window?.firstResponder === self {
+            let appearance = TerminalTabManager.shared.selectedTab.appearanceSettings
+            appearance.updatePointSize(appearance.pointSize + 1)
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
     }
 
     // Otherwise AppKit beeps for each key it finds no command for.
@@ -288,20 +326,67 @@ final class HtermMacContainerView: NSView, HtermTerminalDisplay {
     // MARK: Edit menu
 
     @objc func copy(_ sender: Any?) {
-        controller.copySelection()
+        controller.selectedText { text in
+            guard let text else { return }
+            Self.pasteboard.clearContents()
+            Self.pasteboard.setString(text, forType: .string)
+        }
     }
 
     @objc func paste(_ sender: Any?) {
-        guard let text = NSPasteboard.general.string(forType: .string), !text.isEmpty else { return }
+        guard let text = Self.pasteboard.string(forType: .string), !text.isEmpty else { return }
         pasteCallback?(text)
         controller.noteUserInput()
+    }
+
+    override func selectAll(_ sender: Any?) {
+        controller.perform(.selectAll)
+    }
+
+    func find() {
+        guard let web = controller.webView as? TerminalWebView, web.superview === self else { return }
+        web.takesKeyboard = true
+        window?.makeFirstResponder(web)
+        controller.perform(.find)
+    }
+
+    // MARK: Composed text
+
+    /// What an input method has so far, drawn over the cursor. The program gets none of it until
+    /// it's done.
+    private func showMarkedText() {
+        guard !markedText.isEmpty else {
+            markedLabel.isHidden = true
+            return
+        }
+        markedLabel.attributedStringValue = NSAttributedString(string: markedText, attributes: [
+            .underlineStyle: NSUnderlineStyle.single.rawValue,
+            .font: markedLabel.font ?? .monospacedSystemFont(ofSize: 14, weight: .regular),
+            .foregroundColor: markedLabel.textColor ?? .textColor,
+        ])
+        placeMarkedText()
+        markedLabel.isHidden = false
+        controller.cursorCell { [weak self] cell in
+            guard let self, let cell else { return }
+            // The page counts down from the top.
+            self.cursorCell = NSRect(x: cell.minX, y: self.bounds.height - cell.maxY, width: cell.width, height: cell.height)
+            self.placeMarkedText()
+            self.inputContext?.invalidateCharacterCoordinates()
+        }
+    }
+
+    private func placeMarkedText() {
+        let size = markedLabel.intrinsicContentSize
+        let width = min(size.width, bounds.width)
+        markedLabel.frame = NSRect(x: min(cursorCell.minX, bounds.width - width), y: cursorCell.minY,
+                                   width: width, height: max(size.height, cursorCell.height))
     }
 }
 
 extension HtermMacContainerView: NSMenuItemValidation {
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         if menuItem.action == #selector(paste(_:)) {
-            return NSPasteboard.general.string(forType: .string) != nil
+            return Self.pasteboard.string(forType: .string) != nil
         }
         return true
     }
@@ -311,6 +396,7 @@ extension HtermMacContainerView: NSMenuItemValidation {
 extension HtermMacContainerView: @preconcurrency NSTextInputClient {
     func insertText(_ string: Any, replacementRange: NSRange) {
         markedText = ""
+        showMarkedText()
         let text = (string as? NSAttributedString)?.string ?? (string as? String) ?? ""
         guard !text.isEmpty else { return }
         deliverInput(text.replacingOccurrences(of: "\n", with: "\r"))
@@ -318,10 +404,12 @@ extension HtermMacContainerView: @preconcurrency NSTextInputClient {
 
     func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
         markedText = (string as? NSAttributedString)?.string ?? (string as? String) ?? ""
+        showMarkedText()
     }
 
     func unmarkText() {
         markedText = ""
+        showMarkedText()
         inputContext?.discardMarkedText()
     }
 
@@ -340,8 +428,7 @@ extension HtermMacContainerView: @preconcurrency NSTextInputClient {
 
     func firstRect(forCharacterRange range: NSRange, actualRange: NSRangePointer?) -> NSRect {
         guard let window else { return .zero }
-        // Where the page's cursor is isn't known here, so candidates open at the bottom left.
-        return window.convertToScreen(convert(NSRect(x: 8, y: 8, width: 1, height: 16), to: nil))
+        return window.convertToScreen(convert(cursorCell, to: nil))
     }
 
     func characterIndex(for point: NSPoint) -> Int { 0 }

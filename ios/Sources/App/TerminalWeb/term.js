@@ -366,6 +366,60 @@ x-row {
         term.copySelectionToClipboard();
       },
 
+      // The rest of what follows is for the Mac's menus and keyboard.
+      selectionText() {
+        return term.getSelectionText() || '';
+      },
+
+      // hterm's own selectAll throws when the last row is on the screen: it then takes the row's
+      // number for the row.
+      selectAll() {
+        const last = term.getRowCount() - 1;
+        let firstRow = port.topFold_.nextSibling;
+        if (firstRow.rowIndex !== 0) {
+          while (port.topFold_.previousSibling) {
+            port.topFold_.previousSibling.remove();
+          }
+          firstRow = port.fetchRowNode_(0);
+          port.rowNodes_.insertBefore(firstRow, port.topFold_);
+          port.syncRowNodesDimensions_();
+        }
+        let lastRow = port.bottomFold_.previousSibling;
+        if (lastRow.rowIndex !== last) {
+          while (port.bottomFold_.nextSibling) {
+            port.bottomFold_.nextSibling.remove();
+          }
+          lastRow = port.fetchRowNode_(last);
+          port.rowNodes_.appendChild(lastRow);
+        }
+        const selection = iframeDocument.getSelection();
+        selection.collapse(firstRow, 0);
+        selection.extend(lastRow, lastRow.childNodes.length);
+        port.selection.sync();
+      },
+
+      // Where the cursor is drawn, in the page's own points.
+      cursorRect() {
+        const rect = term.cursorNode_.getBoundingClientRect();
+        return [rect.left, rect.top, port.characterSize.width, port.characterSize.height];
+      },
+
+      scrollPages(pages) {
+        if (pages < 0) {
+          term.scrollPageUp();
+        } else {
+          term.scrollPageDown();
+        }
+      },
+
+      scrollToTop() {
+        term.scrollHome();
+      },
+
+      find() {
+        term.findBar.display();
+      },
+
       releaseMemory(keepRows) {
         const keep = (typeof keepRows === 'number' && keepRows > 0) ? Math.floor(keepRows) : 0;
         const before = term.scrollbackRows_.length;
@@ -463,6 +517,20 @@ x-row {
     port.onTouch = (event) => {
       Object.defineProperty(event, 'defaultPrevented', {value: true});
     };
+
+    // The keyboard goes back to the terminal when the find bar closes.
+    const closeFindBar = term.findBar.close;
+    term.findBar.close = function () {
+      closeFindBar.apply(this, arguments);
+      post('focus');
+    };
+
+    // So does a click elsewhere in the page while it's open.
+    iframeDocument.addEventListener('mousedown', (event) => {
+      if (term.findBar.isVisible && !term.findBar.findBar_.contains(event.target)) {
+        post('focus');
+      }
+    }, true);
 
     // hterm makes the screen editable so that browsers show a virtual keyboard, and the
     // keyboard here is native. The blur and focus put the new setting in force.

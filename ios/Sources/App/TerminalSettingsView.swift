@@ -102,6 +102,10 @@ struct TerminalSettingsView: View {
                     .accessibilityHidden(true)
                 }
 
+#if os(macOS)
+                MacKeyboardSettings()
+#endif
+
                 Section(header: Text("Tab Name")) {
                     TextField(
                         "Tab name",

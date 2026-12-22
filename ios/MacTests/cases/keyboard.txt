@@ -1,0 +1,60 @@
+# Keys as xterm sends them, Option as Meta, input methods, and looking back through the output.
+until 15 ⚡
+type cat -v
+key return
+wait 0.5
+key opt-b
+key ropt-b
+key return
+until 5 ^[bb
+key shift-f5
+key ctrl-right
+key f1
+key return
+until 5 ^[[15;2~^[[1;5C^[OP
+insert é漢😀
+key return
+wait 0.5
+mark にほん
+wait 0.3
+caret 0 7
+shot marked
+insert 日本
+key return
+wait 0.3
+key ctrl-c
+until 5 ⚡
+type clear; for i in $(seq 200); do echo line-$i; done; echo fin''ished
+key return
+until 10 finished
+absent line-20 
+js term.scrollPort_.isScrolledEnd => true
+key shift-pageup
+wait 0.3
+js term.scrollPort_.isScrolledEnd => false
+key shift-end
+wait 0.3
+js term.scrollPort_.isScrolledEnd => true
+menu Scroll to Top
+wait 0.3
+js term.scrollPort_.getTopRowIndex() => 0
+type x
+wait 0.3
+js term.scrollPort_.isScrolledEnd => true
+key delete
+wait 0.3
+wheel 300
+wait 0.5
+js term.scrollPort_.isScrolledEnd => false
+shot scrolled
+menu Clear Scrollback
+wait 0.3
+js term.scrollbackRows_.length => 0
+type seq 200 | less
+key return
+wait 1
+wheel -200
+wait 0.5
+shot less
+type q
+until 5 ⚡

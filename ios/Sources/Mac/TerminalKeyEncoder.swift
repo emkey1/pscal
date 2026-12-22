@@ -10,6 +10,8 @@ enum TerminalKeyEncoder {
         case send(String)
         case interrupt
         case suspend
+        /// Shift with Page Up, Page Down, Home or End looks back through the output, as in xterm.
+        case scroll(HtermTerminalController.PageCommand)
         /// Text the input system should compose: accents, input methods, plain typing.
         case compose
     }
@@ -19,18 +21,23 @@ enum TerminalKeyEncoder {
                characters: event.characters ?? "",
                charactersIgnoringModifiers: event.charactersIgnoringModifiers ?? "",
                modifiers: event.modifierFlags,
-               applicationCursor: applicationCursor)
+               applicationCursor: applicationCursor,
+               optionAsMeta: OptionAsMeta.current)
     }
 
     static func action(keyCode: UInt16,
                        characters: String,
                        charactersIgnoringModifiers bare: String,
                        modifiers: NSEvent.ModifierFlags,
-                       applicationCursor: Bool) -> Action {
+                       applicationCursor: Bool,
+                       optionAsMeta: OptionAsMeta = .left) -> Action {
         let shift = modifiers.contains(.shift)
         let control = modifiers.contains(.control)
         let option = modifiers.contains(.option)
 
+        if shift, !control, !option, let command = scrollCommand(bare) {
+            return .scroll(command)
+        }
         if let special = specialKey(bare) {
             return .send(sequence(for: special, shift: shift, control: control, option: option,
                                   applicationCursor: applicationCursor))
@@ -58,13 +65,23 @@ enum TerminalKeyEncoder {
             return .send((option ? "\u{1B}" : "") + String(code))
         }
 
-        // The left Option key is Meta, as on iPad. The right one still types what the layout
-        // has on it, which on many keyboards includes @, [ and |.
-        if option, isLeftOption(modifiers), let scalar = bare.unicodeScalars.first,
+        // The left Option key is Meta, as on iPad, unless the user has chosen otherwise. The right
+        // one still types what the layout has on it, which on many keyboards includes @, [ and |.
+        if option, optionAsMeta == .both || (optionAsMeta == .left && isLeftOption(modifiers)), let scalar = bare.unicodeScalars.first,
            scalar.isASCII, scalar.value >= 0x20, scalar.value != 0x7F {
             return .send("\u{1B}" + String(scalar))
         }
         return .compose
+    }
+
+    private static func scrollCommand(_ bare: String) -> HtermTerminalController.PageCommand? {
+        switch bare.unicodeScalars.first.map({ Int($0.value) }) {
+        case NSPageUpFunctionKey: return .pageUp
+        case NSPageDownFunctionKey: return .pageDown
+        case NSHomeFunctionKey: return .scrollToTop
+        case NSEndFunctionKey: return .scrollToBottom
+        default: return nil
+        }
     }
 
     private static func isLeftOption(_ modifiers: NSEvent.ModifierFlags) -> Bool {

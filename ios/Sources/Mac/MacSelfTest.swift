@@ -204,6 +204,59 @@ enum MacSelfTest {
             func good() -> Bool { parts[0] == "hostuntil" ? hostText.contains(bits[1]) : hostStatus == Int32(bits[1]) }
             while Date() < end, !good() { await pause(0.05) }
             check(good(), line + (good() ? "" : " status \(String(describing: hostStatus))\n" + hostText))
+        case "clip": // Puts text on the test's own clipboard, or with ? says what must be on it.
+            if argument.hasPrefix("?") {
+                let want = argument.dropFirst().trimmingCharacters(in: .whitespaces)
+                await pause(0.3)
+                let got = HtermMacContainerView.pasteboard.string(forType: .string) ?? "(nothing)"
+                check(want.isEmpty ? got == "(nothing)" : got.contains(want), "clip has \(got.prefix(300).debugDescription), want \(want)")
+            } else {
+                HtermMacContainerView.pasteboard.clearContents()
+                if !argument.isEmpty {
+                    HtermMacContainerView.pasteboard.setString(argument.replacingOccurrences(of: "\\n", with: "\n"), forType: .string)
+                }
+            }
+        case "drag": // From one cell to another, as "column row column row", from 0.
+            let cell = argument.split(separator: " ").compactMap { Double($0) }
+            if cell.count == 4 { await drag(cell) }
+        case "wheel":
+            wheel(Int32(argument) ?? 0)
+        case "mark":
+            terminal?.setMarkedText(argument, selectedRange: NSRange(location: 0, length: 0),
+                                    replacementRange: NSRange(location: NSNotFound, length: 0))
+        case "insert":
+            terminal?.insertText(argument, replacementRange: NSRange(location: NSNotFound, length: 0))
+        case "caret": // The input method is told a place on the row and column given.
+            let cell = argument.split(separator: " ").compactMap { Double($0) }
+            if cell.count == 2, let terminal, let window, let size = await cellSize() {
+                let rect = terminal.convert(window.convertFromScreen(terminal.firstRect(forCharacterRange: NSRange(), actualRange: nil)), from: nil)
+                let column = rect.minX / size.width, row = (terminal.bounds.height - rect.maxY) / size.height
+                check(abs(column - cell[0]) < 1 && abs(row - cell[1]) < 1, "caret at \(column) \(row), want \(argument)")
+            }
+        case "command":
+            press(argument, keyCode: 0xFF, flags: .command)
+        case "find":
+            window?.firstResponder.map { log("find typed into \(type(of: $0))") }
+            for character in argument { press(String(character), keyCode: 0xFF); await pause(0.05) }
+        case "js": // An expression in the page and what it must come to.
+            let bits = argument.components(separatedBy: " => ")
+            guard bits.count == 2, let web else { return }
+            let got: String = await withCheckedContinuation { done in
+                web.evaluateJavaScript("String(\(bits[0]))") { value, error in
+                    done.resume(returning: (value as? String) ?? String(describing: error))
+                }
+            }
+            check(got == bits[1], "\(bits[0]) is \(got), want \(bits[1])")
+        case "settings":
+            if let shown = MacSettingsWindow.window, shown.isVisible, let view = shown.contentView,
+               let folder, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                view.cacheDisplay(in: view.bounds, to: bitmap)
+                try? bitmap.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent(argument + ".png"))
+                log("ok: settings \(shown.title)")
+                shown.close()
+            } else {
+                check(false, "settings window")
+            }
         case "quit":
             NSApp.terminate(nil)
         default:
@@ -218,7 +271,10 @@ enum MacSelfTest {
     private static func key(_ name: String) {
         var flags: NSEvent.ModifierFlags = []
         var rest = name
-        for (prefix, flag) in [("ctrl-", NSEvent.ModifierFlags.control), ("opt-", .option), ("shift-", .shift)]
+        // Which side an Option key is on is in the low bits.
+        let left = NSEvent.ModifierFlags(rawValue: NSEvent.ModifierFlags.option.rawValue | UInt(NX_DEVICELALTKEYMASK))
+        let right = NSEvent.ModifierFlags(rawValue: NSEvent.ModifierFlags.option.rawValue | UInt(NX_DEVICERALTKEYMASK))
+        for (prefix, flag) in [("ctrl-", NSEvent.ModifierFlags.control), ("ropt-", right), ("opt-", left), ("shift-", .shift)]
         where rest.hasPrefix(prefix) {
             rest.removeFirst(prefix.count)
             flags.insert(flag)
@@ -227,6 +283,8 @@ enum MacSelfTest {
         let named: [String: (String, UInt16)] = [
             "return": ("\r", 36), "tab": ("\t", 48), "escape": ("\u{1B}", 53), "delete": ("\u{7F}", 51),
             "up": (function(NSUpArrowFunctionKey), 126), "down": (function(NSDownArrowFunctionKey), 125),
+            "pageup": (function(NSPageUpFunctionKey), 116), "pagedown": (function(NSPageDownFunctionKey), 121),
+            "home": (function(NSHomeFunctionKey), 115), "end": (function(NSEndFunctionKey), 119),
             "left": (function(NSLeftArrowFunctionKey), 123), "right": (function(NSRightArrowFunctionKey), 124),
         ]
         if let (text, code) = named[rest] {
@@ -252,6 +310,54 @@ enum MacSelfTest {
                 window.sendEvent(event)
             }
         }
+    }
+
+    private static var terminal: HtermMacContainerView? { PscalMacAppDelegate.terminalInFront }
+
+    private static func cellSize() async -> NSSize? {
+        guard let web else { return nil }
+        return await withCheckedContinuation { done in
+            web.evaluateJavaScript("exports.getCharacterSize()") { value, _ in
+                let side = (value as? [NSNumber] ?? []).map(\.doubleValue)
+                done.resume(returning: side.count == 2 ? NSSize(width: side[0], height: side[1]) : nil)
+            }
+        }
+    }
+
+    private static func drag(_ cell: [Double]) async {
+        guard let terminal, let window, let size = await cellSize() else { return }
+        func place(_ column: Double, _ row: Double) -> NSPoint {
+            terminal.convert(NSPoint(x: (column + 0.1) * size.width + 2,
+                                     y: terminal.bounds.height - (row + 0.5) * size.height - 2), to: nil)
+        }
+        let from = place(cell[0], cell[1]), to = place(cell[2], cell[3])
+        let steps = 8
+        for step in 0...(steps + 1) {
+            let part = min(1, Double(step) / Double(steps))
+            let type: NSEvent.EventType = step == 0 ? .leftMouseDown : step > steps ? .leftMouseUp : .leftMouseDragged
+            if let event = NSEvent.mouseEvent(with: type, location: NSPoint(x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part),
+                                              modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                              windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                                              clickCount: 1, pressure: step > steps ? 0 : 1) {
+                // Not through the window, which keeps a click for itself while the app is behind.
+                switch type {
+                case .leftMouseDown: web?.mouseDown(with: event)
+                case .leftMouseUp: web?.mouseUp(with: event)
+                default: web?.mouseDragged(with: event)
+                }
+            }
+            await pause(0.03)
+        }
+    }
+
+    private static func wheel(_ lines: Int32) {
+        guard let web, let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: lines, wheel2: 0, wheel3: 0),
+              let window, let screen = NSScreen.screens.first else { return }
+        // Over the middle of the window, counted from the top of the screen.
+        // The event has no window, so what it calls the screen is taken for the window.
+        event.location = CGPoint(x: window.frame.width / 2, y: screen.frame.maxY - window.frame.height / 2)
+        guard let scroll = NSEvent(cgEvent: event) else { return }
+        web.scrollWheel(with: scroll)
     }
 
     private static func check(_ good: Bool, _ what: String) {
@@ -302,6 +408,12 @@ enum MacSelfTest {
             menu.update()
             for (index, item) in menu.items.enumerated() {
                 if item.title == title {
+                    // Items like Copy go to the first responder of the key window, and an app
+                    // started in the background has none.
+                    if item.target == nil, let action = item.action, NSApp.keyWindow == nil,
+                       let responder = window?.firstResponder, responder.tryToPerform(action, with: item) {
+                        return true
+                    }
                     menu.performActionForItem(at: index)
                     return true
                 }

@@ -20,6 +20,13 @@ extern "C" const char *PSCALPlatformContainerRoot(void) {
         NSString *support = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory,
                                                                 NSUserDomainMask, YES).firstObject;
         NSString *own = [support stringByAppendingPathComponent:@"PSCAL"];
+        // A test's own folder, so that it leaves the user's alone.
+        const char *given = getenv("PSCAL_MAC_FOLDER");
+        char resolved[PATH_MAX];
+        if (given && given[0] == '/' && realpath(given, resolved) &&
+            ![@(resolved) isEqualToString:NSHomeDirectory().stringByResolvingSymlinksInPath]) {
+            own = @(resolved);
+        }
         NSError *error = nil;
         if (own.length == 0 ||
             ![NSFileManager.defaultManager createDirectoryAtPath:[own stringByAppendingPathComponent:@"Documents"]

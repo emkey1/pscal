@@ -430,6 +430,23 @@ final class TerminalTabManager: ObservableObject {
         selectedId = tab.id
     }
 
+#if os(macOS)
+    /// The page of the tab in front.
+    var selectedController: HtermTerminalController? {
+        switch selectedTab.kind {
+        case .shell(let runtime): return runtime.ensureHtermController()
+        case .shellSession(let session), .ssh(let session): return session.htermController
+        case .sdl: return nil
+        }
+    }
+
+    /// The tab `offset` places along, round the ends.
+    func selectTab(offset: Int) {
+        guard let index = tabs.firstIndex(where: { $0.id == selectedId }) else { return }
+        selectedId = tabs[(index + offset + tabs.count) % tabs.count].id
+    }
+#endif
+
     func scrollSelectedToBottom() {
         switch selectedTab.kind {
         case .shell(let runtime):

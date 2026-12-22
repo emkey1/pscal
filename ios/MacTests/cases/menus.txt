@@ -1,0 +1,41 @@
+# Font size, the Settings window, tabs from the menu, and the window's size.
+until 15 ⚡
+js term.getFontSize() => 14
+menu Bigger
+wait 0.5
+js term.getFontSize() => 15
+command =
+wait 0.5
+js term.getFontSize() => 16
+menu Smaller
+menu Default Size
+wait 0.5
+js term.getFontSize() => 14
+menu Settings…
+wait 1
+settings settings
+menu New Tab
+wait 2
+type tty
+key return
+until 5 pts/1
+menu Show Next Tab
+wait 1
+type echo first''-tab; tty
+key return
+until 5 first-tab
+absent pts/1
+menu Show Previous Tab
+wait 1
+until 5 pts/1
+menu Tab 1
+wait 1
+until 5 first-tab
+type stty size
+key return
+resize 700 420
+wait 1
+type clear; stty size; echo $COLUMNS $LINES; echo si''zed
+key return
+until 5 sized
+shot resized

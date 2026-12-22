@@ -16,6 +16,10 @@ struct PscalMacApp: App {
         }
         .defaultSize(width: 960, height: 640)
         .commands {
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") { MacSettingsWindow.show() }
+                    .keyboardShortcut(",")
+            }
             CommandGroup(replacing: .newItem) {
                 Button("New Tab") { _ = TerminalTabManager.shared.openShellTab() }
                     .keyboardShortcut("t")
@@ -26,17 +30,65 @@ struct PscalMacApp: App {
                     NSWorkspace.shared.open(AppPaths.documents.appendingPathComponent("home", isDirectory: true))
                 }
             }
+            CommandGroup(after: .textEditing) {
+                Button("Find…") { PscalMacAppDelegate.terminalInFront?.find() }
+                    .keyboardShortcut("f")
+            }
+            CommandGroup(before: .toolbar) {
+                Button("Bigger") { changeFontSize(by: 1) }
+                    .keyboardShortcut("+")
+                Button("Smaller") { changeFontSize(by: -1) }
+                    .keyboardShortcut("-")
+                Button("Default Size") { appearance.updatePointSize(14) }
+                    .keyboardShortcut("0")
+                Divider()
+                Button("Scroll to Top") { page(.scrollToTop) }
+                    .keyboardShortcut(.home)
+                Button("Scroll to Bottom") { page(.scrollToBottom) }
+                    .keyboardShortcut(.end)
+                Button("Clear Scrollback") { page(.clearScrollback) }
+                    .keyboardShortcut("k")
+                Divider()
+            }
+            CommandGroup(before: .windowList) {
+                Button("Show Next Tab") { TerminalTabManager.shared.selectTab(offset: 1) }
+                    .keyboardShortcut("]", modifiers: [.command, .shift])
+                Button("Show Previous Tab") { TerminalTabManager.shared.selectTab(offset: -1) }
+                    .keyboardShortcut("[", modifiers: [.command, .shift])
+                ForEach(1..<10) { number in
+                    Button("Tab \(number)") { TerminalTabManager.shared.selectTab(number: number) }
+                        .keyboardShortcut(KeyEquivalent(Character(String(number))))
+                }
+                Divider()
+            }
         }
+    }
+
+    private var appearance: TerminalTabAppearanceSettings { TerminalTabManager.shared.selectedTab.appearanceSettings }
+
+    private func changeFontSize(by points: CGFloat) {
+        appearance.updatePointSize(appearance.pointSize + points)
+    }
+
+    private func page(_ command: HtermTerminalController.PageCommand) {
+        TerminalTabManager.shared.selectedController?.perform(command)
     }
 }
 
 final class PscalMacAppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSWindow.allowsAutomaticWindowTabbing = false
+        // A key held down repeats, as an editor in a terminal needs, and doesn't offer accents.
+        UserDefaults.standard.register(defaults: ["ApplePressAndHoldEnabled": false])
         openInitialTabs()
 #if DEBUG
         MacSelfTest.startIfAsked()
 #endif
+    }
+
+    /// The terminal that's showing, whether or not it has the keyboard.
+    @MainActor static var terminalInFront: HtermMacContainerView? {
+        TerminalTabManager.shared.selectedController?.webView.superview as? HtermMacContainerView
     }
 
     /// The tabs beyond the first that the user has set to open at launch.

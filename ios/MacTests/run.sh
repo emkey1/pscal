@@ -4,8 +4,8 @@
 #   ios/MacTests/run.sh [--app PSCAL.app] [--work DIR] [case...]
 #
 # Each case is a cases/*.txt, run in a fresh launch behind whatever is on the screen. It needs a
-# login session with a display, and no permissions. The app's folder is the real one, with a
-# directory `mactest` in its home that is made again for each case.
+# login session with a display, and no permissions. The app's folder is DIR/folder, so the
+# user's own is left alone, with a directory `mactest` in its home made again for each case.
 # What a case leaves (log, pictures, the screen's text) is in DIR. Exit status: 0 all passed.
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -27,7 +27,8 @@ work="$(cd "${work}" && pwd)"
 if [ ${#cases[@]} -eq 0 ]; then
     for file in "${here}"/cases/*.txt; do cases+=("$(basename "${file}" .txt)"); done
 fi
-home="${HOME}/Library/Application Support/PSCAL/Documents/home"
+folder="${work}/folder"
+home="${folder}/Documents/home"
 
 failed=0
 for name in "${cases[@]}"; do
@@ -36,7 +37,7 @@ for name in "${cases[@]}"; do
     cp "${here}/cases/${name}.txt" "${dir}/script" || exit 2
     mkdir -p "${home}/mactest"
     rm -rf "${home}/mactest" && cp -R "${here}/files" "${home}/mactest" || exit 2
-    open -g -n --env PSCAL_MAC_SELFTEST="${dir}" --stdout "${dir}/out" --stderr "${dir}/err" "${app}" || exit 2
+    open -g -n --env PSCAL_MAC_SELFTEST="${dir}" --env PSCAL_MAC_FOLDER="${folder}" --stdout "${dir}/out" --stderr "${dir}/err" "${app}" || exit 2
     pid=""
     for ((i = 0; i < 480; i++)); do
         grep -q 'DONE failures=' "${dir}/log" 2>/dev/null && break

@@ -898,6 +898,42 @@ final class HtermTerminalController: NSObject {
         }
     }
 
+#if os(macOS)
+    enum PageCommand: String {
+        case selectAll = "selectAll()"
+        case pageUp = "scrollPages(-1)"
+        case pageDown = "scrollPages(1)"
+        case scrollToTop = "scrollToTop()"
+        case scrollToBottom = "scrollToBottom()"
+        case clearScrollback = "clearScrollback()"
+        case find = "find()"
+    }
+
+    func perform(_ command: PageCommand) {
+        if isLoaded {
+            callPage("exports.\(command.rawValue)")
+        }
+    }
+
+    /// The selected text, or nil if there is none.
+    @MainActor
+    func selectedText(_ done: @escaping @MainActor (String?) -> Void) {
+        webView.evaluateJavaScript("exports.selectionText()") { value, _ in
+            let text = value as? String ?? ""
+            done(text.isEmpty ? nil : text)
+        }
+    }
+
+    /// The cell the cursor is in, from the web view's top left.
+    @MainActor
+    func cursorCell(_ done: @escaping @MainActor (CGRect?) -> Void) {
+        webView.evaluateJavaScript("exports.cursorRect()") { value, _ in
+            let side = (value as? [NSNumber] ?? []).map { CGFloat($0.doubleValue) }
+            done(side.count == 4 ? CGRect(x: side[0], y: side[1], width: side[2], height: side[3]) : nil)
+        }
+    }
+#endif
+
     func movePageScrollTop(_ top: CGFloat) {
         guard top.isFinite else { return }
         // Goes out whatever the load state, and a page that isn't there just fails.

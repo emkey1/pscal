@@ -1,0 +1,66 @@
+# Selecting with the mouse, copy, paste, Select All and Find. The clipboard is the test's own.
+until 15 ⚡
+clip
+type clear; echo alpha beta gamma; seq 100; echo omega
+key return
+until 5 omega
+menu Copy
+clip ?
+drag 0 2 3 3
+shot selected
+type echo still''-here
+key return
+until 5 still-here
+drag 0 2 3 3
+wait 0.3
+menu Copy
+wait 0.3
+js term.getSelectionText().length > 2 => true
+menu Select All
+wait 0.3
+menu Copy
+clip ?alpha beta gamma
+clip ?omega
+clip echo pas''ted-$((1+1))
+menu Paste
+wait 0.3
+key return
+until 5 pasted-2
+clip echo one''-a\necho two''-b\n
+menu Paste
+wait 0.5
+key return
+until 5 two-b
+until 1 one-a
+type cat -v
+key return
+wait 0.5
+clip x	y
+menu Paste
+key return
+until 5 x
+key ctrl-c
+until 5 ⚡
+type seq 50
+key return
+wait 0.5
+menu Find…
+wait 0.3
+find 37
+wait 0.8
+shot find
+js term.findBar.isVisible => true
+drag 0 20 0 20
+wait 0.3
+type echo cli''cked
+key return
+until 5 clicked
+absent 37echo
+menu Find…
+wait 0.3
+key escape
+wait 0.5
+js term.findBar.isVisible => false
+type echo ba''ck
+key return
+until 5 back
