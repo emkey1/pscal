@@ -20,6 +20,7 @@ this is the plan to work from. Planning only; no code has changed. Checked again
 | 10 | Workspace in the first Mac release? | **Yes**: no Mac release without Workspace |
 | 11 | Oldest macOS | **macOS 13 Ventura** |
 | 12 | Developer ID certificate | **Yes**: the owner sets it up when distribution comes |
+| 13 | Compiler education (added 2026-12-22) | **Yes**: an integrated disassembler, and tools that show each step from source code to bytecode to execution (section 2, "Code Explorer") |
 
 ## Summary
 
@@ -177,6 +178,43 @@ file touches UIKit:
 - Ports one applet at a time, but the first Mac release waits for all of them
   (decision 10). Work on it starts in phase 2, once the window and theme
   plumbing from phase 1 exists, and runs beside the other phases.
+
+### Code Explorer: from source to running bytecode (decision 13)
+
+PSCAL is a compiler education tool at heart, so the app shows the whole
+pipeline and not only its output. One window, linked panes, one program:
+
+| Pane | Shows | What exists today | What is missing |
+|---|---|---|---|
+| Source | the file, with the selected range marked | — | an editor or read-only view with line and column marks |
+| Tokens | the lexer's output | the lexers' `Token` has type, line and column | no frontend has a token dump |
+| Syntax tree | the AST, as an outline and as a drawn tree | `--dump-ast-json` in pascal, clike, rea and exsh | the JSON has no line or column, so a node can't be linked to its source |
+| Types and rewrites | the tree after semantic analysis and after the optimizer | the JSON's `var_type_annotated`; rea's `--dump-rewrite` | one dump per step, so two steps can be compared |
+| Bytecode | the disassembler: offset, bytes, mnemonic, operands, constants, globals | `--dump-bytecode-only`, `pscald`, `pscald --emit-asm`; `BytecodeChunk.lines` and `file_spans` give each byte its source line | text only; the app needs it as data |
+| As loaded | the same code after linking and load-time fusion | — | a before/after dump, since the VM runs fused instructions |
+| Execution | step, step over, run to a line or offset, run slowly; the value stack, call frames, locals and globals, changes marked | `--vm-trace-head=N`, which prints offset, opcode number and stack depth to stderr | a stepping hook with real values, and pausing |
+
+- **Everything is linked.** Selecting a source line marks its tokens, tree nodes
+  and instructions, and the other way round. While stepping, the current
+  instruction and its source line are marked together.
+- **The data comes from the compiler, never from parsing its text output.**
+  pscal-core gets one structured export (JSON, versioned) for tokens, trees and
+  bytecode, used by the app and by a command-line flag, so it can be tested
+  without a UI and other tools can read it. `dumpASTJSON` keeps its present
+  format, because `pscaljson2bc` reads it: line and column go in as added fields.
+- **Stepping must cost nothing when it's off.** The dispatch loop already tests
+  `trace_head_instructions` before each instruction, and fusion already turns
+  itself off while it is set. The step hook goes behind that same test. A paused
+  VM waits on its own thread, where Ctrl-C, `kill` and closing the tab still end
+  it. Because stepping turns fusion off, the Execution pane follows the
+  "Bytecode" listing, not "As loaded".
+- **The UI is SwiftUI with no AppKit or UIKit types**, so the iPad can get the
+  same window. Opened from the menu bar, from a file in Workspace, or by a shell
+  command in a VM tab.
+- Languages: Pascal, CLike and Rea first, then Aether (its own parser builds the
+  same AST, `ast_parser.c`), then exsh.
+- Editing a program as assembly and running it (`pscalasm`) fits the same window
+  later; it isn't in the first version.
 
 ## 3. Runtime layer
 
@@ -348,6 +386,7 @@ beside the other phases, rather than coming last.
 | 4 | **Other windows**: editor window, ssh windows, `mount` picker via `NSOpenPanel` and bookmarks, diagnostics | ssh and editor UI tests pass | 1–2 weeks |
 | 5 | **Host shell tab** (direct-download build only) | its UI test passes; no stray signals in the VM tabs | 1 week |
 | W | **Workspace track**, from phase 2 on: controller, window view, applet kit, then the applets one by one (smallest first, File Manager and MotePad last); `workspace_test.py` on the Mac | `workspace_test.py` passes on the Mac | 8–12 weeks |
+| E | **Code Explorer track** (decision 13): E1, the structured export and its command-line flag, with tests, for tokens, trees with positions, and bytecode, after phase 1; E2, the window with the linked static panes, after phase 2; E3, the VM step hook and the Execution pane | for one sample program per language, selecting a line marks its tokens, nodes and instructions; stepping it to the end gives the same output as running it; VM benchmarks unchanged with stepping off | 5–8 weeks |
 | 6 | **Distribution**: Developer ID certificate (owner), signing, notarization and `.dmg` in the release script; sandboxed App Store build without the host shell tab; Mac build added to the iOS app's App Store record | a notarized download opens with no warning; App Store Connect accepts a Mac build | 1 week |
 | 7 | **Release gate**: full Mac smoke, Workspace and key tests on arm64 and under Rosetta; TestFlight for Mac | owner's hands-on review passes | 1–2 weeks |
 | — | **Internal test build** (phases 1–5) | | **about 8–10 weeks** |
@@ -371,7 +410,9 @@ Working alongside the iOS App Store submission (decision 9):
 
 ## 9. Open questions
 
-None for the owner at the moment; every question so far is answered in the
+Decision 13 came after the phases were drawn up. This plan reads it as part of
+the first Mac release, with the iPad getting the same window afterwards; the
+owner can still change either. Every other question so far is answered in the
 table at the top. The phase 1 spikes may raise new ones (SDL under an
 app-owned run loop, the host shell beside VM threads), and they'll come back
 here.
