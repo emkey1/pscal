@@ -329,6 +329,10 @@ struct TerminalSettingsView: View {
                         LicencesView()
                     }
                     .accessibilityHint("Shows the licences of PSCAL and the software built into it")
+                    // App Review wants the policy reachable from inside the app (5.1.1).
+                    if let policy = URL(string: "https://emkey1.github.io/pscal/privacy/") {
+                        Link("Privacy Policy", destination: policy)
+                    }
                 }
             }
             .navigationTitle("Terminal Settings")

@@ -5,14 +5,14 @@ Lines are wrapped for reading; join each paragraph before pasting.
 
 | Field | Draft | Limit |
 |---|---|---|
-| Name | `PSCAL` or `PSCAL: Learn to Code` (owner's choice) | 30 |
+| Name | `PSCAL` (owner, 2026-12-22) | 30 |
 | Subtitle | `Four languages and a shell` | 30 |
 | Categories | Education; Developer Tools | |
 | Keywords | `pascal,compiler,programming,coding,shell,terminal,ssh,git,editor,learn,bytecode,unix,sdl,developer` | 100 |
 | Copyright | `2026 Mike Miller` | |
 | Support URL | `https://github.com/emkey1/pscal/issues` | |
 | Marketing URL | `https://github.com/emkey1/pscal` | |
-| Privacy policy URL | `https://emkey1.github.io/pscal/privacy/` (not published yet) | |
+| Privacy policy URL | `https://emkey1.github.io/pscal/privacy/` | |
 | Price | Free | |
 | Storefronts | all but France | |
 | Mac and Vision Pro availability | both off | |

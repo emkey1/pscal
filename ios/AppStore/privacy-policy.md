@@ -1,6 +1,6 @@
 # PSCAL privacy policy
 
-**Draft, 2026-12-22. Not published. Set the effective date when it is.**
+Effective 22 December 2026
 
 The short version: PSCAL collects nothing about you, sends nothing about you
 anywhere, and contains no analytics, advertising or tracking code. There is no
@@ -29,7 +29,8 @@ or report installs.
 Connections happen when you ask for them. `ssh`, `curl`, `git`, `rsync` and
 programs you write or run reach the hosts you name. The Workspace's web browser
 goes to the sites you visit, with DuckDuckGo as its start page and search
-engine; cookies and caches stay on your device. What a site or server does with
+engine; cookies and caches stay on your device. The video player fetches a video
+or playlist whose address you give it. What a site or server does with
 what you send it is governed by its own policy, not this one.
 
 ## Device permissions

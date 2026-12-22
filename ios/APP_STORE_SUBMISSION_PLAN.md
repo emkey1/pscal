@@ -28,8 +28,9 @@ end). Where this plan relies on memory rather than a source, it says so.
 | Info.plist | **Done**: `ITSAppUsesNonExemptEncryption` NO, purpose strings rewritten |
 | Version 1.35, no "Designed for iPad" on Mac | **Set** |
 | Release check | **Added**: `ios/Tools/check_app_bundle.sh PSCAL.app`, in CI too. Build 35 fails it on all four counts |
-| Privacy policy, review notes, appeal, metadata | **Drafted** in `ios/AppStore/`, for the owner to edit |
-| Privacy page | Not published |
+| Review notes, appeal, metadata | **Drafted** in `ios/AppStore/`, for the owner to edit |
+| Store name | **PSCAL** (owner, 2026-12-22) |
+| Privacy page | **Published** 2026-12-22 at `https://emkey1.github.io/pscal/privacy/` by `tools/publish_pages.sh`; run that after every change to the policy. The app links to it in the terminal settings, under About |
 | Restricted fallback build | Designed in `ios/AppStore/appeal.md`, not built |
 | Screenshots | Not taken |
 | `altool --validate-app` on the first 1.35 IPA | Not run; needs an archive |
