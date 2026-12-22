@@ -1,5 +1,7 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#endif
 
 struct SshTerminalView: View {
     @ObservedObject var session: SshRuntimeSession

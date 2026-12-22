@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 import Combine
 import os
 
@@ -126,10 +130,7 @@ struct TerminalView: View {
     }
 
     private func hideSoftKeyboard() {
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),
-                                        to: nil,
-                                        from: nil,
-                                        for: nil)
+        PlatformApp.resignKeyboard()
     }
 
     private func requestInputFocus() {

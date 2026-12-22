@@ -5,7 +5,7 @@ import CryptoKit
 
 private enum RuntimePaths {
     static var documentsDirectory: URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        AppPaths.documents
     }
 
     static var runtimeRootDirectory: URL {
@@ -904,7 +904,6 @@ final class RuntimeAssetInstaller {
     }
 
     private func stageSimpleWebServerAssets(bundleRoot: URL) {
-#if os(iOS)
         let bundledHtdocs = bundleRoot.appendingPathComponent("lib/misc/simple_web_server/htdocs", isDirectory: true)
         guard fileManager.fileExists(atPath: bundledHtdocs.path) else { return }
         let targets: [URL] = [
@@ -925,7 +924,6 @@ final class RuntimeAssetInstaller {
                 NSLog("PSCAL iOS: failed to stage simple_web_server assets to %@: %@", target.path, error.localizedDescription)
             }
         }
-#endif
     }
 
     private func configureRuntimeEnvironment(bundleRoot: URL) {

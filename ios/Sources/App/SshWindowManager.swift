@@ -1,6 +1,10 @@
 import SwiftUI
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 import Darwin
 import Combine
 import UniformTypeIdentifiers
@@ -68,7 +72,9 @@ final class TerminalTabManager: ObservableObject {
     private var activeSdlTabId: UInt64?
     private var selectedAppearanceObserver: AnyCancellable?
     /// Set while Workspace is on screen. It decides what the window-level keys do.
+#if canImport(UIKit)
     weak var keyRouter: TerminalKeyRouting?
+#endif
     private func scheduleFocusDance(primary: UInt64, secondary: UInt64) {
         // Avoid tab switching; just reassert focus on the selected tab a few times.
         let base: TimeInterval = 0.50
@@ -282,6 +288,7 @@ final class TerminalTabManager: ObservableObject {
     }
 
     func requestAppExit() {
+#if canImport(UIKit)
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         if scenes.isEmpty {
             exit(0)
@@ -292,6 +299,9 @@ final class TerminalTabManager: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
             exit(0)
         }
+#else
+        NSApp.terminate(nil)
+#endif
     }
 
     func openSshSession(argv: [String]) -> Int32 {
@@ -809,10 +819,7 @@ final class TerminalTabManager: ObservableObject {
     }
 
     private func activateSdlTabPresentation() {
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),
-                                        to: nil,
-                                        from: nil,
-                                        for: nil)
+        PlatformApp.resignKeyboard()
         pscalIOSPromoteSDLWindow()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
             pscalIOSPromoteSDLWindow()
@@ -1004,9 +1011,11 @@ struct TerminalTabsRootView: View {
             }
             NotificationCenter.default.post(name: .terminalInputFocusRequested, object: nil)
         }
+#if canImport(UIKit)
         .sheet(isPresented: $showingDiagnostics) {
             AppDiagnosticsView()
         }
+#endif
     }
 
     @ViewBuilder
@@ -1078,6 +1087,7 @@ private struct TerminalTabBar: View {
                 .accessibilityLabel("New Shell Tab")
                 .accessibilityHint("Opens a new local shell session in a new tab")
 
+#if canImport(UIKit)
                 Button(action: onShowDiagnostics) {
                     Image(systemName: "stethoscope")
                         .font(.system(size: 14, weight: .semibold))
@@ -1108,6 +1118,7 @@ private struct TerminalTabBar: View {
                 .accessibilityLabel("Workspace")
                 .accessibilityHint("Shows your sessions as movable windows on a desktop")
                 .accessibilityIdentifier("workspace.enter")
+#endif
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
@@ -1223,18 +1234,18 @@ private func runOnMainBlocking<T>(_ label: String, work: @MainActor @escaping ()
 }
 
 @MainActor
-private final class RuntimeMountFolderPicker: NSObject, UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate {
+private final class RuntimeMountFolderPicker: NSObject {
     static let shared = RuntimeMountFolderPicker()
     private static let bookmarkDefaultsKey = "com.pscal.mount.securityScopedBookmarks.v1"
     private static let bookmarkCreationOptions: URL.BookmarkCreationOptions = {
-#if targetEnvironment(macCatalyst)
+#if os(macOS)
         return [.withSecurityScope]
 #else
         return []
 #endif
     }()
     private static let bookmarkResolutionOptions: URL.BookmarkResolutionOptions = {
-#if targetEnvironment(macCatalyst)
+#if os(macOS)
         return [.withSecurityScope]
 #else
         return []
@@ -1419,6 +1430,7 @@ private final class RuntimeMountFolderPicker: NSObject, UIDocumentPickerDelegate
             completion(nil, Int32(EBUSY))
             return
         }
+#if canImport(UIKit)
         guard let presenter = Self.topPresentingViewController() else {
             completion(nil, Int32(ENODEV))
             return
@@ -1440,14 +1452,26 @@ private final class RuntimeMountFolderPicker: NSObject, UIDocumentPickerDelegate
             popover.sourceRect = presenter.view.bounds
         }
         presenter.present(picker, animated: true)
+#else
+        self.completion = completion
+
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Mount"
+        panel.begin { [weak self] response in
+            guard let self else { return }
+            if response == .OK, let url = panel.url {
+                self.pathChosen(url)
+            } else {
+                self.finish(path: nil, err: Int32(ECANCELED))
+            }
+        }
+#endif
     }
 
-    func documentPicker(_ controller: UIDocumentPickerViewController,
-                        didPickDocumentsAt urls: [URL]) {
-        guard let selectedURL = urls.first else {
-            finish(path: nil, err: Int32(ECANCELED))
-            return
-        }
+    private func pathChosen(_ selectedURL: URL) {
         loadPersistedBookmarksIfNeeded()
         let normalizedPath = Self.normalizePath(selectedURL.path)
         let started = registerSecurityScopedURL(selectedURL)
@@ -1458,20 +1482,32 @@ private final class RuntimeMountFolderPicker: NSObject, UIDocumentPickerDelegate
         finish(path: nil, err: Int32(EPERM))
     }
 
-    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-        finish(path: nil, err: Int32(ECANCELED))
-    }
-
-    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
-        finish(path: nil, err: Int32(ECANCELED))
-    }
-
     private func finish(path: String?, err: Int32) {
         guard let completion else {
             return
         }
         self.completion = nil
         completion(path, err)
+    }
+}
+
+#if canImport(UIKit)
+extension RuntimeMountFolderPicker: UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate {
+    func documentPicker(_ controller: UIDocumentPickerViewController,
+                        didPickDocumentsAt urls: [URL]) {
+        guard let selectedURL = urls.first else {
+            finish(path: nil, err: Int32(ECANCELED))
+            return
+        }
+        pathChosen(selectedURL)
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        finish(path: nil, err: Int32(ECANCELED))
+    }
+
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        finish(path: nil, err: Int32(ECANCELED))
     }
 
     private static func topPresentingViewController() -> UIViewController? {
@@ -1500,6 +1536,7 @@ private final class RuntimeMountFolderPicker: NSObject, UIDocumentPickerDelegate
         return root
     }
 }
+#endif
 
 @_cdecl("pscalRuntimePickMountSourceDirectory")
 func pscalRuntimePickMountSourceDirectory() -> UnsafeMutablePointer<CChar>? {

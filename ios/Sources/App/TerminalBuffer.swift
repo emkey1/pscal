@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 // MARK: - Helper Structures
 
@@ -218,7 +222,8 @@ final class TerminalBuffer {
     
     private static let fontCache = TerminalFontCache()
     private static let fontCacheNotificationToken: NSObjectProtocol = {
-        NotificationCenter.default.addObserver(forName: UIContentSizeCategory.didChangeNotification,
+        // A name nothing posts, on a system without a text size of its own.
+        NotificationCenter.default.addObserver(forName: PlatformApp.contentSizeDidChange,
                                                object: nil,
                                                queue: nil) { _ in
             TerminalBuffer.fontCache.clear()

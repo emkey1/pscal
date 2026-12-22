@@ -1,7 +1,8 @@
 // Copyright 2026 Mike Miller
 // SPDX-License-Identifier: Apache-2.0
 //
-// The terminal page of PSCAL's iOS app: one hterm, driven by HtermTerminalView.swift.
+// The terminal page of PSCAL's iOS and Mac apps: one hterm, driven by
+// HtermTerminalController.swift.
 // Native calls the functions on window.exports and hears back through
 // window.webkit.messageHandlers. Typing and pasting never come through here. A hidden
 // native text view takes both and hands them straight to the runtime, so this page
@@ -313,6 +314,9 @@ x-row {
           }
         };
         setIfGiven('background-color', style.backgroundColor);
+        if (style.pageBackgroundColor !== undefined) {
+          document.documentElement.style.background = style.pageBackgroundColor;
+        }
         setIfGiven('foreground-color', style.foregroundColor);
         // There is no separate cursor colour to set.
         setIfGiven('cursor-color', inRgbForm(style.foregroundColor));

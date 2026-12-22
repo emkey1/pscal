@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 /// A navigation view, unless the page is pushed onto one that already has a bar.
 private struct SettingsNavigation<Content: View>: View {
@@ -109,8 +113,7 @@ struct TerminalSettingsView: View {
                             }
                         )
                     )
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled(true)
+                    .plainTextEntry()
                     .accessibilityHint("Sets the custom name for this tab")
 
                     Toggle(
@@ -141,8 +144,7 @@ struct TerminalSettingsView: View {
                             }
                         )
                     )
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled(true)
+                    .plainTextEntry()
                     .accessibilityHint("Command to execute automatically when this tab launches")
 
                     Text("Runs once each time this tab profile launches. Leave empty to disable.")
@@ -174,8 +176,7 @@ struct TerminalSettingsView: View {
                         withAnimation {
                             copiedColors = true
                         }
-                        UINotificationFeedbackGenerator().notificationOccurred(.success)
-                        UIAccessibility.post(notification: .announcement, argument: "Copied first tab colors")
+                        PlatformApp.announceSuccess("Copied first tab colors")
                         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                             withAnimation {
                                 copiedColors = false
@@ -215,7 +216,9 @@ struct TerminalSettingsView: View {
                             set: { settings.updatePathTruncationPath($0) }
                         )
                     )
+#if os(iOS)
                     .textInputAutocapitalization(.none)
+#endif
                     .autocorrectionDisabled(true)
                     .font(.system(.body, design: .monospaced))
                     .disabled(!settings.pathTruncationEnabled)
@@ -362,6 +365,18 @@ private extension View {
     }
 }
 
+private extension View {
+    /// Names and commands are typed as they are, with no capitals or corrections added.
+    func plainTextEntry() -> some View {
+#if os(iOS)
+        textInputAutocapitalization(.never).autocorrectionDisabled(true)
+#else
+        autocorrectionDisabled(true)
+#endif
+    }
+}
+
+#if canImport(UIKit)
 extension UIColor {
     convenience init(swiftUIColor: Color) {
         if let cgColor = swiftUIColor.cgColor {
@@ -371,3 +386,10 @@ extension UIColor {
         }
     }
 }
+#else
+extension NSColor {
+    convenience init(swiftUIColor: Color) {
+        self.init(swiftUIColor)
+    }
+}
+#endif

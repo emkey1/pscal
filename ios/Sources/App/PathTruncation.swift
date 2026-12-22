@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 import Darwin
 
 // Forward declaration of C function
@@ -56,9 +60,7 @@ final class PathTruncationManager {
     }
 
     func defaultDocumentsPath() -> String {
-        let docs = FileManager.default.urls(for: .documentDirectory,
-                                            in: .userDomainMask).first
-        return normalize(docs?.path ?? "")
+        normalize(AppPaths.documents.path)
     }
 
     func apply(enabled: Bool, path: String) {

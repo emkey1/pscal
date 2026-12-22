@@ -3,7 +3,6 @@ import UIKit
 
 extension Notification.Name {
     static let terminalModifierStateChanged = Notification.Name("terminalModifierStateChanged")
-    static let terminalInputFocusRequested = Notification.Name("terminalInputFocusRequested")
 }
 
 @MainActor

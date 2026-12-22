@@ -1,0 +1,108 @@
+#include "PSCALBuildConfig.h"
+#include "PSCALPlatform.h"
+#include "PSCALRuntime.h"
+
+#include <AppKit/AppKit.h>
+#include <pthread.h>
+#include <stdlib.h>
+#include <string.h>
+
+// The Mac app's half of the bridge. PSCALPlatformUIKit.mm is the iOS app's.
+
+extern "C" const char *PSCALPlatformContainerRoot(void) {
+    static const char *root = [] {
+        // The sandbox gives the app a home folder of its own, laid out like the iOS container.
+        if (getenv("APP_SANDBOX_CONTAINER_ID")) {
+            return strdup([NSHomeDirectory() stringByStandardizingPath].fileSystemRepresentation);
+        }
+        // Without it NSHomeDirectory is the user's. The runtime empties Documents/tmp at launch
+        // and installs into Documents, so it must never be given that.
+        NSString *support = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory,
+                                                                NSUserDomainMask, YES).firstObject;
+        NSString *own = [support stringByAppendingPathComponent:@"PSCAL"];
+        NSError *error = nil;
+        if (own.length == 0 ||
+            ![NSFileManager.defaultManager createDirectoryAtPath:[own stringByAppendingPathComponent:@"Documents"]
+                                     withIntermediateDirectories:YES
+                                                      attributes:nil
+                                                           error:&error]) {
+            NSLog(@"PSCAL: cannot create the app's folder %@: %@", own, error);
+            abort();
+        }
+        return strdup(own.fileSystemRepresentation);
+    }();
+    return root;
+}
+
+extern "C" void PSCALPlatformDefaultWindowSize(int *columns, int *rows) {
+    *columns = 80;
+    *rows = 24;
+}
+
+extern "C" int pscalPlatformClipboardSet(const char *utf8, size_t len) {
+    if (!utf8) return -1;
+    NSString *str = [[NSString alloc] initWithBytes:utf8 length:len encoding:NSUTF8StringEncoding];
+    if (!str) return -1;
+    NSPasteboard *board = NSPasteboard.generalPasteboard;
+    [board clearContents];
+    return [board setString:str forType:NSPasteboardTypeString] ? 0 : -1;
+}
+
+extern "C" char *pscalPlatformClipboardGet(size_t *out_len) {
+    NSString *str = [NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString];
+    if (!str) return NULL;
+    NSData *data = [str dataUsingEncoding:NSUTF8StringEncoding];
+    if (!data) return NULL;
+    size_t len = (size_t)data.length;
+    char *buf = (char *)malloc(len + 1);
+    if (!buf) return NULL;
+    memcpy(buf, data.bytes, len);
+    buf[len] = '\0';
+    if (out_len) *out_len = len;
+    return buf;
+}
+
+// An SDL program's window is an ordinary window here, beside the terminal's. "Promoting" it is
+// bringing it forward once, and nothing has to be hidden to give the terminal the keyboard.
+
+static void PSCALMacOnMain(dispatch_block_t block) {
+    if (pthread_main_np() != 0) {
+        block();
+    } else {
+        dispatch_sync(dispatch_get_main_queue(), block);
+    }
+}
+
+static BOOL PSCALMacIsSDLWindow(NSWindow *window) {
+    return [NSStringFromClass(window.class) hasPrefix:@"SDL"];
+}
+
+static NSWindow *PSCALMacFindWindow(BOOL sdl) {
+    for (NSWindow *window in NSApp.orderedWindows) {
+        if (PSCALMacIsSDLWindow(window) == sdl && window.isVisible && window.canBecomeKeyWindow) {
+            return window;
+        }
+    }
+    return nil;
+}
+
+extern "C" void pscalIOSPromoteSDLWindow(void) {
+    PSCALMacOnMain(^{
+        [PSCALMacFindWindow(YES) makeKeyAndOrderFront:nil];
+    });
+}
+
+extern "C" void pscalIOSRestoreTerminalWindowKey(void) {
+    PSCALMacOnMain(^{
+        [PSCALMacFindWindow(NO) makeKeyAndOrderFront:nil];
+        [NSNotificationCenter.defaultCenter postNotificationName:@"terminalInputFocusRequested" object:nil];
+    });
+}
+
+extern "C" int pscalIOSSDLModeActive(void) {
+    __block int active = 0;
+    PSCALMacOnMain(^{
+        active = PSCALMacFindWindow(YES).isKeyWindow ? 1 : 0;
+    });
+    return active;
+}

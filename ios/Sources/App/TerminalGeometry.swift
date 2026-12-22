@@ -1,4 +1,8 @@
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 import SwiftUI
 
 /// Responsible for calculating the terminal grid dimensions (rows and columns)
@@ -33,7 +37,7 @@ enum TerminalGeometryCalculator {
 
     /// Round up to the nearest device pixel to align with the screen grid.
     static func pixelCeil(_ value: CGFloat) -> CGFloat {
-        let scale = UIScreen.main.scale
+        let scale = PlatformApp.screenScale
         return ceil(value * scale) / scale
     }
 

@@ -5,7 +5,11 @@ import Darwin
 import pscal_terminal_host
 #endif
 import CoreLocation
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 @_cdecl("PSCALRuntimeOnProcessGroupEmpty")
 func PSCALRuntimeOnProcessGroupEmpty(_ pgid: Int32) {
@@ -53,8 +57,7 @@ private func terminalLogURL() -> URL? {
     if path.hasPrefix("/") {
         url = URL(fileURLWithPath: path)
     } else {
-        let base = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-            ?? URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+        let base = AppPaths.documents
         let logDir = base.appendingPathComponent("var", isDirectory: true).appendingPathComponent("log", isDirectory: true)
         url = logDir.appendingPathComponent(path)
     }
@@ -122,8 +125,7 @@ public final class RuntimeLogger {
     }
 
     private static func logsDirectoryURL() -> URL {
-        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-            ?? URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+        let documents = AppPaths.documents
         return documents
             .appendingPathComponent("var", isDirectory: true)
             .appendingPathComponent("log", isDirectory: true)
@@ -694,8 +696,7 @@ final class PscalRuntimeBootstrap: ObservableObject, @unchecked Sendable {
             return
         }
         let fm = FileManager.default
-        let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first
-            ?? URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+        let docs = AppPaths.documents
         let tmpDir = docs.appendingPathComponent("tmp", isDirectory: true)
         if fm.fileExists(atPath: tmpDir.path) {
             try? fm.removeItem(at: tmpDir)
@@ -746,7 +747,7 @@ final class PscalRuntimeBootstrap: ObservableObject, @unchecked Sendable {
             RuntimeAssetInstaller.shared.prepareWorkspace()
             unsetenv("PSCALI_TOOL_RUNNER_PATH")
             unsetenv("PSCALI_MICRO_PATH")
-            let containerRoot = (NSHomeDirectory() as NSString).standardizingPath
+            let containerRoot = AppPaths.containerRoot
             setenv("PSCALI_CONTAINER_ROOT", containerRoot, 1)
             let workdir = (containerRoot as NSString).appendingPathComponent("Documents/home")
             setenv("PSCALI_WORKDIR", workdir, 1)
@@ -1658,13 +1659,7 @@ final class PscalRuntimeBootstrap: ObservableObject, @unchecked Sendable {
 
         // Extremely defensive last-resort fallback – this should basically never run,
         // but it keeps us safe if something goes weird very early in app launch.
-        let size: CGSize
-        if let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-           let window = windowScene.windows.first {
-            size = window.bounds.size
-        } else {
-            size = UIScreen.main.bounds.size
-        }
+        let size = PlatformApp.fallbackWindowSize
 
         // NOTE: characterMetrics now returns a CharacterMetrics struct.
         let charMetrics = TerminalGeometryCalculator.characterMetrics(for: font)
@@ -2190,10 +2185,7 @@ final class EditorTerminalBridge {
         let bgDefault = TerminalFontSettings.shared.backgroundColor
         let baseFont = TerminalFontSettings.shared.currentFont
         let boldFont: UIFont = {
-            if let desc = baseFont.fontDescriptor.withSymbolicTraits(.traitBold) {
-                return UIFont(descriptor: desc, size: baseFont.pointSize)
-            }
-            return baseFont
+            baseFont.withTraits(.traitBold, size: baseFont.pointSize) ?? baseFont
         }()
 
         var plainBuilder = String()
@@ -2585,7 +2577,9 @@ final class LocationDeviceProvider: NSObject, CLLocationManagerDelegate {
         locationManager.delegate = self
         locationManager.desiredAccuracy = kCLLocationAccuracyBest
         locationManager.distanceFilter = kCLDistanceFilterNone
+#if os(iOS)
         locationManager.allowsBackgroundLocationUpdates = true
+#endif
         locationManager.pausesLocationUpdatesAutomatically = false
         // Nothing is asked of Core Location here. Updates start with the first reader of
         // /dev/location and stop with the last (syncDeviceStateImpl), and permission is asked
@@ -2719,7 +2713,7 @@ final class LocationDeviceProvider: NSObject, CLLocationManagerDelegate {
             DispatchQueue.main.async {
                 self.locationManager.requestAlwaysAuthorization()
             }
-        } else if status == .authorizedWhenInUse || status == .authorizedAlways {
+        } else if status.allowsUpdates {
             DispatchQueue.main.async {
                 self.locationManager.startUpdatingLocation()
             }
@@ -2734,7 +2728,7 @@ final class LocationDeviceProvider: NSObject, CLLocationManagerDelegate {
             workQueue.async { [weak self] in
                 self?.stopLocationUpdates()
             }
-        case .authorizedAlways, .authorizedWhenInUse:
+        case _ where status.allowsUpdates:
             // Granted, perhaps in answer to the question a first reader caused: the updates
             // that reader is waiting for can start now. With no reader there is nothing to do.
             workQueue.async { [weak self] in

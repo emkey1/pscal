@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 import CoreText
 
 final class TerminalFontSettings: ObservableObject {
@@ -199,8 +203,8 @@ final class TerminalFontSettings: ObservableObject {
         }
 
         if traits != base.fontDescriptor.symbolicTraits,
-           let descriptor = base.fontDescriptor.withSymbolicTraits(traits) {
-            return UIFont(descriptor: descriptor, size: size)
+           let styled = base.withTraits(traits, size: size) {
+            return styled
         }
         return base
     }
@@ -361,11 +365,7 @@ final class TerminalFontSettings: ObservableObject {
     }
 
     private static func normalize(_ color: UIColor) -> UIColor {
-        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-        if color.getRed(&r, green: &g, blue: &b, alpha: &a) {
-            return UIColor(red: r, green: g, blue: b, alpha: a)
-        }
-        return color
+        color.asPlainRGB ?? color
     }
 
     // MARK: Notify
@@ -630,8 +630,8 @@ final class TerminalTabAppearanceSettings: ObservableObject {
         }
 
         if traits != base.fontDescriptor.symbolicTraits,
-           let descriptor = base.fontDescriptor.withSymbolicTraits(traits) {
-            return UIFont(descriptor: descriptor, size: size)
+           let styled = base.withTraits(traits, size: size) {
+            return styled
         }
         return base
     }
@@ -732,14 +732,7 @@ final class TerminalTabAppearanceSettings: ObservableObject {
     }
 
     private static func normalize(_ color: UIColor) -> UIColor {
-        var r: CGFloat = 0
-        var g: CGFloat = 0
-        var b: CGFloat = 0
-        var a: CGFloat = 0
-        if color.getRed(&r, green: &g, blue: &b, alpha: &a) {
-            return UIColor(red: r, green: g, blue: b, alpha: a)
-        }
-        return color
+        color.asPlainRGB ?? color
     }
 
     private func notifyChange() {
