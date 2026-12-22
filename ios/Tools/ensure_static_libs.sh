@@ -20,7 +20,8 @@ configuration="${CONFIGURATION:-Debug}"
 config_variant="$(printf '%s' "${configuration}" | /usr/bin/tr '[:upper:]' '[:lower:]')"
 preset=""
 build_dir=""
-arch=""
+mac_archs=()
+link_dir=""
 
 case "${config_variant}" in
     debug|release)
@@ -72,19 +73,10 @@ case "${sdk_name}" in
         build_dir="${root_dir}/build/${preset}"
         ;;
     macosx*)
-        arch="${NATIVE_ARCH_ACTUAL:-${CURRENT_ARCH:-}}"
-        if [[ -z "${arch}" ]]; then
-            arch="$(uname -m)"
-        fi
-        case "${arch}" in
-            arm64|x86_64)
-                ;;
-            *)
-                echo "[ios] error: unsupported macCatalyst arch '${arch}'" >&2
-                exit 2
-                ;;
-        esac
-        build_dir="${root_dir}/build/ios-maccatalyst-${arch}"
+        # The Mac app. Each architecture is its own build, because OpenSSL and Go build one at a
+        # time, and link_dir gets the archives of all of them joined.
+        read -r -a mac_archs <<< "${ARCHS:-$(uname -m)}"
+        link_dir="${root_dir}/build/macos-app-${config_variant}-libs"
         ;;
     *)
         # Non-iOS SDKs do not use PSCAL iOS static archives.
@@ -218,7 +210,7 @@ verify_required_artifacts() {
     fi
 }
 
-if [[ -n "${preset}" ]]; then
+build_preset() {
     echo "[ios] ensuring static libs for ${sdk_name} via preset ${preset}"
     "${cmake_bin}" -S "${root_dir}" --preset "${preset}"
     "${cmake_bin}" --build "${build_dir}" --target \
@@ -232,16 +224,58 @@ if [[ -n "${preset}" ]]; then
         pscal_json2bc_static \
         pscal_pscald_static \
         pscal_pscalasm_static \
-        pscal_tool_runner
-else
-    echo "[ios] ensuring static libs for ${sdk_name}; building macCatalyst (${arch})"
-    maccatalyst_flags="${PSCAL_MACCATALYST_CMAKE_FLAGS:-}"
-    if [[ -z "${maccatalyst_flags}" ]]; then
-        maccatalyst_flags="-DSDL=OFF"
-    fi
-    PSCAL_MACCATALYST_ARCH="${arch}" \
-    PSCAL_MACCATALYST_CMAKE_FLAGS="${maccatalyst_flags}" \
-    /bin/bash "${root_dir}/ios/Tools/build_maccatalyst_libs.sh"
-fi
+        "$@"
+    verify_required_artifacts
+}
 
-verify_required_artifacts
+# Joins one archive of every architecture's build into link_dir, when any is newer than it.
+# Usage: join_archive <name in link_dir> <path in each build directory>
+join_archive() {
+    local out="${link_dir}/$1" rel="$2" dir inputs=() stale=0
+    for dir in "${mac_build_dirs[@]}"; do
+        inputs+=("${dir}/${rel}")
+        if [[ ! -f "${out}" || "${dir}/${rel}" -nt "${out}" ]]; then
+            stale=1
+        fi
+    done
+    # The set of architectures may have changed with no archive newer.
+    if [[ "${stale}" -eq 0 && "$(/usr/bin/lipo -archs "${out}" | /usr/bin/wc -w)" -eq "${#inputs[@]}" ]]; then
+        return
+    fi
+    /usr/bin/lipo -create "${inputs[@]}" -output "${out}.new"
+    /bin/mv -f "${out}.new" "${out}"
+}
+
+if [[ -n "${link_dir}" ]]; then
+    export PATH="${PATH}:/opt/homebrew/bin:/usr/local/bin"
+    mac_build_dirs=()
+    for arch in "${mac_archs[@]}"; do
+        case "${arch}" in
+            arm64) preset="macos-app-${config_variant}" ;;
+            x86_64) preset="macos-app-${config_variant}-x86_64" ;;
+            *)
+                echo "[ios] error: unsupported Mac architecture '${arch}'" >&2
+                exit 2
+                ;;
+        esac
+        build_dir="${root_dir}/build/${preset}"
+        mac_build_dirs+=("${build_dir}")
+        build_preset
+    done
+    /bin/mkdir -p "${link_dir}"
+    for lib in "${required_libs[@]}"; do
+        join_archive "${lib}" "${lib}"
+    done
+    for spec in "${third_party_archive_specs[@]}"; do
+        IFS='|' read -r _ debug_rel release_rel <<< "${spec}"
+        rel="${release_rel}"
+        if [[ -f "${build_dir}/${debug_rel}" ]]; then
+            rel="${debug_rel}"
+        fi
+        join_archive "${release_rel##*/}" "${rel}"
+    done
+    # The generated headers are the same for every architecture.
+    /usr/bin/rsync -a "${build_dir}/generated/" "${link_dir}/generated/"
+else
+    build_preset pscal_tool_runner
+fi
