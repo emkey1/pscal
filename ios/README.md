@@ -51,12 +51,10 @@ to the relevant commits.
    library/header search paths so it can find the CMake-produced archives and
    generated headers. Link `libpscal_core_static.a` along with the frontend
    archives (`libpscal_exsh_static.a`, `libpscal_pascal_static.a`, etc.) so the
-   shared runtime is available at link time. The `Embed Tool Runner` build phase
-   copies `pscal_tool_runner` from the corresponding configuration-matched
-   CMake build directory into the app bundle so the shell can launch the
-   non-exsh frontends in a separate process.
-3. Select the desired destination (e.g., "My Mac (Designed for iPad)" or an
-   iPad simulator) and build/run. The app links against `libpscal_exsh_static.a`
+   shared runtime is available at link time. The shell runs the other
+   frontends inside the app; the bundle carries no second executable, and
+   `Tools/check_app_bundle.sh PATH/PSCAL.app` checks that before a release.
+3. Select the desired destination (e.g., an iPad or iPhone simulator) and build/run. The app links against `libpscal_exsh_static.a`
    and starts `exsh_main` through the bridge.
 4. `PSCALRuntimeConfigureHandlers` wires stdout/stderr into a PTY-backed pump so
    Swift receives live output. `TerminalView` renders it via the VT100 buffer and

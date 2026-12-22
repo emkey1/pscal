@@ -290,7 +290,8 @@ pipeline and not only its output. One window, linked panes, one program:
   `ios/Tools/ensure_static_libs.sh` joins the archives with `lipo`. Debug builds
   stay arm64-only.
 - `ios/Tools/bundle_mac_resources.sh` puts the toolchain data and licences in the
-  app. The Mac app has no compressed tool runner: tools run in the process.
+  app (`bundle_licences.sh`, shared with iOS, stops the build if a licence is
+  missing). Neither app carries a tool runner: tools run in the process.
 
 ### Xcode
 

@@ -27,6 +27,6 @@ copy_dir "${PROJECT_DIR}/Sources/App/TerminalWeb" TerminalWeb
 /bin/bash "${PROJECT_DIR}/Tools/bundle_aether_docs.sh" "${bundle_root}"
 /bin/bash "${PROJECT_DIR}/Tools/bundle_examples.sh" "${bundle_root}"
 /bin/bash "${PROJECT_DIR}/Tools/bundle_tiny_assets.sh" "${bundle_root}"
-/bin/bash "${PROJECT_DIR}/Tools/bundle_licenses.sh" "${bundle_root}"
+/bin/bash "${PROJECT_DIR}/Tools/bundle_licences.sh" "${bundle_root}"
 # codesign refuses a bundle holding a link that leads out of it.
 /usr/bin/find "${bundle_root}" -type l ! -exec /bin/test -e {} \; -print -delete
