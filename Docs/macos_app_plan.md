@@ -362,17 +362,14 @@ can offer to copy one into the other.
 ## 7. Tests
 
 - **`ios/MacTests/run.sh`** (exists): works a Debug build of the running app from
-  scripts, one per `cases/*.txt`. The app sends itself real key events, reads its
+  scripts, one per `cases/*.txt`, in a folder of its own. The app sends itself real key events, reads its
   own screen and takes pictures of its own windows (`MacSelfTest.swift`), so it
   needs no permissions, but it does need a login session with a display.
-- **`app_smoke_test.py`**: add `--platform mac`. Instead of a simulator
-  container it writes `smoke/auto.sh` and the `~/.exshrc` hook into the Mac
-  app's home (the container for the App Store build,
-  `~/Library/Application Support/PSCAL/Documents/home` for the direct one), starts the
-  app with `open -n`, waits for the sentinel, reads the results and quits it.
-  Crash reports come from `~/Library/Logs/DiagnosticReports`. The command list
-  and KNOWN are reused, so the Mac runs the same checks as iOS. Runs on a
-  build Mac, never on the laptop.
+- **`app_smoke_test.py --platform mac`** (exists): the iOS list, run in the Mac app. It
+  starts the app with `open -g -n` in a folder made for the run (`PSCAL_MAC_FOLDER`), so
+  a user's own home is left alone, and stops only the copy it started. `dev_location` is
+  left out: it would put a permission question on the screen. It needs a login session
+  with a display. Runs on a build Mac, not on the laptop.
 - **`PscalAppUITests`**: a `PscalMacUITests` target; XCUITest drives macOS apps
   directly. `workspace_test.py` follows as Workspace ports applet by applet.
 - **Keys**: `ios/KeyTests` extended for Mac keys (Option as Meta, function keys,
@@ -487,3 +484,34 @@ host tests, in the `__DATA,__interpose` section. Devices ignore that section in 
 app; macOS honours it, for libc's own calls too. The effect: `echo hi > file`
 in a VM tab wrote to the terminal and left the file empty. It isn't compiled into
 the Mac app now, and the built app has no such section.
+
+## 11. Phase 2, so far
+
+**Not signed off.** Its test is the whole of `app_smoke_test.py --platform mac`, and that
+hasn't run: it needs a build Mac with someone logged in at the screen. About 180 of its
+1,361 rows have run and pass. Nothing shared with iOS lands on the strength of the Mac
+smoke test before then.
+
+In place, each with a case in `ios/MacTests/cases` that passes in the running app:
+
+- **Keyboard**: the left Option key is Meta, or both, or neither (Settings, Keyboard).
+  An input method's text shows at the cursor, underlined, and its candidates open there.
+  Shift with Page Up, Page Down, Home and End looks back through the output.
+- **Selection**: drag, Copy, Select All with the scrollback, Paste, and Find.
+- **Menus**: Settings (Cmd-,), font size, scrolling, Clear Scrollback, next and previous
+  tab, tabs 1 to 9.
+- **Settings** is a window for the tab in front, with what the iOS sheet has.
+
+What the tests found:
+
+- **A click made the terminal deaf.** WebKit makes its view first responder at each click,
+  without asking `acceptsFirstResponder`. It now hands the keyboard straight back.
+- **Keys typed into Find also reached the shell**, since WebKit passes up what it didn't
+  use. The terminal takes keys only while it is first responder itself.
+- **`PollKeyAny` ended the app**: it polled SDL from the program's thread.
+- **A tab's shell had the whole environment** of whatever opened the app: a terminal's
+  tokens and tool paths, say. The app now cuts its own down to what iOS gives before
+  `main`. Phase 5's host shell must take its environment from the login shell instead.
+
+Not checked: a person at a real keyboard with a real input method, and accents typed with
+dead keys (the tests hand over the composed text). The prompt still says `iDevice`.

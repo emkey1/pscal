@@ -23,7 +23,7 @@ struct PscalMacApp: App {
             CommandGroup(replacing: .newItem) {
                 Button("New Tab") { _ = TerminalTabManager.shared.openShellTab() }
                     .keyboardShortcut("t")
-                Button("Close Tab") { TerminalTabManager.shared.closeSelectedTab() }
+                Button("Close Tab") { closeTabOrWindow() }
                     .keyboardShortcut("w")
                 Divider()
                 Button("Show Home in Finder") {
@@ -50,6 +50,10 @@ struct PscalMacApp: App {
                     .keyboardShortcut("k")
                 Divider()
             }
+            CommandGroup(replacing: .sidebar) {}
+            CommandGroup(replacing: .help) {
+                Link("PSCAL on GitHub", destination: URL(string: "https://github.com/emkey1/pscal")!)
+            }
             CommandGroup(before: .windowList) {
                 Button("Show Next Tab") { TerminalTabManager.shared.selectTab(offset: 1) }
                     .keyboardShortcut("]", modifiers: [.command, .shift])
@@ -68,6 +72,15 @@ struct PscalMacApp: App {
 
     private func changeFontSize(by points: CGFloat) {
         appearance.updatePointSize(appearance.pointSize + points)
+    }
+
+    /// Command-W in Settings or a program's window closes that window.
+    private func closeTabOrWindow() {
+        if let front = NSApp.keyWindow, front !== PscalMacAppDelegate.terminalInFront?.window {
+            front.performClose(nil)
+        } else {
+            TerminalTabManager.shared.closeSelectedTab()
+        }
     }
 
     private func page(_ command: HtermTerminalController.PageCommand) {

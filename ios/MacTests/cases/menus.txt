@@ -1,5 +1,6 @@
 # Font size, the Settings window, tabs from the menu, and the window's size.
 until 15 ⚡
+menus
 js term.getFontSize() => 14
 menu Bigger
 wait 0.5

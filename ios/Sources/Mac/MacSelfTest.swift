@@ -233,6 +233,21 @@ enum MacSelfTest {
                 let column = rect.minX / size.width, row = (terminal.bounds.height - rect.maxY) / size.height
                 check(abs(column - cell[0]) < 1 && abs(row - cell[1]) < 1, "caret at \(column) \(row), want \(argument)")
             }
+        case "menus": // Every shortcut once.
+            var seen: [String: String] = [:]
+            func list(_ menu: NSMenu) {
+                menu.update()
+                for item in menu.items {
+                    if !item.keyEquivalent.isEmpty, !item.isHidden {
+                        let key = "\(item.keyEquivalentModifierMask.rawValue) \(item.keyEquivalent.debugDescription)"
+                        if let other = seen[key] { check(false, "\(item.title) and \(other) share \(key)") }
+                        seen[key] = item.title
+                    }
+                    log("menu \(menu.title) > \(item.title) \(item.keyEquivalent.debugDescription)")
+                    if let submenu = item.submenu { list(submenu) }
+                }
+            }
+            NSApp.mainMenu.map(list)
         case "command":
             press(argument, keyCode: 0xFF, flags: .command)
         case "find":
