@@ -31,6 +31,8 @@ folder="${work}/folder"
 home="${folder}/Documents/home"
 
 failed=0
+sshd=""
+trap '[ -n "${sshd}" ] && kill "${sshd}" 2>/dev/null' EXIT
 for name in "${cases[@]}"; do
     dir="${work}/${name}"
     rm -rf "${dir}" && mkdir -p "${dir}"
@@ -41,6 +43,23 @@ for name in "${cases[@]}"; do
     echo secret > "${work}/outside/secret.txt"
     mkdir -p "${home}/mactest"
     rm -rf "${home}/mactest" && cp -R "${here}/files" "${home}/mactest" || exit 2
+    if grep -q @PORT@ "${dir}/script"; then
+        # A server of the test's own: this Mac only, one key, and a plain shell whatever is asked.
+        port=$((20000 + RANDOM % 20000))
+        mkdir -p -m 700 "${dir}/sshd" "${home}/mactest/key"
+        ssh-keygen -q -t ed25519 -N "" -f "${dir}/sshd/host"
+        ssh-keygen -q -t ed25519 -N "" -f "${home}/mactest/key/id"
+        cp "${home}/mactest/key/id.pub" "${dir}/sshd/allowed" && chmod 600 "${dir}/sshd/allowed"
+        printf '%s\n' "Port ${port}" "ListenAddress 127.0.0.1" "HostKey ${dir}/sshd/host" \
+            "AuthorizedKeysFile ${dir}/sshd/allowed" "PidFile none" "PasswordAuthentication no" \
+            "KbdInteractiveAuthentication no" "UsePAM no" "StrictModes no" \
+            "Subsystem sftp /usr/libexec/sftp-server" \
+            'ForceCommand if [ -n "$SSH_ORIGINAL_COMMAND" ]; then exec /bin/sh -c "$SSH_ORIGINAL_COMMAND"; else exec env -i TERM="$TERM" LANG=en_US.UTF-8 PS1="far> " /bin/sh; fi' \
+            > "${dir}/sshd/config"
+        /usr/sbin/sshd -D -e -f "${dir}/sshd/config" 2> "${dir}/sshd/log" &
+        sshd=$!
+        sed -i '' "s|@PORT@|${port}|g; s|@USER@|$(id -un)|g" "${dir}/script"
+    fi
     open -g -n --env PSCAL_MAC_SELFTEST="${dir}" --env PSCAL_MAC_FOLDER="${folder}" \
         --env TEST_SECRET=hostile --stdout "${dir}/out" --stderr "${dir}/err" "${app}" || exit 2
     pid=""
@@ -69,6 +88,8 @@ for name in "${cases[@]}"; do
         [ -n "${pid}" ] && kill -0 "${pid}" 2>/dev/null || break
         sleep 0.25
     done
+    [ -n "${sshd}" ] && kill "${sshd}" 2>/dev/null
+    sshd=""
     if [ -n "${pid}" ] && kill -0 "${pid}" 2>/dev/null; then
         [ "$(tail -1 "${dir}/script")" = quit ] && { failed=1; echo "FAIL ${name}: the app did not quit"; }
         kill -9 "${pid}"

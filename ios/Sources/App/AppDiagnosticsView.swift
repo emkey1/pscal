@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 import Foundation
 
 private enum AppDiagnosticsStatus: String {
@@ -86,10 +90,15 @@ private final class AppDiagnosticsRunner: ObservableObject {
 
     func copyReportToPasteboard() {
         guard !report.isEmpty else { return }
+#if canImport(UIKit)
         UIPasteboard.general.string = report
+#else
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(report, forType: .string)
+#endif
     }
 
-    private static func performRun() async -> AppDiagnosticsRunResult {
+    fileprivate static func performRun() async -> AppDiagnosticsRunResult {
         let startedAt = Date()
         var checks: [AppDiagnosticsCheckResult] = []
 
@@ -124,7 +133,6 @@ private final class AppDiagnosticsRunner: ObservableObject {
                                     checks: [AppDiagnosticsCheckResult]) -> String {
         let bundle = Bundle.main
         let info = ProcessInfo.processInfo
-        let device = UIDevice.current
         let marketingVersion = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
         let buildVersion = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
         let formatter = ISO8601DateFormatter()
@@ -135,11 +143,23 @@ private final class AppDiagnosticsRunner: ObservableObject {
         let overall = failCount == 0 ? (warnCount == 0 ? "PASS" : "WARN") : "FAIL"
 
         var lines: [String] = []
-        lines.append("PSCAL iOS/iPadOS Diagnostics")
+#if canImport(UIKit)
+        let device = UIDevice.current
+        let title = "PSCAL iOS/iPadOS Diagnostics"
+        let platform = ["Platform: \(device.systemName) \(device.systemVersion)",
+                        "Device: \(device.model) idiom=\(idiomName(device.userInterfaceIdiom))"]
+#else
+        let title = "PSCAL macOS Diagnostics"
+        let translated = sysctlNumber("sysctl.proc_translated") == 1
+        let sandboxed = info.environment["APP_SANDBOX_CONTAINER_ID"] != nil
+        let platform = ["Platform: macOS",
+                        "Device: \(sysctlText("hw.model")) \(sysctlText("hw.machine"))\(translated ? " (Rosetta)" : "")",
+                        "Sandboxed: \(sandboxed ? "yes" : "no")"]
+#endif
+        lines.append(title)
         lines.append("Overall: \(overall)")
         lines.append("App version: \(marketingVersion) (\(buildVersion))")
-        lines.append("Platform: \(device.systemName) \(device.systemVersion)")
-        lines.append("Device: \(device.model) idiom=\(idiomName(device.userInterfaceIdiom))")
+        lines += platform
         lines.append("OS build: \(info.operatingSystemVersionString)")
         lines.append("Started: \(formatter.string(from: startedAt))")
         lines.append("Finished: \(formatter.string(from: finishedAt))")
@@ -167,6 +187,7 @@ private final class AppDiagnosticsRunner: ObservableObject {
         return lines.joined(separator: "\n")
     }
 
+#if canImport(UIKit)
     private static func idiomName(_ idiom: UIUserInterfaceIdiom) -> String {
         switch idiom {
         case .phone:
@@ -183,10 +204,25 @@ private final class AppDiagnosticsRunner: ObservableObject {
             return "unspecified"
         }
     }
+#else
+    private static func sysctlText(_ name: String) -> String {
+        var size = 0
+        guard sysctlbyname(name, nil, &size, nil, 0) == 0, size > 0 else { return "?" }
+        var text = [CChar](repeating: 0, count: size)
+        guard sysctlbyname(name, &text, &size, nil, 0) == 0 else { return "?" }
+        return String(cString: text)
+    }
+
+    private static func sysctlNumber(_ name: String) -> Int32 {
+        var value: Int32 = 0
+        var size = MemoryLayout<Int32>.size
+        return sysctlbyname(name, &value, &size, nil, 0) == 0 ? value : 0
+    }
+#endif
 
     private static func documentsDirectory() -> URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-            ?? URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+        // The app's own. On a Mac the system's answer is the user's Documents folder.
+        AppPaths.documents
     }
 
     private static func existenceDescription(_ url: URL, isDirectory: Bool) -> String {
@@ -790,117 +826,174 @@ struct AppDiagnosticsView: View {
     @State private var copiedReport: Bool = false
     @State private var releasedScrollback: Bool = false
 
+#if canImport(UIKit)
+    private static let press = "Tap"
+#else
+    private static let press = "Click"
+#endif
+
     var body: some View {
+#if canImport(UIKit)
         NavigationView {
-            List {
-                Section(header: Text("Summary")) {
-                    HStack {
-                        Text("Last run")
-                        Spacer()
-                        Text(runner.lastRunDescription)
-                            .foregroundColor(.secondary)
-                    }
-                    if runner.isRunning {
-                        HStack(spacing: 12) {
-                            ProgressView()
-                            Text("Running diagnostics...")
-                        }
-                    } else if runner.checks.isEmpty {
-                        Text("Tap Run Diagnostics to execute the in-app sanity checks.")
-                            .foregroundColor(.secondary)
-                    }
-                }
-
-                if !runner.checks.isEmpty {
-                    Section(header: Text("Checks")) {
-                        ForEach(runner.checks) { check in
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack(spacing: 10) {
-                                    Image(systemName: check.status.systemImageName)
-                                        .foregroundColor(check.status.color)
-                                    Text(check.name)
-                                        .font(.headline)
-                                }
-                                Text(check.summary)
-                                    .font(.subheadline)
-                                if !check.details.isEmpty {
-                                    Text(check.details)
-                                        .font(.system(.footnote, design: .monospaced))
-                                        .textSelection(.enabled)
-                                        .foregroundColor(.secondary)
-                                }
-                            }
-                            .padding(.vertical, 4)
-                        }
-                    }
-                }
-
-                Section(header: Text("Memory"),
-                        footer: Text("Terminals keep scrolled-off rows so you can scroll back. Releasing drops all but the most recent, which is also what happens automatically when the system reports memory pressure.")) {
-                    Button(releasedScrollback ? "Scrollback Released" : "Release Terminal Scrollback") {
-                        NotificationCenter.default.post(name: HtermTerminalController.releaseScrollbackRequest,
-                                                        object: nil)
-                        UINotificationFeedbackGenerator().notificationOccurred(.success)
-                        UIAccessibility.post(notification: .announcement, argument: "Terminal scrollback released")
-                        withAnimation {
-                            releasedScrollback = true
-                        }
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                            withAnimation {
-                                releasedScrollback = false
+            content
+                .navigationTitle("App Diagnostics")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        if showsDoneButton {
+                            Button("Close") {
+                                dismiss()
                             }
                         }
                     }
-                    .accessibilityHint("Frees memory by discarding older terminal scrollback")
-                }
-
-                if !runner.report.isEmpty {
-                    Section(header: Text("Report")) {
-                        Text(runner.report)
-                            .font(.system(.footnote, design: .monospaced))
-                            .textSelection(.enabled)
+                    ToolbarItemGroup(placement: .primaryAction) {
+                        copyButton
+                        runButton
                     }
                 }
-            }
-            .navigationTitle("App Diagnostics")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    if showsDoneButton {
-                        Button("Close") {
-                            dismiss()
-                        }
-                    }
-                }
-                ToolbarItemGroup(placement: .primaryAction) {
-                    Button(copiedReport ? "Copied" : "Copy Report") {
-                        runner.copyReportToPasteboard()
-
-                        UINotificationFeedbackGenerator().notificationOccurred(.success)
-                        UIAccessibility.post(notification: .announcement, argument: "Report copied to clipboard")
-
-                        withAnimation {
-                            copiedReport = true
-                        }
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                            withAnimation {
-                                copiedReport = false
-                            }
-                        }
-                    }
-                    .disabled(runner.report.isEmpty)
-                    .accessibilityHint("Copies the diagnostic report to your clipboard")
-
-                    Button(runner.isRunning ? "Running..." : (runner.checks.isEmpty ? "Run Diagnostics" : "Run Again")) {
-                        withAnimation {
-                            copiedReport = false
-                        }
-                        runner.run()
-                    }
-                    .disabled(runner.isRunning)
-                }
-            }
         }
         // A wide window would otherwise get a sidebar and an empty detail column.
         .navigationViewStyle(.stack)
+#else
+        VStack(spacing: 0) {
+            content
+            Divider()
+            HStack {
+                Spacer()
+                copyButton
+                runButton
+                    .keyboardShortcut(.defaultAction)
+            }
+            .padding(12)
+        }
+        .frame(minWidth: 440, minHeight: 320)
+#endif
+    }
+
+    private var content: some View {
+        List {
+            Section(header: Text("Summary")) {
+                HStack {
+                    Text("Last run")
+                    Spacer()
+                    Text(runner.lastRunDescription)
+                        .foregroundColor(.secondary)
+                }
+                if runner.isRunning {
+                    HStack(spacing: 12) {
+                        ProgressView()
+                        Text("Running diagnostics...")
+                    }
+                } else if runner.checks.isEmpty {
+                    Text("\(Self.press) Run Diagnostics to execute the in-app sanity checks.")
+                        .foregroundColor(.secondary)
+                }
+            }
+
+            if !runner.checks.isEmpty {
+                Section(header: Text("Checks")) {
+                    ForEach(runner.checks) { check in
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 10) {
+                                Image(systemName: check.status.systemImageName)
+                                    .foregroundColor(check.status.color)
+                                Text(check.name)
+                                    .font(.headline)
+                            }
+                            Text(check.summary)
+                                .font(.subheadline)
+                            if !check.details.isEmpty {
+                                Text(check.details)
+                                    .font(.system(.footnote, design: .monospaced))
+                                    .textSelection(.enabled)
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
+            }
+
+            Section(header: Text("Memory"),
+                    footer: Text("Terminals keep scrolled-off rows so you can scroll back. Releasing drops all but the most recent, which is also what happens automatically when the system reports memory pressure.")) {
+                Button(releasedScrollback ? "Scrollback Released" : "Release Terminal Scrollback") {
+                    NotificationCenter.default.post(name: HtermTerminalController.releaseScrollbackRequest,
+                                                    object: nil)
+                    PlatformApp.announceSuccess("Terminal scrollback released")
+                    withAnimation {
+                        releasedScrollback = true
+                    }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                        withAnimation {
+                            releasedScrollback = false
+                        }
+                    }
+                }
+                .accessibilityHint("Frees memory by discarding older terminal scrollback")
+            }
+
+            if !runner.report.isEmpty {
+                Section(header: Text("Report")) {
+                    Text(runner.report)
+                        .font(.system(.footnote, design: .monospaced))
+                        .textSelection(.enabled)
+                }
+            }
+        }
+    }
+
+    private var copyButton: some View {
+        Button(copiedReport ? "Copied" : "Copy Report") {
+            runner.copyReportToPasteboard()
+
+            PlatformApp.announceSuccess("Report copied to clipboard")
+
+            withAnimation {
+                copiedReport = true
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                withAnimation {
+                    copiedReport = false
+                }
+            }
+        }
+        .disabled(runner.report.isEmpty)
+        .accessibilityHint("Copies the diagnostic report to your clipboard")
+    }
+
+    private var runButton: some View {
+        Button(runner.isRunning ? "Running..." : (runner.checks.isEmpty ? "Run Diagnostics" : "Run Again")) {
+            withAnimation {
+                copiedReport = false
+            }
+            runner.run()
+        }
+        .disabled(runner.isRunning)
     }
 }
+
+#if os(macOS)
+@MainActor
+enum MacDiagnosticsWindow {
+    private(set) static var window: NSWindow?
+
+    static func show() {
+        if window == nil {
+            let made = NSWindow(contentViewController: NSHostingController(rootView: AppDiagnosticsView()))
+            made.title = "App Diagnostics"
+            made.styleMask = [.titled, .closable, .resizable]
+            made.isReleasedWhenClosed = false
+            made.setContentSize(NSSize(width: 620, height: 640))
+            made.center()
+            made.setFrameAutosaveName("PSCALDiagnostics")
+            window = made
+        }
+        window?.makeKeyAndOrderFront(nil)
+    }
+
+#if DEBUG
+    static func report() async -> String {
+        await AppDiagnosticsRunner.performRun().report
+    }
+#endif
+}
+#endif

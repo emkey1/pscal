@@ -1,0 +1,48 @@
+# vi: keys, a resize between commands and in the middle of an insert, and a second tab.
+until 15 ⚡
+type cd mactest; vi v1.txt
+key return
+wait 1.5
+type ione two
+key return
+type three é⚡
+key escape
+wait 0.4
+type yyp
+wait 0.3
+shot v1
+resize 760 420
+wait 1
+shot v1small
+# A resize in the middle of an insert waits: what's typed after it is still text.
+type ofour
+resize 900 600
+wait 0.6
+type , ddp five
+key escape
+wait 0.6
+shot v1grown
+type :wq
+key return
+until 5 ⚡
+type clear; wc -l < v1.txt | sed 's/^ */lines:/'; cat v1.txt
+key return
+until 5 lines:4
+until 1 one two
+until 1 four, ddp five
+menu New Tab
+wait 2
+type cd mactest; vi v1.txt
+key return
+until 8 one two
+key down
+type A more
+key escape
+wait 0.4
+shot v2
+type :wq
+key return
+wait 0.6
+type clear; grep -c more v1.txt | sed 's/^/more:/'
+key return
+until 5 more:1

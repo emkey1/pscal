@@ -160,6 +160,8 @@ enum MacSelfTest {
             }
         case "sdlshot":
             sdlShot(argument)
+        case "diagnostics":
+            await diagnostics()
         case "sdlclose":
             sdlWindow?.performClose(nil)
         case "lag":
@@ -423,17 +425,44 @@ enum MacSelfTest {
 
     /// The window server's picture of our own window, which needs no permission. The SDK no longer
     /// declares the function.
-    private static func sdlShot(_ name: String) {
+    /// Runs them from the window, as its default button does, then again for the report's text.
+    private static func diagnostics() async {
+        guard let folder, let window = MacDiagnosticsWindow.window,
+              let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                         windowNumber: window.windowNumber, context: nil, characters: "\r",
+                                         charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)
+        else {
+            check(false, "diagnostics window")
+            return
+        }
+        check(window.performKeyEquivalent(with: key), "diagnostics button")
+        await pause(8)
+        _ = capture(window, as: "diagnostics")
+        let report = await MacDiagnosticsWindow.report()
+        try? report.write(to: folder.appendingPathComponent("diagnostics.txt"), atomically: true, encoding: .utf8)
+        check(report.contains("Overall: PASS"), "diagnostics report")
+        window.close()
+    }
+
+    /// One of the app's own windows as the window server has it, every layer included.
+    /// Behind a locked screen WebKit lets go of the terminal's page after a few seconds, and it's
+    /// missing here; `shot` also takes the page's own picture, which isn't.
+    private static func capture(_ window: NSWindow?, as name: String) -> CGImage? {
         typealias Capture = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
-        guard let folder, let window = sdlWindow,
+        guard let folder, let window,
               let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"),
               let image = unsafeBitCast(symbol, to: Capture.self)(.null, 8, UInt32(window.windowNumber), 1)?.takeRetainedValue()
-        else {
+        else { return nil }
+        try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?
+            .write(to: folder.appendingPathComponent(name + ".png"))
+        return image
+    }
+
+    private static func sdlShot(_ name: String) {
+        guard let window = sdlWindow, let image = capture(window, as: name) else {
             check(false, "sdlshot \(name)")
             return
         }
-        try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?
-            .write(to: folder.appendingPathComponent(name + ".png"))
         log("sdlshot \(name) \(image.width)x\(image.height) key \(window.isKeyWindow)")
     }
 
@@ -464,7 +493,7 @@ enum MacSelfTest {
     }
 
     private static func shoot(_ name: String) async {
-        guard let folder, let web, let content = window?.contentView else {
+        guard let folder, let web else {
             failures += 1
             log("FAIL: shot \(name), no terminal")
             return
@@ -476,11 +505,7 @@ enum MacSelfTest {
         if let tiff = image?.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff) {
             try? bitmap.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent(name + ".png"))
         }
-        if let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds) {
-            content.cacheDisplay(in: content.bounds, to: bitmap)
-            try? bitmap.representation(using: .png, properties: [:])?
-                .write(to: folder.appendingPathComponent(name + "-window.png"))
-        }
+        _ = capture(window, as: name + "-window")
         log("shot \(name) first responder \(String(describing: window?.firstResponder.map { type(of: $0) }))")
     }
 }

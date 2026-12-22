@@ -6136,6 +6136,44 @@ static void assert_session_output_handler_delayed_attach_receives_pending_output
     vprocSessionStdioDestroy(session);
 }
 
+static void session_output_slow_handler(uint64_t session_id, const unsigned char *data, size_t len, void *context) {
+    usleep(60000);
+    session_output_capture_handler(session_id, data, len, context);
+}
+
+/* A session that ends right after it writes: what it wrote is still handed over. */
+static void assert_session_output_survives_session_end(void) {
+    struct pscal_fd *master = NULL;
+    struct pscal_fd *slave = NULL;
+    int pty_num = -1;
+    assert(pscalPtyOpenMaster(O_RDWR, &master, &pty_num) == 0);
+    assert(pscalPtyUnlock(master) == 0);
+    assert(pscalPtyOpenSlave(pty_num, O_RDWR, &slave) == 0);
+
+    const uint64_t session_id = 4322;
+    VProcSessionStdio *session = vprocSessionStdioCreate();
+    assert(session);
+    assert(vprocSessionStdioInitWithPty(session, slave, master, session_id, 0) == 0);
+    session_output_capture capture;
+    memset(&capture, 0, sizeof(capture));
+    pthread_mutex_init(&capture.mu, NULL);
+    pthread_cond_init(&capture.cv, NULL);
+    vprocSessionSetOutputHandler(session_id, session_output_slow_handler, &capture);
+
+    assert(slave->ops->write(slave, "first ", 6) == 6);
+    usleep(20000); /* The reader is in the handler with that. */
+    assert(slave->ops->write(slave, "last", 4) == 4);
+    vprocSessionStdioDestroy(session);
+
+    pthread_mutex_lock(&capture.mu);
+    assert(capture.len == 10);
+    assert(memcmp(capture.buf, "first last", 10) == 0);
+    pthread_mutex_unlock(&capture.mu);
+    vprocSessionClearOutputHandler(session_id);
+    pthread_cond_destroy(&capture.cv);
+    pthread_mutex_destroy(&capture.mu);
+}
+
 static void assert_session_output_handler_burst_tabs(void) {
     enum { kSessions = 5 };
     VProcSessionStdio *sessions[kSessions];
@@ -9111,6 +9149,8 @@ int main(void) {
     assert_ptmx_open_registers_session();
     fprintf(stderr, "TEST session_output_handler_delayed_attach_receives_pending_output\n");
     assert_session_output_handler_delayed_attach_receives_pending_output();
+    fprintf(stderr, "TEST session_output_survives_session_end\n");
+    assert_session_output_survives_session_end();
     fprintf(stderr, "TEST session_output_handler_burst_tabs\n");
     assert_session_output_handler_burst_tabs();
     fprintf(stderr, "TEST session_output_pause_resume_flushes_backlog\n");

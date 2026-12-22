@@ -1,0 +1,45 @@
+# ssh to a server of the test's own: in a tab, inline, and a copy each way.
+until 15 ⚡
+type cd mactest; O="-o UserKnownHostsFile=kh -o StrictHostKeyChecking=accept-new -i key/id"; clear; ssh $O -p @PORT@ @USER@@127.0.0.1 'echo in''line; exit 7'; echo rc''-$?
+key return
+until 15 rc-7
+until 1 inline
+type clear; echo one > c1; scp $O -P @PORT@ c1 @USER@@127.0.0.1:@OUT@/c2 > /dev/null; scp $O -P @PORT@ @USER@@127.0.0.1:@OUT@/c2 c3 > /dev/null; cmp c1 c3 && echo cop''ied; echo two | ssh $O -p @PORT@ @USER@@127.0.0.1 'tr a-z A-Z' > c4; cat c4
+key return
+until 20 copied
+until 8 TWO
+type clear; ssh $O -p @PORT@ @USER@@127.0.0.1
+key return
+until 15 far> 
+shot session
+resize 1100 700
+wait 1
+type stty size; tty; echo é⚡; echo $((40+2))-far
+key return
+until 5 42-far
+until 1 é⚡
+shot far
+type sleep 30
+key return
+wait 0.7
+key ctrl-c
+wait 0.5
+type echo st-$?
+key return
+until 5 st-130
+type vi @OUT@/hello.txt
+key return
+until 8 from-the-mac
+shot farvi
+type :q!
+key return
+wait 0.5
+type exit
+key return
+wait 2
+shot ended
+menu Close Tab
+wait 1
+type clear; echo ba''ck
+key return
+until 5 back

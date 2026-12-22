@@ -150,6 +150,9 @@ int PSCALRuntimeCreateSshSession(int argc,
                                  int *out_read_fd,
                                  int *out_write_fd);
 
+/// The directory the next ssh session made on this thread starts in.
+void PSCALRuntimeSetSshSessionDirectory(const char *directory);
+
 /// Runs an ICMP echo ping through the native iOS networking stack.
 /// On success, returns a malloc-allocated UTF-8 transcript in out_output.
 int PSCALRuntimePingHost(const char *host,

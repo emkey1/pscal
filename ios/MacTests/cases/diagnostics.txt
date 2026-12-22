@@ -1,0 +1,8 @@
+# The diagnostics window: every check passes, and the terminal goes on working.
+until 15 ⚡
+menu App Diagnostics
+wait 1
+diagnostics
+type echo aft''er
+key return
+until 5 after
