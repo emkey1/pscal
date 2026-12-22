@@ -306,3 +306,8 @@ jobs:
             -configuration Debug -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build/DerivedData-ios build
+      - name: Check what the app bundle holds
+        if: steps.ios-changed.outputs.any_changed == 'true'
+        run: >-
+          bash ios/Tools/check_app_bundle.sh
+          build/DerivedData-ios/Build/Products/Debug-iphonesimulator/PSCAL.app

@@ -323,6 +323,13 @@ struct TerminalSettingsView: View {
                     .frame(maxWidth: .infinity)
                     .foregroundColor(.blue)
                 }
+
+                Section(header: Text("About")) {
+                    NavigationLink("Licences") {
+                        LicencesView()
+                    }
+                    .accessibilityHint("Shows the licences of PSCAL and the software built into it")
+                }
             }
             .navigationTitle("Terminal Settings")
             .toolbar {

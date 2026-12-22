@@ -89,6 +89,17 @@ enum WorkspaceSystemInfo {
         return lines.count >= 2 ? lines[1] : (lines.first ?? "Network: unavailable")
     }
 
+    /// How long the app has been running. Not the device's uptime: that is a
+    /// required-reason API, and showing it isn't among the reasons Apple allows.
+    static func timeSinceLaunch() -> TimeInterval {
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+        guard sysctl(&mib, u_int(mib.count), &info, &size, nil, 0) == 0, size > 0 else { return 0 }
+        let started = info.kp_proc.p_starttime
+        return Date().timeIntervalSince1970 - (Double(started.tv_sec) + Double(started.tv_usec) / 1_000_000)
+    }
+
     static func durationString(_ interval: TimeInterval) -> String {
         let total = max(0, Int(interval.rounded()))
         let days = total / 86400
@@ -298,7 +309,7 @@ final class WorkspaceMonitorAppletViewController: WorkspaceAppletViewController,
         addRow([cpuTile.card, memoryTile.card])
         addRow([batteryTile.card, storageTile.card])
 
-        let uptime = iconRow(icon: "clock", title: "Uptime")
+        let uptime = iconRow(icon: "clock", title: "Running")
         let network = iconRow(icon: "network", title: "Network")
         let startup = iconRow(icon: "bolt", title: "Startup")
         let live = iconRow(icon: "square.grid.2x2", title: "Live")
@@ -416,7 +427,7 @@ final class WorkspaceMonitorAppletViewController: WorkspaceAppletViewController,
             setGauge(storage, ratio: nil, subtitle: "")
         }
 
-        uptimeValue.text = WorkspaceSystemInfo.durationString(ProcessInfo.processInfo.systemUptime)
+        uptimeValue.text = WorkspaceSystemInfo.durationString(WorkspaceSystemInfo.timeSinceLaunch())
         networkValue.text = WorkspaceSystemInfo.primaryNetworkLine()
         startupValue.text = WorkspaceSettings.opensAtLaunch ? "Workspace" : "Tabs"
         let sessions = TerminalTabManager.shared.tabs.count

@@ -1,6 +1,5 @@
 import Foundation
 import Darwin
-import Compression
 import CryptoKit
 
 private enum RuntimePaths {
@@ -18,10 +17,6 @@ private enum RuntimePaths {
 
     static var docsWorkspaceDirectory: URL {
         homeDirectory.appendingPathComponent("Docs", isDirectory: true)
-    }
-
-    static var stagedToolRunner: URL {
-        documentsDirectory.appendingPathComponent("pscal_tool_runner", isDirectory: false)
     }
 
     static var workspaceExamplesVersionMarker: URL {
@@ -95,7 +90,6 @@ final class RuntimeAssetInstaller {
 
     private let fileManager = FileManager.default
     private let workspaceInstallLock = NSLock()
-    private var cachedToolRunnerPath: String?
     private var skelHomeInstalled: Bool = false
     private let skelInstallLock = NSLock()
     private let assetsVersion: String = {
@@ -109,47 +103,6 @@ final class RuntimeAssetInstaller {
     }()
 
     private init() {}
-
-    private func decompressDeflate(_ data: Data) -> Data? {
-        let initialDstPtr = UnsafeMutablePointer<UInt8>.allocate(capacity: 1)
-        let initialSrcMutable = UnsafeMutablePointer<UInt8>.allocate(capacity: 1)
-        defer {
-            initialDstPtr.deallocate()
-            initialSrcMutable.deallocate()
-        }
-
-        var stream = compression_stream(dst_ptr: initialDstPtr,
-                                        dst_size: 0,
-                                        src_ptr: UnsafePointer<UInt8>(initialSrcMutable),
-                                        src_size: 0,
-                                        state: nil)
-        var status = compression_stream_init(&stream, COMPRESSION_STREAM_DECODE, COMPRESSION_ZLIB)
-        guard status != COMPRESSION_STATUS_ERROR else { return nil }
-        defer { compression_stream_destroy(&stream) }
-
-        let bufferSize = 64 * 1024
-        let dstBuffer = UnsafeMutablePointer<UInt8>.allocate(capacity: bufferSize)
-        defer { dstBuffer.deallocate() }
-
-        var output = Data()
-        data.withUnsafeBytes { rawBuffer in
-            guard let base = rawBuffer.bindMemory(to: UInt8.self).baseAddress else { return }
-            stream.src_ptr = base
-            stream.src_size = data.count
-
-            repeat {
-                stream.dst_ptr = dstBuffer
-                stream.dst_size = bufferSize
-                status = compression_stream_process(&stream, 0)
-                let produced = bufferSize - stream.dst_size
-                if produced > 0 {
-                    output.append(dstBuffer, count: produced)
-                }
-            } while status == COMPRESSION_STATUS_OK
-        }
-
-        return status == COMPRESSION_STATUS_END ? output : nil
-    }
 
     func prepareWorkspace() {
         workspaceInstallLock.lock()
@@ -196,54 +149,6 @@ final class RuntimeAssetInstaller {
         if shouldInstallSkel {
             installSkelHomeIfNeeded()
         }
-    }
-
-    func ensureToolRunnerExecutable() -> String? {
-        if let cached = cachedToolRunnerPath {
-            if fileManager.isExecutableFile(atPath: cached) {
-                return cached
-            }
-        }
-
-        let deflated = Bundle.main.url(forResource: "pscal_tool_runner", withExtension: "deflate")
-        let bundledRunner = Bundle.main.url(forResource: "pscal_tool_runner", withExtension: nil)
-        let stagedRunner = RuntimePaths.stagedToolRunner
-
-        let stageRunner: (Data) -> String? = { payload in
-            do {
-                try self.ensureDocumentsDirectoryExists()
-                if self.fileManager.fileExists(atPath: stagedRunner.path) {
-                    try self.fileManager.removeItem(at: stagedRunner)
-                }
-                try payload.write(to: stagedRunner, options: .atomic)
-                try self.markExecutable(at: stagedRunner)
-                self.cachedToolRunnerPath = stagedRunner.path
-                return stagedRunner.path
-            } catch {
-                NSLog("PSCAL iOS: failed to stage tool runner: %@", error.localizedDescription)
-                self.cachedToolRunnerPath = nil
-                return nil
-            }
-        }
-
-        if let deflated, let data = try? Data(contentsOf: deflated) {
-            if let decompressed = self.decompressDeflate(data),
-               let path = stageRunner(decompressed) {
-                return path
-            }
-            NSLog("PSCAL iOS: failed to decompress tool runner payload.")
-        }
-
-        // Fallback: if an old-style raw runner is present in the bundle, stage it.
-        if let bundledRunner,
-           fileManager.isExecutableFile(atPath: bundledRunner.path),
-           let rawData = try? Data(contentsOf: bundledRunner) {
-            return stageRunner(rawData)
-        }
-
-        NSLog("PSCAL iOS: missing pscal_tool_runner payload in bundle.")
-        cachedToolRunnerPath = nil
-        return nil
     }
 
     private func installWorkspaceExamplesIfNeeded(bundleRoot: URL) {

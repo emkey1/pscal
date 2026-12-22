@@ -18,6 +18,14 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<!-- NO: the app has encryption beyond what iOS provides (OpenSSL, OpenSSH), all
+	     of it standard, and Apple asks for documentation for that only when the app
+	     is distributed in France, where it is not (owner, 2026-12-17). If France is
+	     ever turned on, this must become YES together with
+	     ITSEncryptionExportComplianceCode: YES without the code is refused at
+	     upload (90592). See ios/APP_STORE_SUBMISSION_PLAN.md, 1.3. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
@@ -27,20 +35,20 @@
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>Bluetooth is used for optional external keyboard and accessory connectivity.</string>
+	<string>PSCAL uses Bluetooth to work with game controllers in graphics programs.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_ssh._tcp</string>
 		<string>_telnet._tcp</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Local network access is required for SSH/telnet/ping connections to LAN hosts.</string>
+	<string>Commands you run, such as ssh, curl and ping, use this to reach computers on your own network.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Location is used to feed /dev/location with live updates.</string>
+	<string>Programs you run in PSCAL can read your location from /dev/location. PSCAL asks only when one does.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>Location is used to feed /dev/location with live updates.</string>
+	<string>Programs you run in PSCAL can read your location from /dev/location, and keep reading it while PSCAL is in the background.</string>
 	<key>NSLocationAlwaysUsageDescription</key>
-	<string>Location is used to feed /dev/location with live updates.</string>
+	<string>Programs you run in PSCAL can read your location from /dev/location, and keep reading it while PSCAL is in the background.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>

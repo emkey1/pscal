@@ -97,7 +97,6 @@ private final class AppDiagnosticsRunner: ObservableObject {
 
         checks.append(bundleResourceCheck())
         checks.append(workspaceLayoutCheck())
-        checks.append(toolRunnerCheck())
         checks.append(writablePathsCheck())
         checks.append(fontCatalogCheck())
         checks.append(terminalWebCheck())
@@ -217,7 +216,7 @@ private final class AppDiagnosticsRunner: ObservableObject {
             ("TerminalWeb/term.html", bundleRoot.appendingPathComponent("TerminalWeb/term.html", isDirectory: false), false),
             ("TerminalWeb/hterm_all.js", bundleRoot.appendingPathComponent("TerminalWeb/hterm_all.js", isDirectory: false), false),
             ("fonts", bundleRoot.appendingPathComponent("fonts", isDirectory: true), true),
-            ("pscal_tool_runner.deflate", bundleRoot.appendingPathComponent("pscal_tool_runner.deflate", isDirectory: false), false),
+            ("Docs/Licenses/index.tsv", bundleRoot.appendingPathComponent("Docs/Licenses/index.tsv", isDirectory: false), false),
         ]
 
         let failures = targets.filter { !FileManager.default.fileExists(atPath: $0.1.path) }
@@ -265,39 +264,6 @@ private final class AppDiagnosticsRunner: ObservableObject {
                                          status: .fail,
                                          summary: "missing \(missing.count) staged workspace path(s)",
                                          details: details)
-    }
-
-    private static func toolRunnerCheck() -> AppDiagnosticsCheckResult {
-        let bundleHasDeflated = Bundle.main.url(forResource: "pscal_tool_runner",
-                                                withExtension: "deflate") != nil
-#if os(iOS)
-        let status: AppDiagnosticsStatus = bundleHasDeflated ? .pass : .fail
-        let summary = bundleHasDeflated
-            ? "tool runner payload is bundled; iOS uses inline fallback instead of fork/exec"
-            : "pscal_tool_runner.deflate is missing from the app bundle"
-        let details = [
-            "bundle payload present: \(bundleHasDeflated)",
-            "fork/exec path required: false",
-            "inline fallback path: active for iOS shell tool dispatch"
-        ].joined(separator: "\n")
-        return AppDiagnosticsCheckResult(name: "Tool runner staging",
-                                         status: status,
-                                         summary: summary,
-                                         details: details)
-#else
-        guard let path = RuntimeAssetInstaller.shared.ensureToolRunnerExecutable() else {
-            return AppDiagnosticsCheckResult(name: "Tool runner staging",
-                                             status: .fail,
-                                             summary: "pscal_tool_runner could not be staged",
-                                             details: "RuntimeAssetInstaller.shared.ensureToolRunnerExecutable() returned nil")
-        }
-        let fileManager = FileManager.default
-        let executable = fileManager.isExecutableFile(atPath: path)
-        return AppDiagnosticsCheckResult(name: "Tool runner staging",
-                                         status: executable ? .pass : .fail,
-                                         summary: executable ? "tool runner staged and executable" : "staged tool runner is not executable",
-                                         details: path)
-#endif
     }
 
     private static func writablePathsCheck() -> AppDiagnosticsCheckResult {
