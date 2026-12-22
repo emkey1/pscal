@@ -488,7 +488,8 @@ the Mac app now, and the built app has no such section.
 ## 11. Phase 2, so far
 
 **Not signed off.** Its test is the whole of `app_smoke_test.py --platform mac`, and that
-hasn't run: it needs a build Mac with someone logged in at the screen. About 180 of its
+hasn't run: it needs a build Mac with someone logged in at the screen, and there is none
+for now. The owner has the work go on without it (2026-12-22). About 180 of its
 1,361 rows have run and pass. Nothing shared with iOS lands on the strength of the Mac
 smoke test before then.
 
@@ -515,3 +516,24 @@ What the tests found:
 
 Not checked: a person at a real keyboard with a real input method, and accents typed with
 dead keys (the tests hand over the composed text). The prompt still says `iDevice`.
+
+## 12. Phase 3
+
+Done by its own test: the seven SDL rows of the smoke list pass 5 of 5 runs in the Mac
+app (Debug build). The rest was seen in the running app too:
+
+- **Drawing**: Pascal, CLike and Rea examples in 2D, in 3D through Metal
+  (`multibouncingballs_3dc`, `planets_inner_3d`, `Checkers3D`) and through OpenGL
+  (`landscape`, `Sphere3D`). The main thread was away 2 ms at most meanwhile.
+- **Focus**: when a program's window goes, the terminal is in front with the keyboard, not
+  Settings or whatever else lay behind. If the user has turned to another window, that one stays.
+  SDL hides its window before it closes it, so the app asks beforehand
+  (`pscalMacSdlWillClose`).
+- **Sound**: a second of silence takes about a second, so the device does take the samples.
+- **Endings**: closing the tab closes the program's window, the app quits with one open, and a
+  second graphics program in another tab does no harm. As on iPad there is one SDL window
+  per process, and the second program takes it over.
+
+The iOS smoke test passes with these changes (1,362 of 1,362), and so do the host suites.
+
+Not checked: sound by ear, game controllers, more than one screen, and the App Store build.
