@@ -1,0 +1,7 @@
+# Run after `mount`, which left a folder mounted with -p: it's there again in the next launch.
+until 15 ⚡
+type cat ~/keep/hello.txt; sudo umount -p ~/keep; echo gone''-$?; ls ~/keep | wc -l | sed 's/^ */left:/'
+key return
+until 8 from-the-mac
+until 5 gone-0
+until 5 left:0

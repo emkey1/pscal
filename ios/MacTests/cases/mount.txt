@@ -1,0 +1,52 @@
+# A folder of the Mac comes in only when the user picks it, and `ro` keeps it from being written.
+until 15 ⚡
+type cd mactest; mkdir -p m; mount /Applications m; echo by-path''-$?; [ -e m/Safari.app ] && echo OU''T; mount -t auto -o ro @OUT@/../../../.. ~/mactest/m; echo again''-$?
+key return
+until 8 by-path-1
+until 5 again-1
+until 1 not a folder you have picked
+absent OUT
+type clear; mount m; echo cancel''-$?
+key return
+pick
+until 5 cancel-1
+type clear; mount m; echo picked''-$?; cat m/hello.txt; echo wr''itten > m/new.txt; cat m/new.txt; (cd m; pwd; cd sub && cd ../.. && pwd)
+key return
+pick @OUT@
+until 8 picked-0
+until 5 from-the-mac
+until 5 written
+until 5 /home/mactest/m
+# By its whole path too, and to what each program opens by itself.
+type clear; M=~/mactest/m; cat $M/hello.txt; cp $M/hello.txt $M/copy; echo more >> $M/copy; wc -l < $M/copy | sed 's/^ */lines:/'; grep -l more $M/*; rm $M/copy; ls $M | wc -l | sed 's/^ */left:/'
+key return
+until 5 left:3
+until 1 from-the-mac
+until 1 lines:2
+until 1 /home/mactest/m/copy
+# A link made there leads where it says inside PSCAL, not past the folder on the Mac.
+type clear; ln -s ../secret.txt m/up; ln -s sub/../hello.txt m/in; cat m/up 2>/dev/null | grep -q secret && echo OU''T; cat m/in; echo links''-done
+key return
+until 5 links-done
+until 1 from-the-mac
+absent OUT
+type clear; umount m; echo rel''-$?; ls m | wc -l; mount @OUT@ m; echo known''-$?; umount ~/mactest/m; echo abs''-$?
+key return
+until 5 rel-0
+until 5 known-0
+until 5 abs-0
+type clear; mount -o ro @OUT@/sub m; echo ro''-$?; touch m/x; echo a > m/y; mkdir m/z; sudo touch m/w; ls m | wc -l | sed 's/^ */left:/'; mv m ../m2 2>/dev/null; echo end''-$?
+key return
+until 5 ro-0
+until 5 left:0
+until 5 Read-only file system
+shot ro
+# A folder that holds PSCAL's own, as the user's home does: what's inside keeps its names.
+type clear; umount m; mount m; pwd; realpath keypoll.pas; ls m; umount m; echo outer''-$?
+key return
+pick @OUT@/../..
+until 8 outer-0
+until 1 /home/mactest/keypoll.pas
+type clear; mkdir -p ~/keep; sudo mount -p @OUT@ ~/keep; echo kept''-$?; grep -c "UUID=.* /home/keep " /etc/fstab
+key return
+until 5 kept-0

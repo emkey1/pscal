@@ -39,6 +39,7 @@ import WebKit
 enum MacSelfTest {
     private static var folder: URL?
     private static var failures = 0
+    private(set) static var pickedFolder: URL?
     private static var host: PSCALHostShell?
     private static var hostText = ""
     private static var hostStatus: Int32?
@@ -254,6 +255,17 @@ enum MacSelfTest {
                   "\(line), found \(first?.title ?? "none")")
         case "raise":
             NSApp.windows.first { $0.title == argument }?.orderFront(nil)
+        case "pick": // Answers the open panel with a folder, or with no name its Cancel. The panel is
+            // another process's, so its button can't be pressed from here.
+            let end = Date().addingTimeInterval(8)
+            func panel() -> NSOpenPanel? { NSApp.windows.first { $0.isVisible && $0 is NSOpenPanel } as? NSOpenPanel }
+            while Date() < end, panel() == nil { await pause(0.1) }
+            guard let open = panel() else { check(false, line + ": no panel"); return }
+            pickedFolder = argument.isEmpty ? nil : URL(fileURLWithPath: argument, isDirectory: true)
+            open.cancel(nil)
+            while Date() < end, panel() != nil { await pause(0.1) }
+            pickedFolder = nil
+            check(panel() == nil, line)
         case "command":
             press(argument, keyCode: 0xFF, flags: .command)
         case "find":

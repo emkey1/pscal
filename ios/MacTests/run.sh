@@ -34,7 +34,11 @@ failed=0
 for name in "${cases[@]}"; do
     dir="${work}/${name}"
     rm -rf "${dir}" && mkdir -p "${dir}"
-    cp "${here}/cases/${name}.txt" "${dir}/script" || exit 2
+    # @OUT@ is a folder of the Mac outside the app's own.
+    sed "s|@OUT@|${work}/outside/folder|g" "${here}/cases/${name}.txt" > "${dir}/script" || exit 2
+    mkdir -p "${work}/outside" && rm -rf "${work}/outside" && mkdir -p "${work}/outside/folder/sub"
+    echo from-the-mac > "${work}/outside/folder/hello.txt"
+    echo secret > "${work}/outside/secret.txt"
     mkdir -p "${home}/mactest"
     rm -rf "${home}/mactest" && cp -R "${here}/files" "${home}/mactest" || exit 2
     open -g -n --env PSCAL_MAC_SELFTEST="${dir}" --env PSCAL_MAC_FOLDER="${folder}" \

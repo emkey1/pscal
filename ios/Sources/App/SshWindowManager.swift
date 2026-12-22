@@ -1269,6 +1269,41 @@ private final class RuntimeMountFolderPicker: NSObject {
 #endif
     }()
 
+#if os(macOS)
+    /// A test with a folder of its own leaves the user's picked folders alone.
+    nonisolated(unsafe) private static let store: UserDefaults = {
+        let ownFolder = ProcessInfo.processInfo.environment["PSCAL_MAC_FOLDER"] == nil
+        return ownFolder ? .standard : UserDefaults(suiteName: "com.pscal.PSCAL.test") ?? .standard
+    }()
+    private static let pickedDefaultsKey = "com.pscal.mount.pickedFolders.v1"
+
+    /// Whether a folder may be mounted: one in the app's own folder, or one the user has picked or
+    /// something in it. Without a sandbox nothing else would stop a program that mounts a Mac
+    /// folder by its path. Any thread.
+    nonisolated static func mayMount(_ hostPath: String) -> Bool {
+        guard let path = realPath(hostPath) else { return false }
+        let own = realPath(String(cString: PSCALPlatformContainerRoot()))
+        let picked = store.stringArray(forKey: pickedDefaultsKey) ?? []
+        return ([own].compactMap { $0 } + picked).contains { path == $0 || path.hasPrefix($0 + "/") }
+    }
+
+    nonisolated private static func realPath(_ path: String) -> String? {
+        guard let real = realpath(path, nil) else { return nil }
+        defer { free(real) }
+        return String(cString: real)
+    }
+
+    private static func rememberPicked(_ url: URL) {
+        guard let path = realPath(url.path) else { return }
+        let picked = store.stringArray(forKey: pickedDefaultsKey) ?? []
+        if !picked.contains(path) {
+            store.set(picked + [path], forKey: pickedDefaultsKey)
+        }
+    }
+#else
+    private static let store = UserDefaults.standard
+#endif
+
     private var completion: ((String?, Int32) -> Void)?
     private var securityScopedURLs: [String: URL] = [:]
     private var bookmarkDataByPath: [String: Data] = [:]
@@ -1283,7 +1318,7 @@ private final class RuntimeMountFolderPicker: NSObject {
     }
 
     private func persistBookmarks() {
-        UserDefaults.standard.set(bookmarkDataByPath, forKey: Self.bookmarkDefaultsKey)
+        Self.store.set(bookmarkDataByPath, forKey: Self.bookmarkDefaultsKey)
     }
 
     private func loadPersistedBookmarksIfNeeded() {
@@ -1291,9 +1326,9 @@ private final class RuntimeMountFolderPicker: NSObject {
             return
         }
         bookmarksLoaded = true
-        if let stored = UserDefaults.standard.object(forKey: Self.bookmarkDefaultsKey) as? [String: Data] {
+        if let stored = Self.store.object(forKey: Self.bookmarkDefaultsKey) as? [String: Data] {
             bookmarkDataByPath = stored
-        } else if let dict = UserDefaults.standard.dictionary(forKey: Self.bookmarkDefaultsKey) {
+        } else if let dict = Self.store.dictionary(forKey: Self.bookmarkDefaultsKey) {
             var recovered: [String: Data] = [:]
             for (key, value) in dict {
                 if let data = value as? Data {
@@ -1420,7 +1455,7 @@ private final class RuntimeMountFolderPicker: NSObject {
     private static let sourceLabelsDefaultsKey = "com.pscal.mount.sourceLabels.v1"
 
     private func sourceLabels() -> [String: String] {
-        UserDefaults.standard.dictionary(forKey: Self.sourceLabelsDefaultsKey) as? [String: String] ?? [:]
+        Self.store.dictionary(forKey: Self.sourceLabelsDefaultsKey) as? [String: String] ?? [:]
     }
 
     func label(forPath path: String) -> String {
@@ -1431,7 +1466,7 @@ private final class RuntimeMountFolderPicker: NSObject {
         }
         let id = UUID().uuidString.lowercased()
         labels[id] = normalized
-        UserDefaults.standard.set(labels, forKey: Self.sourceLabelsDefaultsKey)
+        Self.store.set(labels, forKey: Self.sourceLabelsDefaultsKey)
         return "UUID=" + id
     }
 
@@ -1477,9 +1512,14 @@ private final class RuntimeMountFolderPicker: NSObject {
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
         panel.prompt = "Mount"
+        panel.message = "Choose a folder to mount. Programs in PSCAL will be able to read and change what is in it."
         panel.begin { [weak self] response in
             guard let self else { return }
-            if response == .OK, let url = panel.url {
+            var chosen = response == .OK ? panel.url : nil
+#if DEBUG
+            chosen = MacSelfTest.pickedFolder ?? chosen
+#endif
+            if let url = chosen {
                 self.pathChosen(url)
             } else {
                 self.finish(path: nil, err: Int32(ECANCELED))
@@ -1490,6 +1530,14 @@ private final class RuntimeMountFolderPicker: NSObject {
 
     private func pathChosen(_ selectedURL: URL) {
         loadPersistedBookmarksIfNeeded()
+#if os(macOS)
+        // The whole disk would take in every path there is, the app's own among them.
+        if Self.realPath(selectedURL.path) == "/" {
+            finish(path: nil, err: Int32(EINVAL))
+            return
+        }
+        Self.rememberPicked(selectedURL)
+#endif
         let normalizedPath = Self.normalizePath(selectedURL.path)
         let started = registerSecurityScopedURL(selectedURL)
         if started || FileManager.default.isReadableFile(atPath: normalizedPath) {
@@ -1552,6 +1600,13 @@ extension RuntimeMountFolderPicker: UIDocumentPickerDelegate, UIAdaptivePresenta
         }
         return root
     }
+}
+#endif
+
+#if os(macOS)
+@_cdecl("pscalMacMayMount")
+func pscalMacMayMount(_ path: UnsafePointer<CChar>?) -> Int32 {
+    path.map { RuntimeMountFolderPicker.mayMount(String(cString: $0)) } == true ? 1 : 0
 }
 #endif
 

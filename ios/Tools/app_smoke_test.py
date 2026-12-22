@@ -331,6 +331,14 @@ TESTS: List[Tuple[str, str, Union[None, str, Callable[[Optional[str]], bool]]]] 
      f"grep ' /mnt/fse ' /etc/fstab | sed 's/^UUID=[0-9a-f-]*/UUID=x/' {A}; grep -c '^external /mnt/fse fuse ' /proc/mounts {A}; "
      f"sudo umount -p /mnt/fse {A}; grep -c /mnt/fse /etc/fstab {A}",
      "UUID=x /mnt/fse bind rw 0 0\n1\n0\n"),
+    # By its whole path: a command expands that and opens the result, which was expanded again and
+    # led into the container. realpath has to give the name here, and ro has to hold.
+    ("mount_external_paths",
+     f"mkdir -p /mnt/fsp; sudo mount \"$PSCALI_CONTAINER_ROOT/tmp\" /mnt/fsp {R}; "
+     f"echo in > /mnt/fsp/fsp.txt; cat /mnt/fsp/fsp.txt {A}; cp /mnt/fsp/fsp.txt /mnt/fsp/fsp2.txt; echo more >> /mnt/fsp/fsp2.txt; wc -l < /mnt/fsp/fsp2.txt | tr -d ' ' {A}; "
+     f"realpath /mnt/fsp/fsp2.txt {A}; sudo mount -o ro \"$PSCALI_CONTAINER_ROOT/tmp\" /mnt/fsp; rm /mnt/fsp/fsp2.txt 2>&1 | grep -c 'Read-only file system' {A}; "
+     f"sudo mount \"$PSCALI_CONTAINER_ROOT/tmp\" /mnt/fsp; rm /mnt/fsp/fsp.txt /mnt/fsp/fsp2.txt; echo $? {A}; sudo umount /mnt/fsp; echo $? {A}",
+     "in\n2\n/mnt/fsp/fsp2.txt\n1\n0\n0\n"),
     ("xargs", f"echo smoke/d.txt | xargs cat {R}", "b\na\nc\n"),
     ("xargs_a", f"xargs -a smoke/d.txt echo {R}", "b a c\n"),
     ("tee_ok", f"echo t | tee smoke/tee.txt > /dev/null; cat smoke/tee.txt {R}", "t\n"),

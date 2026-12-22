@@ -1,0 +1,7 @@
+# A program goes on at its own pace while the app isn't the one in front. Without a press or a
+# picture meanwhile, since those keep the app awake.
+until 15 ⚡
+type cd mactest; pascal ticks.pas
+key return
+wait 20
+until 30 on time

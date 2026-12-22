@@ -4172,6 +4172,66 @@ static void assert_path_truncate_mount_rewrites_virtual_paths(void) {
     (void)system(cleanup_cmd);
 }
 
+/* realpath answered in the host's buffer, which a mount point longer than its source overran or,
+ * in the other shim, never got, so umount couldn't find what it was to take away. */
+static void assert_path_truncate_mount_realpath_longer_than_source(void) {
+    char source_templ[] = "/tmp/vm-XXXXXX";
+    char *source = mkdtemp(source_templ);
+    assert(source);
+    char root_templ[] = "/tmp/vproc-mount-long-root-XXXXXX";
+    char *root = mkdtemp(root_templ);
+    assert(root);
+    char source_real[PATH_MAX];
+    assert(realpath(source, source_real));
+
+    pathTruncateMountClearAll();
+    setenv("PATH_TRUNCATE", root, 1);
+    static const char target[] = "/a-mount-point-with-a-name-much-longer-than-the-folder-it-shows";
+    assert(pscalPathVirtualized_mkdir(target, 0700) == 0);
+    assert(pathTruncateMountAdd(source_real, target, "bind", "rw", 0));
+
+    char buf[PATH_MAX];
+    assert(pscalPathVirtualized_realpath(target, buf) == buf && strcmp(buf, target) == 0);
+    char *made = pscalPathVirtualized_realpath(target, NULL);
+    assert(made && strcmp(made, target) == 0);
+    free(made);
+    VProc *vp = vprocCreate(NULL);
+    assert(vp);
+    vprocActivate(vp);
+    made = vprocRealpathShim(target, NULL);
+    assert(made && strcmp(made, target) == 0);
+    free(made);
+
+    /* `ro` holds for a folder from outside the container, for root too, and rw lifts it. */
+    char inside[PATH_MAX];
+    snprintf(inside, sizeof(inside), "%s/new", target);
+    assert(!pathTruncateMountsReadOnly());
+    assert(pathTruncateMountAdd(source_real, target, "bind", "nodev,ro", 0));
+    assert(pathTruncateMountsReadOnly());
+    errno = 0;
+    assert(pscalPathVirtualized_mkdir(inside, 0700) != 0 && errno == EROFS);
+    errno = 0;
+    assert(pscalPathVirtualized_open(inside, O_WRONLY | O_CREAT, 0600) < 0 && errno == EROFS);
+    assert(pscalPathVirtualized_mkdir("/elsewhere", 0700) == 0);
+    assert(pathTruncateMountAdd(source_real, target, "bind", "ro,rw", 0));
+    assert(!pathTruncateMountsReadOnly());
+    assert(pscalPathVirtualized_mkdir(inside, 0700) == 0);
+    /* A source inside the container is writable by its own path, so nothing there is refused. */
+    assert(pscalPathVirtualized_mkdir("/view", 0700) == 0);
+    snprintf(buf, sizeof(buf), "%s/elsewhere", root);
+    assert(pathTruncateMountAdd(buf, "/view", "bind", "ro", 0));
+    assert(pscalPathVirtualized_mkdir("/elsewhere/a", 0700) == 0);
+    vprocDeactivate();
+    vprocDestroy(vp);
+
+    pathTruncateMountClearAll();
+    assert(!pathTruncateMountsReadOnly());
+    unsetenv("PATH_TRUNCATE");
+    char cleanup_cmd[PATH_MAX * 2 + 32];
+    snprintf(cleanup_cmd, sizeof(cleanup_cmd), "rm -rf %s %s", root, source);
+    (void)system(cleanup_cmd);
+}
+
 static void assert_path_truncate_mount_remove_unmaps_virtual_paths(void) {
     char source_templ[] = "/tmp/vproc-umount-src-XXXXXX";
     char *source_root = mkdtemp(source_templ);
@@ -8991,6 +9051,8 @@ int main(void) {
     assert_path_truncate_mount_rewrites_virtual_paths();
     fprintf(stderr, "TEST path_truncate_mount_remove_unmaps_virtual_paths\n");
     assert_path_truncate_mount_remove_unmaps_virtual_paths();
+    fprintf(stderr, "TEST path_truncate_mount_realpath_longer_than_source\n");
+    assert_path_truncate_mount_realpath_longer_than_source();
     fprintf(stderr, "TEST proc_mount_files_include_virtual_mounts\n");
     assert_proc_mount_files_include_virtual_mounts();
     fprintf(stderr, "TEST proc_vm_files_present_and_stable\n");
