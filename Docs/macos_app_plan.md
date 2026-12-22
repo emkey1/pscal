@@ -1,8 +1,8 @@
 # PSCAL for macOS: plan for a native Mac app with the iOS GUI
 
-Status: third draft, 2026-12-17. Every question to the owner is answered, so
-this is the plan to work from. Planning only; no code has changed. Checked against the tree at umbrella
-`4b986c645`.
+Status: being built, 2026-12-22, on the branch `claude/macos-app-ee33b2` (and
+`macos-app` in pscal-core and exsh). Every question to the owner is answered.
+Phase 1's results, and what they changed in this plan, are in section 10.
 
 ## Owner's decisions (2026-12-17)
 
@@ -39,8 +39,9 @@ Three things keep this from being a second app written from scratch:
    show. Programs see exactly what they see on iPad.
 2. **The terminal itself is shared.** The terminal is hterm in a web view
    (`TerminalWeb/term.html`, `term.js`, `term.css`), and `WKWebView` exists on
-   macOS. The terminal looks identical on both, and only the native host view
-   around it is rewritten.
+   macOS. The terminal looks identical on both. Its controller, the tab manager
+   and the SwiftUI around it are shared too (`HtermTerminalController.swift`,
+   `SshWindowManager.swift`); only the native host view is rewritten.
 3. **About a third of the Swift has no UIKit in it** (runtime sessions, the
    bootstrap, asset installer, audio engine, file service, MotePad store, audio
    library, metrics) and goes into both targets as it is.
@@ -70,12 +71,10 @@ in section 8.
 | Tests | `ios/Tools/app_smoke_test.py`, `workspace_test.py`, `PscalAppUITests`, `ios/KeyTests`, `Tests/run_ios_*` | adapt; see section 7 |
 | CI | `.github/workflows/ci.yml:305` builds the iOS app for the simulator | add a macOS app build job |
 
-Leftovers of an earlier Mac Catalyst attempt (CMake's `PSCAL_MACCATALYST`,
-`ios/Tools/build_maccatalyst_libs.sh`, the `[sdk=macosx*]` settings and
-`PSCAL.maccatalyst.entitlements` in the iOS project, three
-`targetEnvironment(macCatalyst)` branches) aren't on the native path. Remove
-them once the native target builds, so there's one Mac story (section 8,
-phase 1).
+The leftovers of an earlier Mac Catalyst attempt are gone (phase 1): its CMake
+switch, build script, project settings, entitlements and Swift branches. A few
+`TARGET_OS_MACCATALYST` tests stay in shared C, where `PSCAL_TARGET_IOS` already
+decides.
 
 ### How much Swift is UI
 
@@ -115,11 +114,11 @@ file touches UIKit:
   and so on), which removes most `#if os(...)` from shared files.
 - Mac-only files live in `ios/Sources/Mac/` (or a renamed `apple/Mac/`), with the
   Mac host view, Workspace port, window controllers and menus.
-- The bridge (`PSCALRuntime.mm`) splits into `PSCALRuntime.mm` (shared: start
-  the shell, output pump, tty callbacks) and `PSCALRuntime+UIKit.mm` (iOS: SDL
-  window tracking, key-window guards, the escape gesture). The Mac gets a small
-  `PSCALRuntime+AppKit.mm` that only brings the terminal window forward when an
-  SDL window closes.
+- The bridge is `PSCALRuntime.mm` (shared: start the shell, output pump, tty
+  callbacks) and `PSCALPlatform.h`, implemented by `PSCALPlatformUIKit.mm` (SDL
+  window tracking, key-window guards, the escape gesture, clipboard) and
+  `PSCALPlatformAppKit.mm` (the app's folder, clipboard, bringing windows
+  forward, and SDL's keys, section 10).
 
 ### The terminal on the Mac
 
@@ -156,9 +155,8 @@ file touches UIKit:
   key-window guards or the uikit patches are needed.
 - `sdl_ios_dispatch.h` already runs SDL builtins on the main queue; keep that on
   the Mac (rename to `sdl_apple_dispatch.h` when convenient). The app owns the
-  main run loop, so SDL must not run its own `[NSApp run]`: start SDL with
-  `SDL_SetMainReady()` (already called on iOS, `PSCALRuntime.mm:87`) and let the
-  app pump events. Spike this first (phase 1).
+  main run loop, and that works with two provisions: SDL is handed the keys
+  AppKit's loop took, and nothing waits on the main queue (section 10).
 - 3D stays on the Metal path; OpenGL exists on macOS, so the
   `PSCAL_APPLE_3D_OPENGL=1` fallback also works there.
 - Audio: SDL_mixer through CoreAudio; the Workspace audio engine already has a
@@ -241,8 +239,23 @@ pipeline and not only its output. One window, linked panes, one program:
   user's real home. In a sandboxed build that's the container's
   `Data/Documents`, which `FileManager` returns by itself. In a build without
   the sandbox `FileManager`'s Documents is the user's real `~/Documents`, so
-  the app picks its own folder instead (proposed:
-  `~/Library/Application Support/PSCAL/Home`).
+  the app picks its own folder instead:
+  `~/Library/Application Support/PSCAL/Documents`, laid out as on iPad, with the
+  shell's home in `home` inside it.
+- **Without a sandbox only the VM's paths keep a program in that folder.** On
+  iPad `/usr`, `/Library`, `/Applications` and `/System` pass through to the real
+  disk and the sandbox refuses what matters. Here a VM tab could make files in
+  the real `/Applications`, and `/usr/../Users` was the user's home. In the Mac
+  app only `/System/Library` (sealed by macOS) passes through, `..` is resolved
+  first, a link's target is stored as the path it means inside the tree, and the
+  setting that turns the mapping off is gone.
+  `ios/MacTests/cases/containment.txt` checks it. It is a fence against
+  accidents, not a security boundary: code outside the VM's file calls, such as
+  a Go or C library making its own system call, isn't held by it.
+- **Still open for phase 4:** `mount` takes any folder of the Mac by its path, with
+  no picker and no `sudo` (seen: `mount -t auto -o ro /Applications ~/m`), and
+  `umount` of it then failed. In a build without a sandbox only a folder the user picked
+  should be accepted.
 - The Files-app equivalent: a "Show Home in Finder" menu item. Real folders
   elsewhere come in through the existing `mount` picker (`NSOpenPanel` plus
   security-scoped bookmarks on the Mac).
@@ -253,13 +266,11 @@ pipeline and not only its output. One window, linked panes, one program:
   on a real PTY, outside the VM, with the same hterm view. It's the one place
   where the app reaches the Mac directly, kept apart from the VM's tabs as the
   VM-as-kernel rule needs.
-- Start it with `posix_spawn` on a `posix_openpt` PTY, not `fork`: the app
+- Started with `posix_spawn` on a `posix_openpt` PTY, not `fork`: the app
   process has VM threads running, and `fork` in a threaded process is unsafe.
-  The PTY and spawn code lives in Mac-only Objective-C compiled **without** the
-  vproc shim (`VPROC_SHIM_DISABLED`), so it reaches the real kernel.
-- Risks to check in phase 1: vproc's signal setup (SIGCHLD, SIGPIPE, SIGWINCH)
-  must not swallow the host child's signals; reap with a kqueue
-  `EVFILT_PROC` on the child's pid rather than a SIGCHLD handler.
+  `ios/Sources/Mac/PSCALHostShell.m` does it, compiled without the vproc shim,
+  and reaps by pid with a process source. It needs a small launcher in the app,
+  `ios/HostShellLauncher` (section 10).
 - **The sandbox decides whether this tab is useful** (section 6): in a
   sandboxed app the shell inherits the sandbox and can barely do anything.
 
@@ -273,14 +284,13 @@ pipeline and not only its output. One window, linked panes, one program:
   curl, `CMAKE_OSX_DEPLOYMENT_TARGET=13.0` (decision 11), and a define that
   marks the app build. A separate build directory from the command-line
   `build/`, so the two flavours never mix.
-- Universal binary (decision 2): `CMAKE_OSX_ARCHITECTURES="arm64;x86_64"` works
-  for our own C code and SDL. OpenSSL's own build is per arch, so build it
-  twice and `lipo` (the iOS build already builds it per platform). The Go
-  archive is built for `darwin/arm64` and `darwin/amd64` and `lipo`'d. This
-  roughly doubles the library build time on the build Mac; Debug builds stay
-  arm64-only.
-- `ios/Tools/ensure_static_libs.sh` and `embed_tool_runner.sh` get a `macosx`
-  branch for the new build directory.
+- Universal binary (decision 2): one configured build per architecture
+  (`macos-app-release` and `macos-app-release-x86_64`), because OpenSSL, the Go
+  archive and curl's configure checks are per architecture. Then
+  `ios/Tools/ensure_static_libs.sh` joins the archives with `lipo`. Debug builds
+  stay arm64-only.
+- `ios/Tools/bundle_mac_resources.sh` puts the toolchain data and licences in the
+  app. The Mac app has no compressed tool runner: tools run in the process.
 
 ### Xcode
 
@@ -299,9 +309,8 @@ pipeline and not only its output. One window, linked panes, one program:
 
 ### CI
 
-- Add a job beside `ci.yml:305`:
-  `xcodebuild -project ios/PSCAL.xcodeproj -scheme PscalMac -destination
-  'generic/platform=macOS' build` (build and link only).
+- The job `mac-app-build` builds the app and then works it with
+  `ios/MacTests/run.sh` (section 7).
 - Add `Tests/run_exsh_ios_host_tests.sh` to the macOS CI job: the Mac app's
   runtime is exactly that build, and it isn't in CI today.
 
@@ -351,10 +360,14 @@ can offer to copy one into the other.
 
 ## 7. Tests
 
+- **`ios/MacTests/run.sh`** (exists): works a Debug build of the running app from
+  scripts, one per `cases/*.txt`. The app sends itself real key events, reads its
+  own screen and takes pictures of its own windows (`MacSelfTest.swift`), so it
+  needs no permissions, but it does need a login session with a display.
 - **`app_smoke_test.py`**: add `--platform mac`. Instead of a simulator
   container it writes `smoke/auto.sh` and the `~/.exshrc` hook into the Mac
   app's home (the container for the App Store build,
-  `~/Library/Application Support/PSCAL/Home` for the direct one), starts the
+  `~/Library/Application Support/PSCAL/Documents/home` for the direct one), starts the
   app with `open -n`, waits for the sentinel, reads the results and quits it.
   Crash reports come from `~/Library/Logs/DiagnosticReports`. The command list
   and KNOWN are reused, so the Mac runs the same checks as iOS. Runs on a
@@ -383,7 +396,7 @@ beside the other phases, rather than coming last.
 | 1 | **Foundation and spikes**: `macos-app` presets, universal libs, vendored OpenSSL/curl, Go `darwin` archive for micro; `PscalMac` target with a SwiftUI shell; shared files added by membership with `Platform.swift`; bridge split; exsh running in one window in the hterm page. Spikes: SDL Cocoa under an app-owned run loop; `posix_spawn` host shell beside VM threads; `PSCALInterpose` behaviour; remove the Catalyst leftovers; CI job | a Mac window shows an exsh prompt, `pascal hello.pas` and `micro` run | 2–3 weeks |
 | 2 | **Terminal parity**: tabs, `NSTextInputClient` input, Option as Meta, selection and copy/paste, font settings, scrollback, resize, menus, Settings window, "Show Home in Finder"; `app_smoke_test.py --platform mac` | smoke test passes the iOS command list (modulo KNOWN) | 2–3 weeks |
 | 3 | **SDL and graphics**: SDL windows as Mac windows, focus back to the terminal, Metal 3D, audio | the SDL smoke list (`sdl_open_close`, `gl_quad_strip` and the rest) passes 5 of 5 runs | 1–2 weeks |
-| 4 | **Other windows**: editor window, ssh windows, `mount` picker via `NSOpenPanel` and bookmarks, diagnostics | ssh and editor UI tests pass | 1–2 weeks |
+| 4 | **Other windows**: editor window, ssh windows, `mount` picker via `NSOpenPanel` and bookmarks, and no other way to mount a Mac folder (section 3), diagnostics | ssh and editor UI tests pass | 1–2 weeks |
 | 5 | **Host shell tab** (direct-download build only) | its UI test passes; no stray signals in the VM tabs | 1 week |
 | W | **Workspace track**, from phase 2 on: controller, window view, applet kit, then the applets one by one (smallest first, File Manager and MotePad last); `workspace_test.py` on the Mac | `workspace_test.py` passes on the Mac | 8–12 weeks |
 | E | **Code Explorer track** (decision 13): E1, the structured export and its command-line flag, with tests, for tokens, trees with positions, and bytecode, after phase 1; E2, the window with the linked static panes, after phase 2; E3, the VM step hook and the Execution pane | for one sample program per language, selecting a line marks its tokens, nodes and instructions; stepping it to the end gives the same output as running it; VM benchmarks unchanged with stepping off | 5–8 weeks |
@@ -413,6 +426,63 @@ Working alongside the iOS App Store submission (decision 9):
 Decision 13 came after the phases were drawn up. This plan reads it as part of
 the first Mac release, with the iPad getting the same window afterwards; the
 owner can still change either. Every other question so far is answered in the
-table at the top. The phase 1 spikes may raise new ones (SDL under an
-app-owned run loop, the host shell beside VM threads), and they'll come back
-here.
+table at the top.
+
+One from phase 1: a VM tab of the direct-download build is fenced in by the VM's
+paths and not by a sandbox (section 3). If that isn't enough, the choice is to
+sandbox the direct-download app as well and start the host shell from an
+unsandboxed helper.
+
+## 10. Phase 1 results
+
+Everything here was seen in the running app, except where it says otherwise.
+No spike stands in the way of a decision.
+
+### Spike: SDL's Cocoa backend under the app's own run loop
+
+Works for 2D and for 3D through OpenGL, each program in a window of its own beside
+the terminal. Four things had to change:
+
+- **Keys were lost.** SDL makes an SDL event from a key only when its own pump
+  takes the key off the application's queue, unless `NSApp` is SDL's own class.
+  AppKit's loop takes most of them first: a program polling keys never saw one.
+  The app now keeps the keys meant for an SDL window and puts them back as SDL is
+  about to look (`pscalMacSdlWillPump`). SDL itself isn't patched.
+- **Waiting froze the app.** SDL builtins run on the main queue, and
+  `WaitKeyEvent` and a graphics `ReadKey` waited there, so the terminal and the
+  menus stopped for good. The Mac app only looks for events on the main thread and
+  sleeps on the program's own. The main thread is then away 2 ms at most, and
+  Ctrl-C in the terminal ends a waiting program.
+- **Closing a window crashed.** The vproc shim is macros, and they rename
+  Objective-C messages too: `[window close]` became `[window vprocCloseShim]`. The
+  Mac libraries compile Objective-C without the shim.
+- **The close button did nothing**, because iOS ignores SDL's quit event. On the Mac it
+  sets `QuitRequested`, as in the command-line build.
+
+Also: SDL with the iOS flavour on the macOS SDK had never been built. OpenGL
+headers are now chosen by platform (`pscal_gles.h`). One SDL window per process
+is still the limit, as on iPad.
+
+### Spike: a host shell beside the VM's threads
+
+Works: job control, Ctrl-C, Ctrl-Z, SIGWINCH, hangup and exit status are right, a flood
+of output leaves the app responsive, the shell gets no descriptor of the app's, no
+zombie stays, and an interrupt in the VM's tab doesn't reach the host shell or the
+other way round.
+
+- `posix_spawn` can't be relied on to make the PTY the controlling terminal.
+  Opening it in the file actions did for `/bin/sh` and didn't for `/bin/zsh`, which then
+  got no signals at all. A launcher of a few lines calls `TIOCSCTTY` and becomes the
+  shell. The App Store build leaves it out with the tab.
+- The app must not close its copy of the terminal's other end last: that
+  close waits for a reader, with the terminal locked, and hung. The child gets the
+  same descriptor by `dup2`, so it can't happen.
+
+### Spike: interposing
+
+`PSCALInterpose.c` is off in the Mac app as in the iOS app, since both define
+`PSCALI_IOS_APP` (by reading). But `vproc.c` has interposing of its own for the
+host tests, in the `__DATA,__interpose` section. Devices ignore that section in an
+app; macOS honours it, for libc's own calls too. The effect: `echo hi > file`
+in a VM tab wrote to the terminal and left the file empty. It isn't compiled into
+the Mac app now, and the built app has no such section.

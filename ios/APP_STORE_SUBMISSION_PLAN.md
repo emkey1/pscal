@@ -215,10 +215,8 @@ Mitigations to put in place:
   redistributable (section 4). "Pascal" is a language name, not a trademark issue.
 - **App Store availability on Mac and Vision Pro.** By default App Store Connect
   offers an iPad app on Apple silicon Macs and on Apple Vision Pro. Either test it
-  there or untick both in Pricing and Availability. Decided (Q7): both off; the Mac gets a native app later on the same record. The Mac Catalyst build is a
-  separate product and out of scope for this plan; if it ever ships on the Mac App
-  Store it needs `com.apple.security.app-sandbox`, which
-  `PSCAL.maccatalyst.entitlements` lacks.
+  there or untick both in Pricing and Availability. Decided (Q7): both off; the Mac gets a native app later on the same record. The native
+  Mac app has its own plan, `Docs/macos_app_plan.md`, and is out of scope here.
 
 ### 1.3 Export compliance (encryption)
 
