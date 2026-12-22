@@ -1,0 +1,40 @@
+# A second graphics program while one runs, a tab closed under a running one, and quitting the app.
+until 15 ⚡
+type cd mactest; pascal anim.pas
+key return
+sdl 10
+menu New Tab
+wait 2
+type cd mactest; pascal keypoll.pas; echo se''cond-$?
+key return
+wait 3
+shot two
+lag 0.5 100
+key ctrl-c
+wait 0.5
+type echo ali''ve
+key return
+until 5 alive
+shot after
+menu Close Tab
+wait 1
+until 3 anim
+lag 0.5 100
+key ctrl-c
+nosdl 5
+until 5 ⚡
+menu New Tab
+wait 2
+type cd mactest; pascal anim.pas
+key return
+sdl 10
+menu Close Tab
+nosdl 5
+type echo sti''ll
+key return
+until 5 still
+type pascal anim.pas
+key return
+sdl 10
+wait 0.5
+quit

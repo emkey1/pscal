@@ -146,6 +146,24 @@ extern "C" int pscalIOSSDLModeActive(void) {
     return active;
 }
 
+// SDL hides a window before it closes it, so whether it was in front is asked before either. If the
+// user has turned to another window, that one keeps its place.
+extern "C" void pscalMacSdlWillClose(void) {
+    PSCALMacOnMain(^{
+        for (NSWindow *window in NSApp.orderedWindows) {
+            if (!window.isVisible) {
+                continue;
+            }
+            if (PSCALMacIsSDLWindow(window)) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    [NSNotificationCenter.defaultCenter postNotificationName:@"PSCALProgramWindowClosed" object:nil];
+                });
+            }
+            return;
+        }
+    });
+}
+
 // SDL's Cocoa backend turns a key event into an SDL event only when its own pump takes it off the
 // application's queue, unless NSApp is SDL's class. Here AppKit's loop takes most of them. Those
 // for an SDL window are kept, and go back on the queue as SDL is about to look at it.

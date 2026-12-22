@@ -1,0 +1,5 @@
+# The sound device takes a second of silence in about a second.
+until 15 ⚡
+type cd mactest; pascal silence.pas
+key return
+until 20 on time

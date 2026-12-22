@@ -248,6 +248,12 @@ enum MacSelfTest {
                 }
             }
             NSApp.mainMenu.map(list)
+        case "front": // "terminal" or a window's title.
+            let first = NSApp.orderedWindows.first(where: \.isVisible)
+            check(argument == "terminal" ? first === terminal?.window : first?.title == argument,
+                  "\(line), found \(first?.title ?? "none")")
+        case "raise":
+            NSApp.windows.first { $0.title == argument }?.orderFront(nil)
         case "command":
             press(argument, keyCode: 0xFF, flags: .command)
         case "find":
@@ -272,7 +278,8 @@ enum MacSelfTest {
             } else {
                 check(false, "settings window")
             }
-        case "quit":
+        case "quit": // The last step: run.sh sees whether the app goes.
+            log("DONE failures=\(failures)")
             NSApp.terminate(nil)
         default:
             log("unknown step: \(line)")

@@ -65,6 +65,11 @@ for name in "${cases[@]}"; do
         [ -n "${pid}" ] && kill -0 "${pid}" 2>/dev/null || break
         sleep 0.25
     done
-    [ -n "${pid}" ] && kill -0 "${pid}" 2>/dev/null && kill -9 "${pid}"
+    if [ -n "${pid}" ] && kill -0 "${pid}" 2>/dev/null; then
+        [ "$(tail -1 "${dir}/script")" = quit ] && { failed=1; echo "FAIL ${name}: the app did not quit"; }
+        kill -9 "${pid}"
+    fi
+    crash="$(find "${HOME}/Library/Logs/DiagnosticReports" -name 'PSCAL-*.ips' -newer "${dir}/script" 2>/dev/null)"
+    [ -n "${crash}" ] && { failed=1; echo "FAIL ${name}: crash report ${crash}"; }
 done
 exit "${failed}"

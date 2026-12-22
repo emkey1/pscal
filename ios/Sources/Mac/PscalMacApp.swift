@@ -91,6 +91,8 @@ struct PscalMacApp: App {
 final class PscalMacAppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSWindow.allowsAutomaticWindowTabbing = false
+        NotificationCenter.default.addObserver(self, selector: #selector(programWindowClosed),
+                                               name: Notification.Name("PSCALProgramWindowClosed"), object: nil)
         // A key held down repeats, as an editor in a terminal needs, and doesn't offer accents.
         UserDefaults.standard.register(defaults: ["ApplePressAndHoldEnabled": false])
         openInitialTabs()
@@ -112,6 +114,13 @@ final class PscalMacAppDelegate: NSObject, NSApplicationDelegate {
                 _ = TerminalTabManager.shared.openShellTab(restoreProfileDefaults: true)
             }
         }
+    }
+
+    /// When a program's window goes, the one it was started from is next, not whichever of ours
+    /// lies behind it.
+    @MainActor @objc private func programWindowClosed() {
+        Self.terminalInFront?.window?.makeKeyAndOrderFront(nil)
+        Self.terminalInFront?.requestKeyboardFocus()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }

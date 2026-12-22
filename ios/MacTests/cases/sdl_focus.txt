@@ -1,0 +1,28 @@
+# The terminal is in front again after a program's window, unless the user has turned elsewhere.
+until 15 ⚡
+type cd mactest; pascal keypoll.pas
+menu Settings…
+wait 0.5
+key return
+sdl 10
+wait 0.5
+front keypoll
+post d
+until 10 polled 100
+post s
+nosdl 5
+wait 0.5
+front terminal
+type echo typ''ed
+key return
+until 5 typed
+type pascal keypoll.pas; echo en''ded
+key return
+sdl 10
+raise Settings
+post d
+wait 5
+post s
+until 10 ended
+wait 0.5
+front Settings
