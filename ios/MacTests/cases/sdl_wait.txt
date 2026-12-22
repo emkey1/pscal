@@ -1,0 +1,30 @@
+until 15 ⚡
+type cd mactest; pascal waitk.pas
+key return
+sdl 10
+wait 0.5
+post asdf
+wait 0.3
+lag 1 60
+until 3 got f
+sdlshot wait
+post x
+nosdl 4
+until 4 wait done
+type pascal waitk.pas
+key return
+sdl 10
+wait 0.5
+sdlclose
+nosdl 4
+until 4 quit=
+type pascal waitk.pas
+key return
+sdl 10
+wait 0.5
+key ctrl-c
+nosdl 4
+type echo st-$?
+key return
+until 4 st-
+shot end

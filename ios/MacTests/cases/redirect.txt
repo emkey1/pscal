@@ -1,0 +1,10 @@
+# In-shell builtins obey redirection and capture, as separate programs do.
+until 15 ⚡
+type cd mactest; echo one > a; exec 5> b; echo five >&5; { echo grp; } > c; f() { echo fn; }; f > d
+key return
+type (echo sub) > e; echo pipe | cat > g; x=$(echo cap); exsh -c 'echo child > h'; ls nosuch 2> i
+key return
+type echo $(echo "[$x"; cat a b c d e g h; wc -l < i; echo "]")
+key return
+until 10 [cap one five grp fn sub pipe child 1 ]
+shot end

@@ -1,0 +1,57 @@
+# Shell, Pascal, micro, vi, Ctrl-C and tabs, from the keyboard.
+until 15 ⚡
+shot prompt
+type echo hi-$((40+2))
+key return
+until 5 hi-42
+type cd mactest; pascal hello.pas
+key return
+until 10 Hello from 42
+shot hello
+type micro hello.pas
+key return
+until 10 writeln
+wait 1
+shot micro
+key down
+key down
+key ctrl-e
+wait 0.5
+shot micro2
+key escape
+wait 0.6
+key ctrl-q
+wait 1
+shot after
+type micro new.txt
+key return
+until 10 new.txt (1,1)
+type hello micro
+key ctrl-s
+wait 0.5
+key ctrl-q
+until 5 ⚡
+type cat new.txt; vi new.txt
+key return
+wait 1.5
+shot vi
+type :q!
+key return
+wait 0.5
+type sleep 30
+key return
+wait 0.5
+key ctrl-c
+wait 0.4
+type echo after-int-$?
+key return
+until 5 after-int-130
+menu New Tab
+wait 2
+type tty
+key return
+until 5 pts/1
+shot tab2
+menu Close Tab
+wait 1
+shot closed

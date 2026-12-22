@@ -96,10 +96,13 @@
 		6D0C002F3FFAA00000AAA001 /* Platform.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D0C00033FFAA00000AAA001 /* Platform.swift */; };
 		6D0C00303FFAA00000AAA001 /* PscalMacApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D0C00093FFAA00000AAA001 /* PscalMacApp.swift */; };
 		6D0C00313FFAA00000AAA001 /* HtermMacView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D0C000A3FFAA00000AAA001 /* HtermMacView.swift */; };
+		6D0C00F23FFAA00000AAA001 /* PSCALHostShell.m in Sources */ = {isa = PBXBuildFile; fileRef = 6D0C00F03FFAA00000AAA001 /* PSCALHostShell.m */; };
 		6D0C00323FFAA00000AAA001 /* TerminalKeyEncoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D0C000B3FFAA00000AAA001 /* TerminalKeyEncoder.swift */; };
 		6D0C00333FFAA00000AAA001 /* EditorMacView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D0C000C3FFAA00000AAA001 /* EditorMacView.swift */; };
 		6D0C00343FFAA00000AAA001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 6D0C000D3FFAA00000AAA001 /* Assets.xcassets */; };
 		6D0C10023FFAA00000AAA001 /* MacSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D0C10013FFAA00000AAA001 /* MacSelfTest.swift */; };
+		6D0C01013FFAA00000AAA001 /* main.c in Sources */ = {isa = PBXBuildFile; fileRef = 6D0C01023FFAA00000AAA001 /* main.c */; };
+		6D0C01033FFAA00000AAA001 /* pscal-host-shell in Embed Host Shell Launcher */ = {isa = PBXBuildFile; fileRef = 6D0C01043FFAA00000AAA001 /* pscal-host-shell */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -110,7 +113,28 @@
 			remoteGlobalIDString = 145F4FBD2BE0719A00603B3F;
 			remoteInfo = PSCALApp;
 		};
+		6D0C01053FFAA00000AAA001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 145F4FB62BE0719A00603B3F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 6D0C01003FFAA00000AAA001;
+			remoteInfo = "pscal-host-shell";
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		6D0C01063FFAA00000AAA001 /* Embed Host Shell Launcher */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 6;
+			files = (
+				6D0C01033FFAA00000AAA001 /* pscal-host-shell in Embed Host Shell Launcher */,
+			);
+			name = "Embed Host Shell Launcher";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		5FFFD2323FFAA00000AAA001 /* WorkspaceUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceUITests.swift; sourceTree = "<group>"; };
@@ -190,6 +214,8 @@
 		6D0C00083FFAA00000AAA001 /* PSCALPlatformAppKit.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = "PSCALPlatformAppKit.mm"; sourceTree = "<group>"; };
 		6D0C00093FFAA00000AAA001 /* PscalMacApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PscalMacApp.swift"; sourceTree = "<group>"; };
 		6D0C000A3FFAA00000AAA001 /* HtermMacView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HtermMacView.swift"; sourceTree = "<group>"; };
+		6D0C00F03FFAA00000AAA001 /* PSCALHostShell.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "PSCALHostShell.m"; sourceTree = "<group>"; };
+		6D0C00F13FFAA00000AAA001 /* PSCALHostShell.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "PSCALHostShell.h"; sourceTree = "<group>"; };
 		6D0C000B3FFAA00000AAA001 /* TerminalKeyEncoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalKeyEncoder.swift"; sourceTree = "<group>"; };
 		6D0C000C3FFAA00000AAA001 /* EditorMacView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EditorMacView.swift"; sourceTree = "<group>"; };
 		6D0C000D3FFAA00000AAA001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Assets.xcassets"; sourceTree = "<group>"; };
@@ -197,6 +223,8 @@
 		6D0C000F3FFAA00000AAA001 /* PscalMac.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "PscalMac.entitlements"; sourceTree = "<group>"; };
 		6D0C00113FFAA00000AAA001 /* PSCAL.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PSCAL.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		6D0C10013FFAA00000AAA001 /* MacSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MacSelfTest.swift"; sourceTree = "<group>"; };
+		6D0C01023FFAA00000AAA001 /* main.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = main.c; path = HostShellLauncher/main.c; sourceTree = SOURCE_ROOT; };
+		6D0C01043FFAA00000AAA001 /* pscal-host-shell */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = "pscal-host-shell"; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -248,6 +276,7 @@
 				DEAD00012C0FF00D00DEAD00 /* src */,
 				145F4FBE2BE0719A00603B3F /* PSCAL.app */,
 				6D0C00113FFAA00000AAA001 /* PSCAL.app */,
+				6D0C01043FFAA00000AAA001 /* pscal-host-shell */,
 				5FFFD2343FFAA00000AAA001 /* PscalAppUITests.xctest */,
 				145F4FD12BE0727A00603B3F /* SwiftUI.framework */,
 				145F4FD32BE0727A00603B3F /* UIKit.framework */,
@@ -355,6 +384,9 @@
 			children = (
 				6D0C00093FFAA00000AAA001 /* PscalMacApp.swift */,
 				6D0C000A3FFAA00000AAA001 /* HtermMacView.swift */,
+				6D0C00F03FFAA00000AAA001 /* PSCALHostShell.m */,
+				6D0C01023FFAA00000AAA001 /* main.c */,
+				6D0C00F13FFAA00000AAA001 /* PSCALHostShell.h */,
 				6D0C000B3FFAA00000AAA001 /* TerminalKeyEncoder.swift */,
 				6D0C000C3FFAA00000AAA001 /* EditorMacView.swift */,
 				6D0C10013FFAA00000AAA001 /* MacSelfTest.swift */,
@@ -415,15 +447,32 @@
 				6D0C00133FFAA00000AAA001 /* Frameworks */,
 				6D0C00143FFAA00000AAA001 /* Resources */,
 				6D0C00163FFAA00000AAA001 /* Bundle Toolchain Data */,
+				6D0C01063FFAA00000AAA001 /* Embed Host Shell Launcher */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				6D0C01093FFAA00000AAA001 /* PBXTargetDependency */,
 			);
 			name = PscalMac;
 			productName = PscalMac;
 			productReference = 6D0C00113FFAA00000AAA001 /* PSCAL.app */;
 			productType = "com.apple.product-type.application";
+		};
+		6D0C01003FFAA00000AAA001 /* pscal-host-shell */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 6D0C01083FFAA00000AAA001 /* Build configuration list for PBXNativeTarget "pscal-host-shell" */;
+			buildPhases = (
+				6D0C01073FFAA00000AAA001 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = "pscal-host-shell";
+			productName = "pscal-host-shell";
+			productReference = 6D0C01043FFAA00000AAA001 /* pscal-host-shell */;
+			productType = "com.apple.product-type.tool";
 		};
 /* End PBXNativeTarget section */
 
@@ -463,6 +512,7 @@
 				145F4FBD2BE0719A00603B3F /* PSCALApp */,
 				5FFFD2383FFAA00000AAA001 /* PscalAppUITests */,
 				6D0C00173FFAA00000AAA001 /* PscalMac */,
+				6D0C01003FFAA00000AAA001 /* pscal-host-shell */,
 			);
 		};
 /* End PBXProject section */
@@ -697,9 +747,18 @@
 				6D0C002F3FFAA00000AAA001 /* Platform.swift in Sources */,
 				6D0C00303FFAA00000AAA001 /* PscalMacApp.swift in Sources */,
 				6D0C00313FFAA00000AAA001 /* HtermMacView.swift in Sources */,
+				6D0C00F23FFAA00000AAA001 /* PSCALHostShell.m in Sources */,
 				6D0C00323FFAA00000AAA001 /* TerminalKeyEncoder.swift in Sources */,
 				6D0C00333FFAA00000AAA001 /* EditorMacView.swift in Sources */,
 				6D0C10023FFAA00000AAA001 /* MacSelfTest.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6D0C01073FFAA00000AAA001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6D0C01013FFAA00000AAA001 /* main.c in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -710,6 +769,11 @@
 			isa = PBXTargetDependency;
 			target = 145F4FBD2BE0719A00603B3F /* PSCALApp */;
 			targetProxy = 5FFFD2393FFAA00000AAA001 /* PBXContainerItemProxy */;
+		};
+		6D0C01093FFAA00000AAA001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 6D0C01003FFAA00000AAA001 /* pscal-host-shell */;
+			targetProxy = 6D0C01053FFAA00000AAA001 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -1421,6 +1485,38 @@
 			};
 			name = Release;
 		};
+		6D0C010A3FFAA00000AAA001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = arm64;
+				ENABLE_HARDENED_RUNTIME = YES;
+				HEADER_SEARCH_PATHS = "";
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				OTHER_CFLAGS = "";
+				OTHER_LDFLAGS = "";
+				PRODUCT_NAME = "pscal-host-shell";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = macosx;
+			};
+			name = Debug;
+		};
+		6D0C010B3FFAA00000AAA001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = "arm64 x86_64";
+				ENABLE_HARDENED_RUNTIME = YES;
+				HEADER_SEARCH_PATHS = "";
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				OTHER_CFLAGS = "";
+				OTHER_LDFLAGS = "";
+				PRODUCT_NAME = "pscal-host-shell";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = macosx;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -1456,6 +1552,15 @@
 			buildConfigurations = (
 				6D0C00193FFAA00000AAA001 /* Debug */,
 				6D0C001A3FFAA00000AAA001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		6D0C01083FFAA00000AAA001 /* Build configuration list for PBXNativeTarget "pscal-host-shell" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				6D0C010A3FFAA00000AAA001 /* Debug */,
+				6D0C010B3FFAA00000AAA001 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

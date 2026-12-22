@@ -260,7 +260,7 @@ if [[ -n "${link_dir}" ]]; then
         esac
         build_dir="${root_dir}/build/${preset}"
         mac_build_dirs+=("${build_dir}")
-        build_preset
+        build_preset "${third_party_archive_specs[@]%%|*}"
     done
     /bin/mkdir -p "${link_dir}"
     for lib in "${required_libs[@]}"; do

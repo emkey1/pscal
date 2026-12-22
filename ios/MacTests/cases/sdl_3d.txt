@@ -1,0 +1,11 @@
+# A 3D program, through OpenGL.
+until 15 ⚡
+type cd Examples/pascal/sdl; pascal Sphere3D; echo sphere-$?
+key return
+sdl 10
+wait 1
+sdlshot sphere
+lag 1 100
+post q
+nosdl 5
+until 5 sphere-0

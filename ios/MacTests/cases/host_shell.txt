@@ -1,0 +1,59 @@
+# A program of the Mac on a terminal of its own, beside the VM: job control, signals both ways, reaping.
+until 15 ⚡
+type for i in 1 2 3 4 5 6 7 8 9; do sleep 1 & sleep 1 | cat; done; wait; echo vm-loop-$?
+key return
+host /bin/zsh -f
+hosttype PS1='R> '; echo tty=$(tty); stty size<cr>
+hostuntil 5 30 100
+hostuntil 1 tty=/dev/ttys
+hosttype echo fds $(ls /dev/fd); trap 'echo winch-$COLUMNS' WINCH; trap<cr>
+hostuntil 5 winch-
+hostsize 77 20
+hostuntil 5 winch-77
+hosttype sleep 30<cr>
+wait 0.5
+hosttype <c-c>
+wait 0.3
+hosttype echo int-$?<cr>
+hostuntil 5 int-130
+hosttype sleep 30<cr>
+wait 0.5
+hosttype <c-z>
+wait 0.3
+hosttype echo tstp-$?; kill %1; wait; yes | head -1; (sleep 0.2; exit 3) & wait $!; echo chld-$?<cr>
+hostuntil 5 tstp-146
+hostuntil 5 chld-3
+hosttype yes 0123456789 | head -200000 | tail -1; echo flood-ok<cr>
+lag 1 100
+hostuntil 8 flood-ok
+hosttype exit 7<cr>
+hostended 5 7
+host /bin/zsh -f
+hosttype PS1='R> '; sleep 100<cr>
+wait 0.5
+hostclose
+hostended 5 1
+host /bin/zsh -f -c exit
+hostended 5 0
+host /usr/bin/true
+hostended 5 0
+until 15 vm-loop-0
+type sleep 20
+key return
+wait 0.5
+host /bin/zsh -f
+hosttype sleep 20<cr>
+wait 0.4
+key ctrl-c
+wait 0.3
+type echo vm-$?
+key return
+until 5 vm-130
+hosttype <c-c>echo still-$?<cr>
+hostuntil 5 still-130
+hosttype echo Z=$(ps -axo stat,ppid | grep '^Z' | grep -cw $PPID)<cr>
+hostuntil 5 Z=0
+wait 0.3
+hosttype exit<cr>
+wait 0.4
+shot end

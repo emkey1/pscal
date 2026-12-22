@@ -36,8 +36,6 @@ Options:
 Auto-search order:
   1) build/ios-device/bin/micro
   2) build/ios-simulator/bin/micro
-  3) build/ios-maccatalyst-arm64/bin/micro
-  4) build/ios-maccatalyst/bin/micro
 
 Source-build defaults:
   - In Xcode builds (PLATFORM_NAME/CURRENT_ARCH set), target follows that platform.
@@ -199,8 +197,6 @@ resolve_input() {
   local candidates=(
     "${ROOT_DIR}/build/ios-device/bin/micro"
     "${ROOT_DIR}/build/ios-simulator/bin/micro"
-    "${ROOT_DIR}/build/ios-maccatalyst-arm64/bin/micro"
-    "${ROOT_DIR}/build/ios-maccatalyst/bin/micro"
   )
 
   local c

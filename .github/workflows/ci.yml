@@ -306,3 +306,60 @@ jobs:
             -configuration Debug -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build/DerivedData-ios build
+
+  # The native Mac app shares the runtime and most of the Swift with the iOS app, so either can
+  # break the other. After the build, the app itself is worked from scripts (ios/MacTests).
+  mac-app-build:
+    needs: submodule-ref-guard
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: recursive
+      - name: Detect Mac app changes
+        id: mac-changed
+        uses: tj-actions/changed-files@v46
+        with:
+          files: |
+            ios/**
+            src/ios/**
+            src/smallclue/**
+            components/pscal-core/**
+            components/exsh/**
+            CMakeLists.txt
+            CMakePresets.json
+            .github/workflows/ci.yml
+      - name: Set up Go
+        if: steps.mac-changed.outputs.any_changed == 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+      - name: Fetch bundled libcurl source
+        if: steps.mac-changed.outputs.any_changed == 'true'
+        run: |
+          set -euo pipefail
+          # third-party/curl-8.24.0 is gitignored, so CI has to materialise it.
+          # Pinned by SHA-256 -- a mismatch fails the job rather than building
+          # whatever the mirror happened to serve.
+          expected=fc2186817a3966cc99567da5d7284bcd5ed0538d654a634f666ebeeeebe4b174
+          curl -fsSL -o /tmp/curl-8.24.0.tar.xz https://curl.se/download/curl-8.24.0.tar.xz
+          echo "${expected}  /tmp/curl-8.24.0.tar.xz" | shasum -a 256 -c -
+          tar -xJf /tmp/curl-8.24.0.tar.xz -C third-party/
+      - name: Build the Mac app
+        if: steps.mac-changed.outputs.any_changed == 'true'
+        run: |
+          set -euo pipefail
+          xcodebuild -project ios/PSCAL.xcodeproj -scheme PscalMac \
+            -configuration Debug -destination 'generic/platform=macOS' \
+            -derivedDataPath build/DerivedData-mac CODE_SIGN_IDENTITY=- build
+      - name: Work the Mac app
+        if: steps.mac-changed.outputs.any_changed == 'true'
+        run: ios/MacTests/run.sh --work "$RUNNER_TEMP/mactests"
+      - name: Keep what the app showed
+        if: failure() && steps.mac-changed.outputs.any_changed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-app-tests
+          path: ${{ runner.temp }}/mactests
+          if-no-files-found: ignore

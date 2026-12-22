@@ -74,12 +74,6 @@ struct WorkspaceAudioTrack: Sendable {
     }
 }
 
-#if targetEnvironment(macCatalyst)
-// The Mac build has no SDL.
-private func workspaceSDLAudioIsOpen() -> Bool {
-    false
-}
-#else
 @_silgen_name("Mix_QuerySpec")
 private func mixQuerySpecC(_ frequency: UnsafeMutablePointer<Int32>?, _ format: UnsafeMutablePointer<UInt16>?, _ channels: UnsafeMutablePointer<Int32>?) -> Int32
 
@@ -87,7 +81,6 @@ private func mixQuerySpecC(_ frequency: UnsafeMutablePointer<Int32>?, _ format: 
 private func workspaceSDLAudioIsOpen() -> Bool {
     mixQuerySpecC(nil, nil, nil) > 0
 }
-#endif
 
 /// Who's on the app's one audio session. Deactivating a session stops all the audio on it,
 /// whoever started it, and only says so afterwards, so Music leaves the session alone while

@@ -1,0 +1,68 @@
+#!/bin/bash
+# Works a Debug build of the Mac app from scripts, in the running app (MacSelfTest.swift).
+#
+#   ios/MacTests/run.sh [--app PSCAL.app] [--work DIR] [case...]
+#
+# Each case is a cases/*.txt, run in a fresh launch behind whatever is on the screen. It needs a
+# login session with a display, and no permissions. The app's folder is the real one, with a
+# directory `mactest` in its home that is made again for each case.
+# What a case leaves (log, pictures, the screen's text) is in DIR. Exit status: 0 all passed.
+set -u
+here="$(cd "$(dirname "$0")" && pwd)"
+app="${here}/../../build/DerivedData-mac/Build/Products/Debug/PSCAL.app"
+work=""
+cases=()
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --app) app="$2"; shift 2 ;;
+        --work) work="$2"; shift 2 ;;
+        -*) sed -n '2,10p' "$0"; exit 2 ;;
+        *) cases+=("$1"); shift ;;
+    esac
+done
+[ -d "${app}" ] || { echo "no app at ${app}" >&2; exit 2; }
+[ -n "${work}" ] || work="$(mktemp -d)"
+mkdir -p "${work}"
+work="$(cd "${work}" && pwd)"
+if [ ${#cases[@]} -eq 0 ]; then
+    for file in "${here}"/cases/*.txt; do cases+=("$(basename "${file}" .txt)"); done
+fi
+home="${HOME}/Library/Application Support/PSCAL/Documents/home"
+
+failed=0
+for name in "${cases[@]}"; do
+    dir="${work}/${name}"
+    rm -rf "${dir}" && mkdir -p "${dir}"
+    cp "${here}/cases/${name}.txt" "${dir}/script" || exit 2
+    mkdir -p "${home}/mactest"
+    rm -rf "${home}/mactest" && cp -R "${here}/files" "${home}/mactest" || exit 2
+    open -g -n --env PSCAL_MAC_SELFTEST="${dir}" --stdout "${dir}/out" --stderr "${dir}/err" "${app}" || exit 2
+    pid=""
+    for ((i = 0; i < 480; i++)); do
+        grep -q 'DONE failures=' "${dir}/log" 2>/dev/null && break
+        sleep 0.25
+        if [ -z "${pid}" ]; then
+            for p in $(pgrep -x PSCAL); do
+                ps -E -p "${p}" | grep -qF "PSCAL_MAC_SELFTEST=${dir}" && pid="${p}"
+            done
+        elif ! kill -0 "${pid}" 2>/dev/null; then
+            break
+        fi
+    done
+    if grep -q 'DONE failures=0' "${dir}/log" 2>/dev/null; then
+        echo "PASS ${name}"
+    else
+        failed=1
+        echo "FAIL ${name}: ${dir}"
+        grep -A40 -m3 FAIL "${dir}/log" 2>/dev/null | head -60
+        grep -q 'DONE failures=' "${dir}/log" 2>/dev/null || echo "  the app ended or hung before the script did"
+        grep Terminating "${dir}/err"
+    fi
+    # A copy that hangs would hold up the next case. Only the one started here.
+    for ((i = 0; i < 8; i++)); do
+        [ -n "${pid}" ] && kill -0 "${pid}" 2>/dev/null || break
+        sleep 0.25
+    done
+    [ -n "${pid}" ] && kill -0 "${pid}" 2>/dev/null && kill -9 "${pid}"
+done
+exit "${failed}"

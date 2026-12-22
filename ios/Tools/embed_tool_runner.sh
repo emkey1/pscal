@@ -29,15 +29,6 @@ case "${PLATFORM_NAME:-}" in
             fi
         done
         ;;
-    *)
-        for candidate in "${PROJECT_DIR}/../build/ios-maccatalyst-arm64/bin/pscal_tool_runner" \
-                         "${PROJECT_DIR}/../build/ios-maccatalyst/bin/pscal_tool_runner"; do
-            if [ -f "${candidate}" ]; then
-                runner_src="${candidate}"
-                break
-            fi
-        done
-        ;;
 esac
 
 # Do not bundle the raw runner executable (App Store rejects extra binaries).

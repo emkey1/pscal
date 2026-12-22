@@ -47,7 +47,7 @@ func workspaceWindowingControlsTopInset(_ view: UIView) -> CGFloat {
     // its top-leading corner, and every window measured cleared them by 43 points. An iOS
     // app on a Mac has its chrome outside the content, so there is nothing to clear.
     let info = ProcessInfo.processInfo
-    if windowTop < plainTop + 1 && !info.isiOSAppOnMac && !info.isMacCatalystApp {
+    if windowTop < plainTop + 1 && !info.isiOSAppOnMac {
         windowTop = plainTop + 43
     }
     let viewTop = view.convert(CGPoint.zero, to: window).y

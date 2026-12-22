@@ -1700,14 +1700,18 @@ func pscalRuntimeShellSessionExited(_ sessionId: UInt64, _ status: Int32) {
 
 @_cdecl("pscalRuntimeSdlDidOpen")
 func pscalRuntimeSdlDidOpen() {
+    #if canImport(UIKit) // On a Mac the program has a window of its own, not a tab.
     Task { @MainActor in
         TerminalTabManager.shared.handleSdlDidOpen()
     }
+    #endif
 }
 
 @_cdecl("pscalRuntimeSdlDidClose")
 func pscalRuntimeSdlDidClose() {
+    #if canImport(UIKit)
     Task { @MainActor in
         TerminalTabManager.shared.handleSdlDidClose()
     }
+    #endif
 }

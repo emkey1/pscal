@@ -1,0 +1,13 @@
+until 15 ⚡
+type cd mactest; pascal anim.pas
+key return
+sdl 10
+wait 0.5
+lag 2 60
+sdlshot anim
+post asdfasdf
+wait 0.5
+shot keys
+post x
+nosdl 4
+until 4 anim done

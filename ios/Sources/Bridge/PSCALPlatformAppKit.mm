@@ -106,3 +106,41 @@ extern "C" int pscalIOSSDLModeActive(void) {
     });
     return active;
 }
+
+// SDL's Cocoa backend turns a key event into an SDL event only when its own pump takes it off the
+// application's queue, unless NSApp is SDL's class. Here AppKit's loop takes most of them. Those
+// for an SDL window are kept, and go back on the queue as SDL is about to look at it.
+
+static NSMutableArray<NSEvent *> *sKeptSDLKeys;
+static BOOL sSDLPumping;
+
+static void PSCALMacWatchSDLKeys(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        sKeptSDLKeys = [NSMutableArray array];
+        NSEventMask keys = NSEventMaskKeyDown | NSEventMaskKeyUp | NSEventMaskFlagsChanged;
+        [NSEvent addLocalMonitorForEventsMatchingMask:keys handler:^NSEvent *(NSEvent *event) {
+            if (sSDLPumping || !PSCALMacIsSDLWindow(event.window) ||
+                (event.modifierFlags & NSEventModifierFlagCommand)) {
+                return event;
+            }
+            if (sKeptSDLKeys.count < 256) {
+                [sKeptSDLKeys addObject:event];
+            }
+            return nil;
+        }];
+    });
+}
+
+extern "C" void pscalMacSdlWillPump(void) {
+    PSCALMacWatchSDLKeys();
+    sSDLPumping = YES;
+    for (NSEvent *event in sKeptSDLKeys.reverseObjectEnumerator) {
+        [NSApp postEvent:event atStart:YES];
+    }
+    [sKeptSDLKeys removeAllObjects];
+}
+
+extern "C" void pscalMacSdlDidPump(void) {
+    sSDLPumping = NO;
+}
