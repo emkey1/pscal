@@ -16,7 +16,7 @@ Lines are wrapped for reading; join each paragraph before pasting.
 | Price | Free | |
 | Storefronts | all but France | |
 | Mac and Vision Pro availability | both off | |
-| Age rating | unrestricted web access: yes; every content question: none (gave AOK 16+) | |
+| Age rating | unrestricted web access: **no**, since the browser shows only local files and `localhost` and sends websites to Safari; every content question: none. For teens, so below AOK's 16+; App Store Connect shows the rating. Do not answer no for a build whose browser opens websites | |
 | App Privacy | Data Not Collected | |
 | Content rights | contains or accesses third-party content, with the rights to: yes | |
 
@@ -46,7 +46,7 @@ A REAL SHELL
 Pipes, scripts, job control and the everyday Unix commands, with git, ssh, scp, sftp, rsync and curl to reach your own servers and repositories. Edit with micro or a vi.
 
 A WORKSPACE, NOT JUST A TERMINAL
-Arrange windows: terminals, a file manager, the MotePad editor, a Markdown reader, a web browser, an image viewer, and music and video players, all working on the same files.
+Arrange windows: terminals, a file manager, the MotePad editor, a Markdown reader, a browser for your own web pages, an image viewer, and music and video players, all working on the same files.
 
 GRAPHICS AND SOUND
 Programs can draw, play sound and take touch and game controllers through SDL.

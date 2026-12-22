@@ -50,7 +50,10 @@ Corrections to the plan below:
 - **AOK-Workstation 1.3 was approved on 2026-11-29**, two days after it was submitted. It
   was missing from all 27 EU countries until the account's trader status was declared on
   2026-11-30, which is per account, so PSCAL should only need checking (Q13).
-- **Age rating:** BlackJack and DiceGame have no betting, so "simulated gambling" is no.
+- **Age rating:** the owner wants teens to be able to use PSCAL (2026-12-22). So the
+  Workspace's browser shows only local files and servers on the device, and sends
+  websites to Safari, and "unrestricted web access" is answered no. This replaces the
+  16+ below. BlackJack and DiceGame have no betting, so "simulated gambling" is no.
 
 ---
 

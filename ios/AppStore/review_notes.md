@@ -40,7 +40,7 @@ The shell has users, including root, with su and sudo. They exist only inside th
 
 5. NETWORK
 
-The app makes no connection by itself. ssh, curl, git, rsync and the Workspace's browser connect to the hosts the user names.
+The app makes no connection by itself. ssh, curl, git and rsync connect to the hosts the user names. The Workspace's browser shows only the user's own pages: local files, and servers on the device (localhost). It cannot open websites; links to them go to Safari.
 
 6. PRIVACY
 
@@ -64,6 +64,7 @@ Run through this on the build being submitted, on an iPhone and an iPad.
 | Workspace, Music, then the Home Screen | Sound goes on |
 | An SDL example | Draws, takes touches, closes |
 | Settings, About, Licences | A list of 13; each opens |
+| Workspace, Browser: type `example.com` | Safari opens; the browser never shows a website |
 | Airplane mode | Everything but the network commands works |
 
 Apple may ask for a video of the two background modes. Have one ready.

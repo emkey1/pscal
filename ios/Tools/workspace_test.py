@@ -677,6 +677,77 @@ def make_file_tree(base):
     return deep
 
 
+def check_websites_leave(app, results, browser_id, port, web):
+    """No website becomes a page in the Browser. What a person asks for goes to Safari, which
+    under test is only recorded; what a page does by itself is refused."""
+    local = "http://127.0.0.1:%s/" % port
+
+    def go(address):
+        app.send("browser-go", "%s %s" % (browser_id, address))
+
+    def stays(name, state, title):
+        # Long enough for a page that did get through to load and change the title.
+        time.sleep(2)
+        now = applet_window(app.dump(), browser_id)["applet"]
+        results.check(name, bool(state) and now["title"] == title, now)
+
+    go(local + "page.html")
+    wait_applet(app, browser_id, lambda s: s["title"] == "Local Page" and not s["loading"], 30)
+    for typed, sent in (("https://example.com/typed", "https://example.com/typed"),
+                        ("example.org", "https://example.org"),
+                        ("http://127.example.com/", "http://127.example.com/"),
+                        ("http://localhost.example.com/", "http://localhost.example.com/"),
+                        ("http://localhost@example.net/", "http://localhost@example.net/")):
+        go(typed)
+        state = wait_applet(app, browser_id, lambda s: s["safari"] == sent, 10)
+        results.check("Browser sends %s to Safari" % typed, state and state["safari"] == sent, state)
+    stays("and keeps its page", True, "Local Page")
+
+    go("http://localhost:%s/other.html" % port)
+    state = wait_applet(app, browser_id, lambda s: s["title"] == "Other Page", 30)
+    results.check("Browser takes localhost by name", state and state["title"] == "Other Page", state)
+
+    pages = {
+        "Script Goes": "<script>onload = () => { location = 'https://example.com/script' }</script>",
+        "Script Clicks": "<a id=a href='https://example.com/click'>x</a><script>onload = () => a.click()</script>",
+        "Script Opens": "<script>onload = () => window.open('https://example.com/window')</script>",
+        "Framed": "<iframe src='https://example.com/frame'></iframe>",
+    }
+    for number, (title, body) in enumerate(pages.items()):
+        name = "away%d.html" % number
+        with open(os.path.join(web, name), "w") as handle:
+            handle.write("<!doctype html><title>%s</title>%s" % (title, body))
+        want = body.split("example.com/")[1].split("'")[0]
+        go(local + name)
+        # A pop-up without a tap is stopped by WebKit before the app hears of it.
+        if title == "Script Opens":
+            state = wait_applet(app, browser_id, lambda s: s["title"] == title, 30)
+        else:
+            state = wait_applet(app, browser_id, lambda s: s["refused"].endswith("/" + want), 30)
+            results.check("Browser refuses a website: %s" % title, state and state["refused"].endswith("/" + want), state)
+        stays("Browser stays on its page: %s" % title, state, title)
+        if title == "Script Goes":
+            results.check("and says where websites open", state and "Safari" in state["message"], state)
+
+    go(local + "page.html")
+    wait_applet(app, browser_id, lambda s: s["title"] == "Local Page" and not s["loading"], 30)
+    go(local + "away")
+    state = wait_applet(app, browser_id, lambda s: s["refused"].endswith("/redirected"), 30)
+    stays("Browser refuses a redirect to a website", state and state["refused"].endswith("/redirected"), "Local Page")
+    now = applet_window(app.dump(), browser_id)["applet"]
+    results.check("a refused redirect says where websites open", "Safari" in now["message"], now)
+    results.check("nothing a page did by itself reached Safari", now["safari"] == "http://localhost@example.net/", now)
+
+    # From `ws open` or an older version's saved tab: a message, and Go opens it.
+    app.send("open-file", "browser https://example.com/shell")
+    state = wait_applet(app, browser_id, lambda s: s["address"] == "https://example.com/shell" and s["message"], 20)
+    results.check("a website from ws open waits for Go", state and "Safari" in state["message"] and state["safari"] != state["address"], state)
+    go("")
+    state = wait_applet(app, browser_id, lambda s: "of your own" in s["message"], 20)
+    results.check("the start page says what opens here", state and "of your own" in state["message"], state)
+    app.screenshot("browser-start")
+
+
 def applet_windows(dump, tool):
     return [w for w in (dump or {}).get("windows", []) if w["tool"] == tool]
 
@@ -937,7 +1008,16 @@ def run_media_tests(app, results):
 
     # Browser. A local server proves plain http reaches the page, which needs Info.plist's say.
     # -u: piped, it would otherwise hold its banner back until it exits, and the read below hangs.
-    server = subprocess.Popen([sys.executable, "-I", "-u", "-m", "http.server", "--bind", "127.0.0.1", "0"],
+    # /away redirects to a website.
+    serve = ("import http.server as h\n"
+             "class H(h.SimpleHTTPRequestHandler):\n"
+             " def do_GET(s):\n"
+             "  if s.path != '/away': return super().do_GET()\n"
+             "  s.send_response(302); s.send_header('Location', 'https://example.com/redirected'); s.end_headers()\n"
+             "s = h.ThreadingHTTPServer(('127.0.0.1', 0), H)\n"
+             "print('on port %d ' % s.server_port)\n"
+             "s.serve_forever()\n")
+    server = subprocess.Popen([sys.executable, "-I", "-u", "-c", serve],
                               cwd=os.path.join(base, "web"), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     try:
         banner = server.stdout.readline()
@@ -958,6 +1038,9 @@ def run_media_tests(app, results):
             app.send("type", "%s ws open browser http://127.0.0.1:%s/page.html\\n" % (root, port))
             state = wait_applet(app, browser_id, lambda s: s["title"] == "Local Page", 30)
             results.check("ws open hands an address to Browser", bool(state), applet_window(app.dump(), browser_id))
+            check_websites_leave(app, results, browser_id, port, os.path.join(base, "web"))
+            app.send("open-file", "browser http://127.0.0.1:%s/page.html" % port)
+            wait_applet(app, browser_id, lambda s: s["title"] == "Local Page" and not s["message"], 30)
         if browser_id:
             desktop = applet_window(app.dump(), browser_id)["desktop"]
             other = 0 if desktop != 0 else 1
