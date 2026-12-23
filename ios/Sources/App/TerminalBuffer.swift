@@ -10,6 +10,8 @@ private struct TerminalCell {
     static func blank(attributes: TerminalAttributes = TerminalAttributes()) -> TerminalCell {
         TerminalCell(character: " ", attributes: attributes)
     }
+
+    var isBlank: Bool { character == " " && attributes == TerminalAttributes() }
 }
 
 private struct TerminalAttributes: Equatable {
@@ -189,7 +191,9 @@ final class TerminalBuffer {
     private var parserState: ParserState = .normal
     private var csiParameters: [Int] = []
     private var currentParameter = ""
-    private var csiPrivateMode = false
+    /// What a CSI sequence has before its numbers: ?, >, = or <, or 0 for none.
+    private var csiPrefix: UInt8 = 0
+    private var csiPrivateMode: Bool { csiPrefix == 0x3F }
     private let syncQueue = DispatchQueue(label: "com.pscal.terminal.buffer", qos: .userInitiated)
     private let syncQueueKey = DispatchSpecificKey<UInt8>()
     private var usingAlternateScreen: Bool = false
@@ -239,6 +243,8 @@ final class TerminalBuffer {
         let cursor: Cursor?
         let defaultBackground: UIColor
         let visibleRows: Int
+        /// The screen's rows, the last of the lines when those hold scrollback too.
+        let screenRows: Int
         let usingAlternateScreen: Bool
         let autoWrapMode: Bool
         
@@ -405,7 +411,11 @@ final class TerminalBuffer {
     }
     
     func snapshot(includeScrollback: Bool = false) -> TerminalSnapshot {
+        // Output already given to `append` may still wait on its queue. A terminal page filled
+        // from a snapshot without it would never get it. Not from in here, between two bytes.
+        let betweenBytes = DispatchQueue.getSpecific(key: syncQueueKey) != nil
         return withSyncQueue {
+            if !betweenBytes { drainInputBufferLocked() }
             let retainedScrollback = Array(scrollback.suffix(maxScrollback))
             let combinedLines = retainedScrollback + grid
             let totalLines = combinedLines.count
@@ -453,6 +463,7 @@ final class TerminalBuffer {
                                     cursor: cursorInfo,
                                     defaultBackground: backgroundColor,
                                     visibleRows: visibleRows,
+                                    screenRows: rows,
                                     usingAlternateScreen: usingAlternateScreen,
                                     autoWrapMode: autoWrapMode)
         }
@@ -494,7 +505,7 @@ final class TerminalBuffer {
             parserState = .normal
             csiParameters.removeAll()
             currentParameter = ""
-            csiPrivateMode = false
+            csiPrefix = 0
             scrollRegionTop = 0
             scrollRegionBottom = rows - 1
             bracketedPasteEnabled = false
@@ -543,13 +554,21 @@ final class TerminalBuffer {
             return Data("\u{1B}[?25l".utf8)
         }
         let defaultAttributes = TerminalAttributes()
-        let visibleRows = max(snapshot.visibleRows, 1)
-        let visibleStart = max(0, snapshot.lineCount - visibleRows)
         var output = String()
         output.reserveCapacity(snapshot.lineCount * 80)
         var currentAttributes = defaultAttributes
 
-        for (rowIndex, row) in snapshot.lines.enumerated() {
+        // Blank rows at the end keep the screen's rows in place under the scrollback. Without any,
+        // all they'd do is scroll the text out of a page with fewer rows than this buffer.
+        var lines = snapshot.lines[...]
+        if snapshot.lineCount <= snapshot.screenRows {
+            let cursorRow = snapshot.cursor?.row ?? 0
+            while lines.count > 1, lines.count - 1 > cursorRow, lines.last?.allSatisfy(\.isBlank) == true {
+                lines.removeLast()
+            }
+        }
+
+        for (rowIndex, row) in lines.enumerated() {
             for cell in row {
                 if cell.attributes != currentAttributes {
                     output.append(Self.sgrSequence(for: cell.attributes))
@@ -561,7 +580,7 @@ final class TerminalBuffer {
                     output.append(" ")
                 }
             }
-            if rowIndex < snapshot.lines.count - 1 {
+            if rowIndex < lines.count - 1 {
                 if currentAttributes != defaultAttributes {
                     output.append("\u{1B}[0m")
                     currentAttributes = defaultAttributes
@@ -575,9 +594,11 @@ final class TerminalBuffer {
         }
 
         if let cursor = snapshot.cursor {
-            let screenRow = max(0, min(visibleRows - 1, cursor.row - visibleStart))
+            // From the last line up: where that is on the page depends on the page's height.
+            let up = lines.count - 1 - cursor.row
             output.append("\u{1B}[?25h")
-            output.append("\u{1B}[\(screenRow + 1);\(cursor.col + 1)H")
+            if up > 0 { output.append("\u{1B}[\(up)A") }
+            output.append("\u{1B}[\(cursor.col + 1)G")
         } else {
             output.append("\u{1B}[?25l")
         }
@@ -876,7 +897,7 @@ final class TerminalBuffer {
                 parserState = .csi
                 csiParameters.removeAll()
                 currentParameter = ""
-                csiPrivateMode = false
+                csiPrefix = 0
             case 0x5D: // ']'
                 parserState = .osc
             case 0x28: // '('
@@ -962,8 +983,8 @@ final class TerminalBuffer {
                 currentParameter.append(Character(UnicodeScalar(byte)))
             case 0x3B: // ';'
                 flushCSIParameter()
-            case 0x3F: // '?'
-                csiPrivateMode = true
+            case 0x3C...0x3F: // '<' '=' '>' '?'
+                csiPrefix = byte
             default:
                 if byte >= 0x40 && byte <= 0x7E {
                     flushCSIParameter()
@@ -971,7 +992,7 @@ final class TerminalBuffer {
                     parserState = .normal
                     csiParameters.removeAll()
                     currentParameter = ""
-                    csiPrivateMode = false
+                    csiPrefix = 0
                 }
             }
         }
@@ -984,6 +1005,17 @@ final class TerminalBuffer {
         }
 
         private func handleCSICommand(_ command: UInt8) {
+            // With a prefix the same letter is another command, and most of them say nothing about
+            // the screen: vim's CSI > 4 ; 2 m is about its keys, not underlining.
+            switch (csiPrefix, command) {
+            case (0, _), (0x3F, 0x68), (0x3F, 0x6C), (0x3F, 0x4A), (0x3F, 0x4B), (0x3F, 0x6E): // ?h ?l ?J ?K ?n
+                break
+            case (0x3E, 0x63) where (csiParameters.first ?? 0) == 0: // >c
+                sendTerminalResponse("\u{001B}[>0;256;0c")
+                return
+            default:
+                return
+            }
             switch command {
             case 0x40: // @
                 insertBlankCharacters(max(1, csiParameters.first ?? 1))
@@ -1257,15 +1289,17 @@ final class TerminalBuffer {
             cursorCol = clamp(cursorCol + colOffset, lower: 0, upper: columns - 1)
         }
 
+        /// The page answers none of these (term.js). This copy of the screen has every byte once,
+        /// whether or not a page is up, and a page that is reloaded gets old ones again.
         private func handleDSRRequest() {
             guard let request = csiParameters.first else { return }
             switch request {
-            case 5:
+            case 5 where !csiPrivateMode:
                 sendTerminalResponse("\u{001B}[0n")
             case 6:
-                let row = cursorRow + 1
+                let row = cursorRow + 1 - (originModeEnabled ? scrollRegionTop : 0)
                 let col = cursorCol + 1
-                sendTerminalResponse("\u{001B}[\(row);\(col)R")
+                sendTerminalResponse("\u{001B}[\(csiPrivateMode ? "?" : "")\(row);\(col)R")
             default:
                 // Suppress responses for unsupported DSRs to avoid echoing noise into
                 // application output when raw mode isn't fully honored by the bridge.
@@ -1500,8 +1534,8 @@ final class TerminalBuffer {
         }
 
         private func handleDeviceAttributes() {
-            let response = "\u{001B}[?1;0c"
-            sendTerminalResponse(response)
+            guard (csiParameters.first ?? 0) == 0 else { return }
+            sendTerminalResponse("\u{001B}[?1;2c")
         }
 
         private func reverseIndex() {
@@ -1647,7 +1681,7 @@ final class TerminalBuffer {
             parserState = .normal
             csiParameters.removeAll()
             currentParameter = ""
-            csiPrivateMode = false
+            csiPrefix = 0
             scrollRegionTop = 0
             scrollRegionBottom = rows - 1
             resetHandler?()
@@ -1798,7 +1832,11 @@ final class TerminalBuffer {
                     grid.append(blankRow)
                 }
             } else if newRows < rows {
-                let trimCount = rows - newRows
+                // As in hterm: blank rows under the cursor go first, then rows off the top.
+                while grid.count > newRows, grid.count - 1 > cursorRow, grid.last?.allSatisfy(\.isBlank) == true {
+                    grid.removeLast()
+                }
+                let trimCount = grid.count - newRows
                 if trimCount > 0 {
                     let removed = grid.prefix(trimCount)
                     scrollback.append(contentsOf: removed)

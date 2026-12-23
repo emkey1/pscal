@@ -550,6 +550,10 @@ x-row {
     // itself during lib.init() unless this is already set.
     hterm.defaultStorage = new lib.Storage.Memory();
 
+    // Native's copy of the screen (TerminalBuffer.swift) answers what a program asks about the
+    // terminal and the cursor. With two answers the second is read as typing.
+    hterm.VT.CSI['n'] = hterm.VT.CSI['?n'] = hterm.VT.CSI['c'] = hterm.VT.CSI['>c'] = hterm.VT.ignore;
+
     lib.init().then(() => {
       const term = new hterm.Terminal();
       window.term = term;
