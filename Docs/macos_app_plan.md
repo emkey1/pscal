@@ -143,8 +143,8 @@ file touches UIKit:
 - vi and ssh stay in the terminal window, as in the iOS app that ships: iOS's floating
   editor window is behind a build flag that nothing sets (`EDITOR_FLOATING_WINDOW`), and
   `ssh host` opens a tab. Settings and App Diagnostics are ordinary `NSWindow`s.
-- Menu bar: PSCAL (About, Settings…, Quit), File (New Tab, New Window, New
-  Host Shell Tab, Close Tab), Edit (Copy, Paste, Select All, Find), View (font
+- Menu bar: PSCAL (About, Settings…, Quit), File (New Tab, New Mac Shell Tab,
+  Close Tab), Edit (Copy, Paste, Select All, Find), View (font
   size, Workspace), Window. The iOS `UIKeyCommand` list (73 uses in 8 files) is
   the inventory of shortcuts to carry over.
 - Settings: the SwiftUI `TerminalSettingsView` in a SwiftUI `Settings` scene.
@@ -265,10 +265,16 @@ pipeline and not only its output. One window, linked panes, one program:
 
 ### Host shell tab (decision 3)
 
-- A separate tab type, labelled as such: the user's login shell (`$SHELL -l`)
-  on a real PTY, outside the VM, with the same hterm view. It's the one place
-  where the app reaches the Mac directly, kept apart from the VM's tabs as the
+- A separate tab type, "Mac Shell", marked with a computer in the tab bar: the user's
+  login shell (`$SHELL -l`) on a real PTY, outside the VM, in the same terminal page. File,
+  New Mac Shell Tab (Shift-Command-T) opens one, or a right click on the tab bar's +. It's
+  the one place where the app reaches the Mac directly, kept apart from the VM's tabs as the
   VM-as-kernel rule needs.
+- Its environment is made new, as Terminal's is: the account's own home, shell and name, the
+  system's `PATH`, a locale macOS has, and the ssh agent's socket. Nothing of the app's own
+  environment is in it, and the VM's shells don't get the agent.
+- `PSCAL_MAC_HOST_SHELL=NO` to `xcodebuild` builds the app without the tab, its code or the
+  launcher. The App Store build uses that.
 - Started with `posix_spawn` on a `posix_openpt` PTY, not `fork`: the app
   process has VM threads running, and `fork` in a threaded process is unsafe.
   `ios/Sources/Mac/PSCALHostShell.m` does it, compiled without the vproc shim,
@@ -570,5 +576,35 @@ vproc tests. The whole Mac smoke test still hasn't run (section 11).
 
 Not checked: pressing Mount in the real panel, and the sandboxed build. While the screen is
 locked WebKit doesn't draw the terminal into the window, so there the pictures of it are the
-page's own. The strip above the first line, which iOS needs for its status bar, is still there
-on the Mac.
+page's own.
+
+## 14. Phase 5
+
+Done by its own test: the `host_tab` case of `ios/MacTests` passes in the running app. In a
+Mac Shell tab it checks the login shell and its environment, the size before and after a
+resize, Ctrl-C, Ctrl-Z, `vi`, and a flood of output that Ctrl-C ends at once. A program in the
+VM's tab runs on meanwhile and isn't touched. `exit` closes the tab; closing the tab or
+quitting ends what ran in it, and no zombie stays. A shell that fails as it starts keeps its
+tab, so its message can be read.
+
+The build without the tab was made too, and holds neither the code nor the launcher.
+
+What the tests found:
+
+- **Every question a program asked the terminal was answered twice**, on iOS too: once by the
+  page and once by the app's copy of the screen. The second answer was read as typing. Only
+  the copy answers now (`reports` case).
+- **`CSI > 4 ; 2 m` underlined the app's copy of the screen**, so it showed after a change of
+  tab. vim sends it, about its keys. This was on iOS too.
+- **A closed shell's descriptor could be read once more** after its number had become another
+  file's. Only the phase 1 spike had this.
+
+The strip above the first line is gone.
+
+The iOS smoke test passed after these changes (1363 of 1363), and the universal Mac Release build
+is good. The host suites were not run again, since no runtime C changed. The full Mac smoke test
+is still not run, so phase 2 isn't signed off.
+
+Not checked: a user's own login shell with their own settings (the test gives it a home of
+its own). Left for phase 6: a program in this tab that controls other apps by Apple events
+needs an entitlement in the direct-download build.
