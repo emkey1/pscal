@@ -7,16 +7,24 @@
 import SwiftUI
 
 private let markColor = Color.accentColor.opacity(0.28)
+private let currentColor = Color.green.opacity(0.35)
 private let codeFont = Font.system(size: 12, design: .monospaced)
 
 struct CodeExplorerView: View {
     @ObservedObject var model: CodeExplorerModel
+    @StateObject private var appearance = TerminalTabAppearanceSettings(profileID: "explorer")
 
     var body: some View {
         VStack(spacing: 0) {
             header
             Divider()
-            columns
+            if let run = model.run {
+                ExecutionControls(model: model)
+                Divider()
+                split(run)
+            } else {
+                columns
+            }
             if !model.messages.isEmpty {
                 Divider()
                 ScrollView {
@@ -47,6 +55,8 @@ struct CodeExplorerView: View {
             Button("Compile") { model.compile() }
                 .disabled(model.compiling)
                 .help("It also compiles by itself when the file is saved")
+            Button(model.run == nil ? "Run Step by Step" : "Stop") { model.run == nil ? model.startRun() : model.stopRun() }
+                .disabled(model.run == nil && !model.canRun)
             if model.compiling { ProgressView().controlSize(.small) }
             Spacer()
             Text("\(model.program.tokens.count) tokens, \(model.program.trees.last?.nodes.count ?? 0) nodes, \(model.program.code?.instructions.count ?? 0) instructions")
@@ -55,6 +65,24 @@ struct CodeExplorerView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
+    }
+
+    /// The program's own terminal under the columns.
+    @ViewBuilder private func split(_ run: CodeExplorerRun) -> some View {
+        let terminal = ShellTerminalView(session: run.session, isActive: !model.exited, topPadding: 0, showsOverlay: false,
+                                         tabId: run.session.sessionId, appearanceSettings: appearance)
+            .id(run.session.sessionId)
+            .accessibilityLabel("The program's terminal")
+#if os(macOS)
+        VSplitView {
+            columns.frame(minHeight: 160, maxHeight: .infinity).layoutPriority(1)
+            terminal.frame(minHeight: 60, idealHeight: 150, maxHeight: 400)
+        }
+#else
+        columns
+        Divider()
+        terminal.frame(height: 160)
+#endif
     }
 
     @ViewBuilder private var columns: some View {
@@ -101,6 +129,7 @@ struct CodeExplorerView: View {
             case .tree: TreePane(model: model)
             case .bytecode, .loaded: BytecodePane(model: model, pane: pane.wrappedValue).id(pane.wrappedValue)
             case .data: DataPane(model: model)
+            case .execution: ExecutionPane(model: model)
             }
         }
     }
@@ -112,6 +141,8 @@ private struct MarkedRows<Row: Identifiable, Content: View>: View where Row.ID =
     let pane: CodeExplorerModel.Pane
     let rows: [Row]
     let isMarked: (Row) -> Bool
+    /// Where the running program is.
+    var current: Int?
     @ViewBuilder let content: (Row) -> Content
 
     var body: some View {
@@ -122,7 +153,7 @@ private struct MarkedRows<Row: Identifiable, Content: View>: View where Row.ID =
                         content(row)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 8)
-                            .background(isMarked(row) ? markColor : .clear)
+                            .background(row.id == current ? currentColor : isMarked(row) ? markColor : .clear)
                             .contentShape(Rectangle())
                             .accessibilityAddTraits(isMarked(row) ? .isSelected : [])
                     }
@@ -131,6 +162,9 @@ private struct MarkedRows<Row: Identifiable, Content: View>: View where Row.ID =
             }
             .onChange(of: model.mark) { mark in
                 if let mark, mark.from != pane { show(in: scroll) }
+            }
+            .onChange(of: current) { current in
+                if current != nil { show(in: scroll) }
             }
             // A pane or a step just chosen starts at what is marked.
             .onAppear { show(in: scroll) }
@@ -141,7 +175,7 @@ private struct MarkedRows<Row: Identifiable, Content: View>: View where Row.ID =
     private func show(in scroll: ScrollViewProxy) {
         // Once the rows are there; an animated scroll to one not made yet can get lost.
         DispatchQueue.main.async {
-            if let first = rows.first(where: isMarked) { scroll.scrollTo(first.id, anchor: .center) }
+            if let id = current ?? rows.first(where: isMarked)?.id { scroll.scrollTo(id, anchor: .center) }
         }
     }
 }
@@ -159,7 +193,8 @@ private struct SourcePane: View {
     }
 
     var body: some View {
-        MarkedRows(model: model, pane: .source, rows: lines, isMarked: { model.mark?.lines.contains($0.id) ?? false }) { line in
+        MarkedRows(model: model, pane: .source, rows: lines, isMarked: { model.mark?.lines.contains($0.id) ?? false },
+                   current: model.state?.file == nil ? model.state?.line : nil) { line in
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(String(line.id))
                     .foregroundColor(.secondary)
@@ -168,6 +203,9 @@ private struct SourcePane: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .onTapGesture { model.pick(line: line.id) }
+            .contextMenu {
+                Button("Run to Line \(line.id)") { model.run(toLine: line.id) }.disabled(!model.isStopped)
+            }
         }
     }
 
@@ -448,6 +486,8 @@ private struct BytecodePane: View {
         let id: Int
         let instruction: ExploredInstruction
         let routine: String?
+        /// The variable it uses, where the bytecode has only a slot.
+        let local: String?
         /// The run the VM made one instruction of, and whether this row starts it.
         let run: ExploredRun?
         let starts: Bool
@@ -455,7 +495,7 @@ private struct BytecodePane: View {
 
     var body: some View {
         if let code = model.program.code {
-            MarkedRows(model: model, pane: pane, rows: rows(of: code), isMarked: { model.isMarked($0.instruction) }) { row in
+            MarkedRows(model: model, pane: pane, rows: rows(of: code), isMarked: { model.isMarked($0.instruction) }, current: model.state?.at) { row in
                 VStack(alignment: .leading, spacing: 0) {
                     if let routine = row.routine {
                         Text(routine)
@@ -476,6 +516,9 @@ private struct BytecodePane: View {
                             .foregroundColor(row.run == nil ? .primary : .orange)
                         Text(row.instruction.operands ?? "")
                             .foregroundColor(.blue)
+                        if let local = row.local {
+                            Text(local).foregroundColor(.green)
+                        }
                         Spacer(minLength: 4)
                         Text(place(of: row.instruction))
                             .foregroundColor(.secondary)
@@ -484,6 +527,9 @@ private struct BytecodePane: View {
                     .help(help(for: row.instruction))
                 }
                 .onTapGesture { model.pick(instruction: row.instruction, in: pane) }
+                .contextMenu {
+                    Button("Run to This Instruction") { model.run(toInstruction: row.id) }.disabled(!model.isStopped)
+                }
             }
         } else {
             Nothing(text: "No bytecode: the program doesn't compile.")
@@ -497,7 +543,7 @@ private struct BytecodePane: View {
             if let last = run, instruction.at >= last.at + last.length { run = nil }
             let starting = pane == .loaded ? model.program.fused[instruction.at] : nil
             if let starting { run = starting }
-            return Row(id: instruction.at, instruction: instruction, routine: routines[instruction.at], run: run, starts: starting != nil)
+            return Row(id: instruction.at, instruction: instruction, routine: routines[instruction.at], local: code.local(of: instruction), run: run, starts: starting != nil)
         }
     }
 
@@ -549,6 +595,129 @@ private struct DataPane: View {
             Spacer(minLength: 8)
             Text(kind).foregroundColor(.secondary)
         }
+    }
+}
+
+// MARK: Execution
+
+private struct ExecutionControls: View {
+    @ObservedObject var model: CodeExplorerModel
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Group {
+                Button("Step") { model.step(.instruction) }.help("Run one instruction")
+                Button("Line") { model.step(.line) }.help("Run to another line, into the routines it calls")
+                Button("Over") { model.step(.over) }.help("Run to another line, without stopping in the routines it calls")
+                Button("Out") { model.step(.out) }.help("Run until this routine returns")
+            }
+            .disabled(!model.isStopped || model.slowly)
+            Divider().frame(height: 16)
+            if model.runs && !model.slowly {
+                Button("Pause") { model.step(.pause) }.disabled(model.exited)
+            } else {
+                Button("Run") { model.step(.run) }.disabled(!model.isStopped || model.slowly).help("Run to the end")
+            }
+            if model.slowly {
+                Button("Hold") { model.hold() }.help("Stop where it is")
+            } else {
+                Menu("Slowly") {
+                    Button("By Line") { model.runSlowly(.line) }
+                    Button("By Instruction") { model.runSlowly(.instruction) }
+                }
+                .fixedSize()
+                .disabled(!model.isStopped)
+            }
+            Slider(value: Binding(get: { 1.55 - model.pace }, set: { model.pace = 1.55 - $0 }), in: 0.05...1.5)
+                .frame(width: 110)
+                .help("How fast it goes slowly")
+                .accessibilityLabel("Speed")
+            Spacer()
+            Text(status)
+                .font(.footnote)
+                .foregroundColor(.secondary)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+    }
+
+    private var status: String {
+        let steps = model.state.map { "\($0.step) instruction\($0.step == 1 ? "" : "s") run" }
+        if model.exited { return ["Ended", steps].compactMap { $0 }.joined(separator: ", ") }
+        return steps ?? "Starting"
+    }
+}
+
+/// What the VM holds, the routine it is in first, and what the last step changed in orange.
+private struct ExecutionPane: View {
+    @ObservedObject var model: CodeExplorerModel
+
+    private struct Row: Identifiable {
+        enum Kind { case title, value }
+        let id: String
+        let kind: Kind
+        let name: String
+        var value = ""
+        var type = ""
+        var changed = false
+    }
+
+    var body: some View {
+        if let state = model.state {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    ForEach(rows(state)) { row in
+                        if row.kind == .title {
+                            Text(row.name).bold().padding(.top, 6)
+                        } else {
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Text(row.name).foregroundColor(.secondary).frame(minWidth: 70, alignment: .trailing)
+                                Text(row.value.isEmpty ? "nothing yet" : row.value)
+                                    .foregroundColor(row.changed ? .orange : row.value.isEmpty ? .secondary : .blue)
+                                    .lineLimit(4)
+                                    .textSelection(.enabled)
+                                Spacer(minLength: 8)
+                                Text(row.type).foregroundColor(.green).lineLimit(1)
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                }
+                .padding(8)
+            }
+            .font(codeFont)
+        } else {
+            Nothing(text: model.exited ? "The program ended before its first instruction." : "Run the program step by step to see what the VM holds.")
+        }
+    }
+
+    private func rows(_ state: ExploredState) -> [Row] {
+        var rows: [Row] = []
+        let frames = state.frames ?? []
+        for index in frames.indices.reversed() {
+            let frame = frames[index]
+            // The same call as at the stop before, as far as the frames say.
+            let old = model.before?.frames.flatMap { $0.indices.contains(index) && $0[index].routine == frame.routine ? $0[index] : nil }
+            let place = frame.line.map { ", line \($0)" } ?? ""
+            rows.append(Row(id: "f\(index)", kind: .title, name: (index == 0 ? "Main program" : frame.name) + place))
+            for local in frame.locals {
+                let was = old?.locals.first { $0.slot == local.slot }
+                rows.append(Row(id: "f\(index)l\(local.slot ?? 0)", kind: .value, name: local.name ?? "", value: local.value, type: local.type,
+                                changed: model.before != nil && was != local))
+            }
+            for (position, value) in frame.stack.enumerated().reversed() {
+                let same = old.map { $0.stack.indices.contains(position) && $0.stack[position] == value } ?? false
+                rows.append(Row(id: "f\(index)s\(position)", kind: .value, name: position == frame.stack.count - 1 ? "stack top" : "stack",
+                                value: value.value, type: value.type, changed: model.before != nil && !same))
+            }
+        }
+        rows.append(Row(id: "g", kind: .title, name: state.ended == true ? "Globals at the end" : "Globals"))
+        for global in state.globals {
+            let was = model.before?.globals.first { $0.slot == global.slot }
+            rows.append(Row(id: "g\(global.slot ?? 0)", kind: .value, name: global.name ?? "", value: global.value, type: global.type,
+                            changed: model.before != nil && was != global))
+        }
+        return rows
     }
 }
 

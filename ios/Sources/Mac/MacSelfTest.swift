@@ -37,6 +37,15 @@
 //                           with 0, none
 //   explorer show PANE      in the middle column; `tree STAGE [drawn]`, and bytecode or data on the right
 //   explorer shot NAME      a picture of its window
+//   explorer run            starts the program, stopped at its first instruction
+//   explorer go COMMAND     step, line, over, out, run, pause, `until N` or `to N`, until it stops
+//   explorer slowly N       goes on by line until N instructions have run, then holds
+//   explorer at N           the program is stopped at line N; 0 for at its end
+//   explorer value NAME TEXT  a local of the routine it is in, or a global, holds TEXT
+//   explorer output TEXT    its terminal shows TEXT; type TEXT types a line there
+//   explorer interrupt      Ctrl-C there, which ends it
+//   explorer stop           puts the running program away; close closes the window
+//   explorer local OP NAME  an instruction OP uses the variable NAME
 //   quit
 
 #if DEBUG
@@ -101,8 +110,8 @@ enum MacSelfTest {
             ?? find(TerminalWebView.self, in: window?.contentView)
     }
 
-    private static func screenText() async -> String {
-        guard let web else { return "" }
+    private static func screenText(of view: WKWebView? = nil) async -> String {
+        guard let web = view ?? web else { return "" }
         let script = """
         (function () {
           var t = window.term || (window.pscal && window.pscal.term);
@@ -346,7 +355,45 @@ enum MacSelfTest {
                 + "\(model.program.trees.count) trees, \(model.program.code?.instructions.count ?? 0) instructions, \(model.messages)")
             return
         }
-        guard let (window, model) = CodeExplorerWindow.open.last, words.count > 1 else { return check(false, "explorer window") }
+        guard let (window, model) = CodeExplorerWindow.open.last, let first = words.first else { return check(false, "explorer window") }
+        if first == "run" || first == "go" || first == "slowly" {
+            let rest = words.dropFirst()
+            if first == "run" {
+                model.startRun()
+            } else if first == "slowly" {
+                model.pace = 0.05
+                model.runSlowly(.line)
+            } else if rest.first == "until", let line = Int(rest.dropFirst().first ?? "") {
+                model.run(toLine: line)
+            } else if rest.first == "to", let at = Int(rest.dropFirst().first ?? "") {
+                model.run(toInstruction: at)
+            } else if let step = CodeExplorerModel.Step(rawValue: rest.first == "step" ? "step" : rest.first ?? "") {
+                model.step(step)
+            }
+            if rest.last == "nowait" { return }
+            let end = Date().addingTimeInterval(10)
+            let enough = Int(rest.last ?? "") ?? 0
+            while Date() < end, model.runs || model.slowly {
+                if first == "slowly", (model.state?.step ?? 0) >= enough { model.hold() }
+                await pause(0.02)
+            }
+            if model.state?.ended == true { await pause(0.3) } // the shell around it ends too
+            return check(model.run != nil && !model.runs, "explorer \(argument): \(model.state?.step ?? -1) run, line \(model.state?.line ?? 0)")
+        }
+        if first == "stop" || first == "close" {
+            let run = model.run
+            first == "stop" ? model.stopRun() : window.close()
+            await pause(1.5)
+            // Its two pipes go with it.
+            let left = ["states", "steps"].filter { FileManager.default.fileExists(atPath: AppPaths.documents.path + "/tmp/explorer-\(run?.session.sessionId ?? 0).\($0)") }
+            return check(run?.session.exitStatus != nil && left.isEmpty, "explorer \(argument), ended with \(run?.session.exitStatus ?? -1), left \(left)")
+        }
+        if first == "interrupt" { // as Ctrl-C in its terminal
+            model.run?.session.send("\u{03}")
+            for _ in 0..<60 where !model.exited { await pause(0.05) }
+            return check(model.exited, "explorer interrupt, ended with \(model.run?.session.exitStatus ?? -1)")
+        }
+        guard words.count > 1 else { return check(false, "explorer \(argument)") }
         let number = Int(words.last ?? "") ?? 0
         switch words[0] {
         case "line": model.pick(line: number)
@@ -362,6 +409,27 @@ enum MacSelfTest {
             default: count = model.program.trees.first { $0.stage == words[1] }?.nodes.filter(model.isMarked).count ?? 0
             }
             check(number == 0 ? count == 0 : count >= number, "explorer \(argument), found \(count)")
+        case "at":
+            check(number == 0 ? model.exited && model.state?.ended == true : model.isStopped && model.state?.line == number,
+                  "explorer \(argument), at \(model.state?.line ?? 0)")
+        case "value":
+            let places = (model.state?.frames?.last?.locals ?? []) + (model.state?.globals ?? [])
+            let found = places.first { $0.name?.lowercased() == words[1].lowercased() }?.value
+            check(found == words.dropFirst(2).joined(separator: " "), "explorer \(argument), found \(found ?? "nothing")")
+        case "local":
+            let code = model.program.code
+            check(code?.instructions.contains { $0.op == words[1] && code?.local(of: $0)?.lowercased() == words[2].lowercased() } == true, "explorer \(argument)")
+        case "type":
+            model.run?.session.send(words.dropFirst().joined(separator: " ") + "\r")
+        case "output":
+            let text = words.dropFirst().joined(separator: " ")
+            guard let terminal = model.run?.session.htermController.webView else { return check(false, "explorer \(argument)") }
+            for _ in 0..<40 {
+                if await screenText(of: terminal).contains(text) { break }
+                await pause(0.05)
+            }
+            let shown = await screenText(of: terminal)
+            check(shown.contains(text), "explorer \(argument)" + (shown.contains(text) ? "" : ", shows [\(shown)]"))
         case "show":
             guard let pane = CodeExplorerModel.Pane(rawValue: words[1]) else { return check(false, "explorer \(argument)") }
             if pane == .tokens || pane == .tree { model.middle = pane } else { model.right = pane }
@@ -379,6 +447,13 @@ enum MacSelfTest {
             NSGraphicsContext.restoreGraphicsState()
             view.cacheDisplay(in: view.bounds, to: bitmap)
             try? bitmap.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent(words[1] + ".png"))
+            // A web view isn't in that picture.
+            guard let terminal = model.run?.session.htermController.webView else { return }
+            let image: NSImage? = await withCheckedContinuation { done in terminal.takeSnapshot(with: nil) { image, _ in done.resume(returning: image) } }
+            if let tiff = image?.tiffRepresentation {
+                try? NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:])?
+                    .write(to: folder.appendingPathComponent(words[1] + "-terminal.png"))
+            }
         default: check(false, "explorer \(argument)")
         }
     }

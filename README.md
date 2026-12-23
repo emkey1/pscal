@@ -320,6 +320,10 @@ Options and semantics:
 - `--explore=FILE`: write every step of the compile (tokens, trees, bytecode) to
   FILE as JSON, then exit. Pascal and Rea have it too; the format is in
   `components/pscal-core/src/compiler/explore.h`.
+- `--step=FILE`: run the program writing the VM's state to FILE as JSON before
+  each instruction. `--step-from=FILE` reads how far to go next (`step`, `line`,
+  `over`, `out`, `to N`, `until N`, `run`), so both can be pipes. Pascal and Rea
+  have them too; see `components/pscal-core/src/vm/step.h`.
 - `pscald <bytecode_file>`: standalone disassembler (output matches
   `--dump-bytecode-only`).
 - Logical `&&` / `||` short-circuit; `<<` / `>>` supported with standard

@@ -125,12 +125,25 @@ struct ExploredCode: Decodable {
     struct File: Decodable { let from: Int; let file: String? }
     struct Routine: Decodable { let at: Int; let name: String }
     struct Constant: Decodable { let type: String; let value: String? }
+    struct Local: Decodable { let routine: Int; let slot: Int; let line: Int; let name: String }
 
     let files: [File]
     let routines: [Routine]
     var instructions: [ExploredInstruction]
     let constants: [Constant]
     let globals: [String]
+    let locals: [Local]?
+}
+
+extension ExploredCode {
+    /// The variable whose slot a LOCAL instruction names. A slot may be used again for a later variable.
+    func local(of instruction: ExploredInstruction) -> String? {
+        guard instruction.op.contains("LOCAL"), let locals, let operands = instruction.operands,
+              let slot = Int((operands.hasPrefix("Slot:") ? operands.dropFirst(5) : operands[...]).prefix { $0.isNumber }),
+              let routine = routines.last(where: { $0.at <= instruction.at })?.at else { return nil }
+        let named = locals.filter { $0.routine == routine && $0.slot == slot }
+        return (named.last { $0.line <= instruction.line ?? .max } ?? named.first)?.name
+    }
 }
 
 extension ExploredCode.Constant {
@@ -285,7 +298,7 @@ private extension ExploredTree {
 @MainActor
 final class CodeExplorerModel: ObservableObject {
     enum Pane: String, CaseIterable, Identifiable {
-        case source, tokens, tree, bytecode, loaded, data
+        case source, tokens, tree, bytecode, loaded, data, execution
 
         var id: String { rawValue }
 
@@ -297,6 +310,7 @@ final class CodeExplorerModel: ObservableObject {
             case .bytecode: return "Bytecode"
             case .loaded: return "As Loaded"
             case .data: return "Constants and Globals"
+            case .execution: return "Execution"
             }
         }
     }
@@ -330,6 +344,20 @@ final class CodeExplorerModel: ObservableObject {
     @Published var drawn = false
     @Published var optimizes = true { didSet { if optimizes != oldValue { compile() } } }
 
+    /// The program, started and not put away, and where it is.
+    @Published private(set) var run: CodeExplorerRun?
+    @Published private(set) var state: ExploredState?
+    /// The stop before, to show what the last step changed.
+    @Published private(set) var before: ExploredState?
+    /// On its way to the next stop.
+    @Published private(set) var runs = false
+    @Published private(set) var exited = false
+    @Published private(set) var slowly = false
+    /// Seconds between steps when it goes slowly.
+    @Published var pace = 0.5
+    private var slowStep = Step.line
+    private var runEnded: AnyCancellable?
+
     private var session: ShellRuntimeSession?
     private var ended: AnyCancellable?
     private var watch: Timer?
@@ -353,6 +381,7 @@ final class CodeExplorerModel: ObservableObject {
     func close() {
         watch?.invalidate()
         session?.requestClose()
+        run?.close()
     }
 
     /// The same file as the Mac or iPad has it.
@@ -377,12 +406,13 @@ final class CodeExplorerModel: ObservableObject {
             return
         }
         guard !compiling else { return }
+        stopRun()
         compiling = true
         compiled = modified
         let id = PSCALRuntimeNextSessionId()
         let steps = "/tmp/explorer-\(id).json", errors = "/tmp/explorer-\(id).txt"
         let folder = (path as NSString).deletingLastPathComponent
-        let command = "cd \(quoted(folder)) && \(language.rawValue)\(optimizes ? "" : " -O0") --explore=\(steps) \(quoted(name)) 2> \(errors) < /dev/null"
+        let command = "cd \(quoted(folder)) && " + frontEnd(language, "--explore=\(steps)") + " 2> \(errors) < /dev/null"
         let session = ShellRuntimeSession(sessionId: id, argv: ["exsh", "-c", command])
         self.session = session
         session.updateTerminalSize(columns: 80, rows: 24)
@@ -415,7 +445,100 @@ final class CodeExplorerModel: ObservableObject {
         }
     }
 
+    private func frontEnd(_ language: ExploredLanguage, _ options: String) -> String {
+        "\(language.rawValue)\(optimizes ? "" : " -O0") \(options) \(quoted(name))"
+    }
+
     private func quoted(_ text: String) -> String { "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+
+    // MARK: Running
+
+    enum Step: String {
+        case instruction = "step", line, over, out, run, pause
+    }
+
+    var canRun: Bool { program.ok && !compiling }
+    /// Stopped before an instruction, with a command to give.
+    var isStopped: Bool { run != nil && !runs && state?.ended != true }
+
+    /// Starts the program, stopped at its first instruction.
+    func startRun() {
+        guard canRun, let language else { return }
+        stopRun()
+        state = nil
+        before = nil
+        run = CodeExplorerRun(folder: quoted((path as NSString).deletingLastPathComponent), command: { frontEnd(language, $0) }) { [weak self] in
+            self?.show($0)
+        }
+        guard let run else {
+            messages = "The program can't be started: \(String(cString: strerror(errno)))"
+            return
+        }
+        runs = true
+        if middle != .execution { right = .execution }
+        if middle != .loaded { middle = .bytecode }
+        // One that ends at once, by Halt say, leaves no last state.
+        runEnded = run.session.$exitStatus.compactMap { $0 }.first().receive(on: DispatchQueue.main).sink { [weak self] _ in
+            guard let self else { return }
+            self.runs = false
+            self.slowly = false
+            self.exited = true
+        }
+        exited = false
+    }
+
+    func stopRun() {
+        run?.close()
+        run = nil
+        runEnded = nil
+        runs = false
+        slowly = false
+        state = nil
+        before = nil
+    }
+
+    func step(_ step: Step) {
+        slowly = false
+        give(step.rawValue)
+    }
+
+    func run(toLine line: Int) { give("until \(line)") }
+    func run(toInstruction at: Int) { give("to \(at)") }
+
+    private func give(_ command: String) {
+        guard let run, !exited, runs == (command == Step.pause.rawValue) else { return }
+        runs = true
+        run.send(command)
+    }
+
+    /// Goes on by itself, a line or an instruction at each beat, until something else is asked for.
+    func runSlowly(_ step: Step) {
+        guard isStopped else { return }
+        slowly = true
+        slowStep = step
+        give(step.rawValue)
+    }
+
+    func hold() { slowly = false }
+
+    private func show(_ new: ExploredState) {
+        guard run != nil else { return }
+        before = state
+        state = new
+        runs = false
+        if new.ended == true {
+            slowly = false
+            return
+        }
+        if new.file == nil, let line = new.line, line <= program.lines.count {
+            mark = Mark(lines: line...line, bytes: nil, from: .execution)
+        }
+        guard slowly else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + pace) { [weak self] in
+            guard let self, self.slowly, self.isStopped, self.state?.step == new.step else { return }
+            self.give(self.slowStep.rawValue)
+        }
+    }
 
     // MARK: Marking
 

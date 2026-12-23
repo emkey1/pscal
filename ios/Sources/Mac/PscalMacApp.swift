@@ -60,6 +60,15 @@ struct PscalMacApp: App {
                     .keyboardShortcut("o")
                 Button("Compile Again") { CodeExplorerWindow.front?.compile() }
                     .keyboardShortcut("b")
+                Divider()
+                Button("Run Step by Step") { CodeExplorerWindow.front?.startRun() }
+                    .keyboardShortcut("r")
+                Button("Step One Instruction") { CodeExplorerWindow.front?.step(.instruction) }
+                    .keyboardShortcut("'")
+                Button("Step to the Next Line") { CodeExplorerWindow.front?.step(.line) }
+                    .keyboardShortcut(";")
+                Button("Step Over") { CodeExplorerWindow.front?.step(.over) }
+                    .keyboardShortcut(";", modifiers: [.command, .shift])
             }
             CommandGroup(replacing: .help) {
                 Button("App Diagnostics") { MacDiagnosticsWindow.show() }

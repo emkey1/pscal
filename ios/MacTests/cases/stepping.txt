@@ -1,0 +1,83 @@
+# The Code Explorer running a program: a step at a time, by line, over and out of a routine,
+# to a line, slowly and to the end, which gives what the program prints by itself; input typed
+# in its terminal; a loop paused and stopped.
+until 15 ⚡
+type printf 'program L;\nvar I: Integer; S: string;\nbegin\n  ReadLn(S);\n  WriteLn(S, S);\n  I := 0;\n  while True do\n    I := I + 1;\nend.\n' > /home/mactest/loop.pas
+key return
+wait 0.5
+explorer open /home/mactest/sample.pas
+explorer local GET_LOCAL N
+explorer run
+explorer shot start
+explorer go step
+explorer go until 26
+explorer at 26
+explorer value i 1
+explorer value Total 0
+explorer go over
+explorer at 27
+explorer go until 26
+explorer go line
+explorer value N 2
+explorer go until 17
+explorer at 17
+explorer value N 2
+explorer go step
+explorer go step
+explorer shot inside
+explorer marked tokens 5
+explorer go out
+explorer at 26
+explorer slowly 120
+explorer shot slowly
+explorer go run
+explorer at 0
+explorer value total 20
+explorer output 14 20
+explorer shot end
+explorer open /home/mactest/sample.cl
+explorer local SET_LOCAL total
+explorer local INIT_LOCAL_ARRAY squares
+explorer run
+explorer go until 17
+explorer at 17
+explorer value total 0
+explorer go run
+explorer output 14 20
+explorer open /home/mactest/sample.rea
+explorer run
+explorer go run
+explorer output 34
+explorer open /home/mactest/loop.pas
+explorer run
+explorer go until 5 nowait
+wait 0.5
+explorer type abc
+wait 0.5
+explorer at 5
+explorer go over
+explorer output abcabc
+explorer go run nowait
+wait 0.5
+explorer go pause
+explorer at 8
+explorer interrupt
+# Put away while it waits, while it runs, and with its window: none is left behind.
+explorer run
+explorer stop
+explorer run
+explorer go run nowait
+wait 0.3
+explorer stop
+explorer run
+explorer go run nowait
+wait 0.3
+explorer close
+explorer close
+explorer close
+explorer close
+wait 0.5
+type clear; ps -A | grep -c 'loop[.]pas'; ls /tmp | grep -c explorer-; echo ch''ecked
+key return
+until 5 checked
+shot after
