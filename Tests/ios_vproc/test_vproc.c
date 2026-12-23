@@ -1188,6 +1188,217 @@ static void assert_closed_pipe_write_raises_sigpipe(void) {
     signal(SIGPIPE, prev_sigpipe);
 }
 
+/* A thread a program started, waiting as curl's resolver does: on a condition, with its lock, and
+ * with nothing to give the lock back if it is cancelled there. */
+typedef struct {
+    pthread_mutex_t mu;
+    pthread_cond_t cv;
+    bool ready;
+    bool stop;
+    bool uses_shims;
+    pthread_t thread;
+} KilledTaskHelper;
+
+typedef enum {
+    KILLED_BY_CLOSED_PIPE,   /* its own write, after which its thread goes on */
+    KILLED_ON_SHELL_THREAD,  /* from elsewhere, on a thread that can't be cancelled */
+    KILLED_FROM_ELSEWHERE    /* on a thread of its own, which ends where it is */
+} KilledTaskHow;
+
+typedef struct {
+    KilledTaskHow how;
+    bool stops_helper;
+    bool joins_helper;
+    bool marks_exit;
+    KilledTaskHelper helper;
+    VProc *vp;
+    int pid;
+    int phase;
+    bool got_lock;
+    int dying;
+    void *joined;
+} KilledTask;
+
+static void *killed_task_helper_main(void *arg) {
+    KilledTaskHelper *h = (KilledTaskHelper *)arg;
+    pthread_mutex_lock(&h->mu);
+    h->ready = true;
+    while (!h->stop) {
+        if (h->uses_shims) {
+            /* Each of these is a place where a killed task's thread hears of it. */
+            (void)vprocDupShim(-1);
+            struct timespec deadline;
+            clock_gettime(CLOCK_REALTIME, &deadline);
+            deadline.tv_nsec += 5 * 1000 * 1000;
+            if (deadline.tv_nsec >= 1000000000L) {
+                deadline.tv_sec += 1;
+                deadline.tv_nsec -= 1000000000L;
+            }
+            (void)pthread_cond_timedwait(&h->cv, &h->mu, &deadline);
+        } else {
+            pthread_cond_wait(&h->cv, &h->mu);
+        }
+    }
+    pthread_mutex_unlock(&h->mu);
+    return NULL;
+}
+
+/* Bounded, so a lock its holder died with fails the test and doesn't hang it. */
+static bool killed_task_lock_within(pthread_mutex_t *mu, int ms) {
+    for (int waited = 0; waited < ms; ++waited) {
+        if (pthread_mutex_trylock(mu) == 0) {
+            return true;
+        }
+        struct timespec ts = { 0, 1000 * 1000 };
+        (void)nanosleep(&ts, NULL);
+    }
+    return false;
+}
+
+static void *killed_task_main(void *arg) {
+    KilledTask *k = (KilledTask *)arg;
+    int cancel_state = 0;
+    if (k->how != KILLED_FROM_ELSEWHERE) {
+        /* What is tested is the helper: this thread always gets to the end. */
+        pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &cancel_state);
+    }
+    VProc *shell = NULL;
+    if (k->how == KILLED_ON_SHELL_THREAD) {
+        shell = vprocCreate(NULL);
+        assert(shell);
+        vprocRegisterThread(shell, pthread_self());
+        vprocSetUnwindsItself(vprocPid(shell), true);
+        vprocActivate(shell);
+    }
+    VProc *vp = vprocCreate(NULL);
+    assert(vp);
+    vprocRegisterThread(vp, pthread_self());
+    vprocActivate(vp);
+    k->vp = vp;
+    k->pid = vprocPid(vp);
+    KilledTaskHelper *h = &k->helper;
+    assert(vprocPthreadCreateShim(&h->thread, NULL, killed_task_helper_main, h) == 0);
+    for (bool ready = false; !ready;) {
+        pthread_mutex_lock(&h->mu);
+        ready = h->ready;
+        pthread_mutex_unlock(&h->mu);
+        sched_yield();
+    }
+    if (k->how == KILLED_BY_CLOSED_PIPE) {
+        int p[2];
+        assert(vprocPipeShim(p) == 0);
+        assert(vprocCloseShim(p[0]) == 0);
+        errno = 0;
+        assert(vprocWriteShim(p[1], "x", 1) == -1 && errno == EPIPE);
+    } else {
+        __atomic_store_n(&k->phase, 1, __ATOMIC_RELEASE);
+        while (__atomic_load_n(&k->phase, __ATOMIC_ACQUIRE) != 2) {
+            struct timespec ts = { 0, 1000 * 1000 };
+            (void)nanosleep(&ts, NULL);
+        }
+    }
+    k->dying = vprocCurrentDyingSignal();
+    /* A cancel sent to the helper has acted by now. */
+    struct timespec settle = { 0, 200 * 1000 * 1000 };
+    (void)nanosleep(&settle, NULL);
+    k->got_lock = killed_task_lock_within(&h->mu, 3000);
+    if (k->got_lock) {
+        h->stop = k->stops_helper;
+        pthread_cond_signal(&h->cv);
+        pthread_mutex_unlock(&h->mu);
+    }
+    if (k->joins_helper) {
+        assert(pthread_join(h->thread, &k->joined) == 0);
+    }
+    vprocDeactivate();
+    if (k->marks_exit) {
+        vprocMarkExit(vp, 0);
+    } else {
+        vprocUnregisterThread(vp, pthread_self());
+    }
+    if (shell) {
+        vprocDeactivate();
+        vprocMarkExit(shell, 0);
+        vprocDiscard(vprocPid(shell));
+        vprocDestroy(shell);
+    }
+    return NULL;
+}
+
+static void run_killed_task(KilledTask *k, void **main_result, void **helper_result) {
+    pthread_mutex_init(&k->helper.mu, NULL);
+    pthread_cond_init(&k->helper.cv, NULL);
+    pthread_t t;
+    assert(pthread_create(&t, NULL, killed_task_main, k) == 0);
+    if (k->how != KILLED_BY_CLOSED_PIPE) {
+        while (__atomic_load_n(&k->phase, __ATOMIC_ACQUIRE) != 1) {
+            sched_yield();
+        }
+        assert(vprocKillShim(k->pid, SIGTERM) == 0);
+        if (k->how == KILLED_ON_SHELL_THREAD) {
+            __atomic_store_n(&k->phase, 2, __ATOMIC_RELEASE);
+        }
+    }
+    /* A thread left running hangs here, and the alarm ends the test. */
+    unsigned int previous = alarm(20);
+    assert(pthread_join(t, main_result) == 0);
+    if (k->joins_helper) {
+        *helper_result = k->joined;
+    } else {
+        assert(pthread_join(k->helper.thread, helper_result) == 0);
+    }
+    alarm(previous);
+    vprocDiscard(k->pid);
+    vprocDestroy(k->vp);
+}
+
+/* `curl -sI url | head -1` could hang for ever: head's end raised SIGPIPE on curl, which cancelled its
+ * resolver thread as it waited holding the thread pool's lock, and curl's own cleanup then waited for
+ * that lock. While a killed task's own thread unwinds by itself its helpers stay, and what it leaves of
+ * them ends with it. */
+static void assert_killed_task_keeps_helpers_while_it_unwinds(void) {
+    void (*prev_sigpipe)(int) = signal(SIGPIPE, SIG_IGN);
+    const KilledTaskHow hows[] = { KILLED_BY_CLOSED_PIPE, KILLED_ON_SHELL_THREAD };
+    for (size_t i = 0; i < sizeof(hows) / sizeof(hows[0]); ++i) {
+        for (int shims = 0; shims <= 1; ++shims) {
+            void *main_result = NULL;
+            void *helper_result = NULL;
+            KilledTask stopped = { .how = hows[i], .stops_helper = true, .joins_helper = true, .marks_exit = true };
+            stopped.helper.uses_shims = shims != 0;
+            run_killed_task(&stopped, &main_result, &helper_result);
+            assert(stopped.dying == (hows[i] == KILLED_BY_CLOSED_PIPE ? SIGPIPE : SIGTERM));
+            assert(stopped.got_lock);
+            assert(helper_result == NULL);
+            for (int marks_exit = 0; marks_exit <= 1; ++marks_exit) {
+                KilledTask left = { .how = hows[i], .marks_exit = marks_exit != 0 };
+                left.helper.uses_shims = shims != 0;
+                run_killed_task(&left, &main_result, &helper_result);
+                assert(left.got_lock);
+                assert(helper_result == PTHREAD_CANCELED);
+            }
+        }
+        /* One the task waits for and never stops ends by itself, after a time, in a call it makes. */
+        void *main_result = NULL;
+        void *helper_result = NULL;
+        KilledTask waits = { .how = hows[i], .joins_helper = true, .marks_exit = true };
+        waits.helper.uses_shims = true;
+        run_killed_task(&waits, &main_result, &helper_result);
+        assert(waits.got_lock);
+        assert(helper_result == PTHREAD_CANCELED);
+    }
+    signal(SIGPIPE, prev_sigpipe);
+}
+
+/* On a thread of its own a killed task doesn't unwind by itself: all of its threads end. */
+static void assert_kill_ends_every_thread_of_a_task(void) {
+    void *main_result = NULL;
+    void *helper_result = NULL;
+    KilledTask k = { .how = KILLED_FROM_ELSEWHERE };
+    run_killed_task(&k, &main_result, &helper_result);
+    assert(main_result == PTHREAD_CANCELED);
+    assert(helper_result == PTHREAD_CANCELED);
+}
+
 /* A kill unwinds the thread past the scope's end, and the scope has to end anyway. */
 static void assert_kill_ends_scopes_and_descendants(void) {
     alarm(60);
@@ -8904,6 +9115,10 @@ int main(void) {
     assert_fstat_and_ttyname_on_slots();
     fprintf(stderr, "TEST closed_pipe_write_raises_sigpipe\n");
     assert_closed_pipe_write_raises_sigpipe();
+    fprintf(stderr, "TEST killed_task_keeps_helpers_while_it_unwinds\n");
+    assert_killed_task_keeps_helpers_while_it_unwinds();
+    fprintf(stderr, "TEST kill_ends_every_thread_of_a_task\n");
+    assert_kill_ends_every_thread_of_a_task();
     fprintf(stderr, "TEST spawn_entry_runs_as_a_child\n");
     assert_spawn_entry_runs_as_a_child();
     fprintf(stderr, "TEST kill_ends_scopes_and_descendants\n");
