@@ -364,6 +364,12 @@ jobs:
       - name: Work the Mac app
         if: steps.mac-changed.outputs.any_changed == 'true'
         run: ios/MacTests/run.sh --work "$RUNNER_TEMP/mactests"
+      # The app's folder has links to all of the disk in its proc, and the upload follows them.
+      - name: Leave the app's own folder out of what is kept
+        if: failure() && steps.mac-changed.outputs.any_changed == 'true'
+        run: |
+          cp -R "$RUNNER_TEMP/mactests/folder/Documents/var/log" "$RUNNER_TEMP/mactests/runtime-log" || true
+          rm -rf "$RUNNER_TEMP/mactests/folder"
       - name: Keep what the app showed
         if: failure() && steps.mac-changed.outputs.any_changed == 'true'
         uses: actions/upload-artifact@v4

@@ -190,7 +190,15 @@ final class HtermMacContainerView: NSView, HtermTerminalDisplay {
 
     // MARK: Calls from the controller
 
+#if DEBUG
+    /// How often input went to the program, so that the self-test sees a key that didn't.
+    static var delivered = 0
+#endif
+
     func deliverInput(_ text: String) {
+#if DEBUG
+        Self.delivered += 1
+#endif
         inputCallback?(text)
         controller.noteUserInput()
     }

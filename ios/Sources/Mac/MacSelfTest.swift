@@ -8,7 +8,7 @@
 // itself and what it logged in the same folder. It needs no permission to watch the screen,
 // and works in a window that is behind others.
 //
-//   type TEXT      types the characters
+//   type TEXT      types the characters, and logs one that did not get to the program
 //   key NAME       return, tab, escape, delete, up, down, left, right, f1 to f12;
 //                  with ctrl- or opt- or shift- before it, or a single letter
 //   wait SECONDS
@@ -133,9 +133,15 @@ enum MacSelfTest {
         let argument = parts.count > 1 ? parts[1] : ""
         switch parts[0] {
         case "type":
-            for character in argument {
+            // A key that is lost is either lost here, before the program, or behind it.
+            for (place, character) in argument.enumerated() {
+                let before = HtermMacContainerView.delivered
                 press(String(character), keyCode: 0xFF)
                 await pause(0.01)
+                if HtermMacContainerView.delivered == before {
+                    log("key \(place) \(character) was not delivered in time: key window \(NSApp.keyWindow?.title ?? "none"), "
+                        + "active \(NSApp.isActive), first responder \(window?.firstResponder.map { String(describing: type(of: $0)) } ?? "none")")
+                }
             }
         case "key":
             key(argument)
@@ -298,7 +304,9 @@ enum MacSelfTest {
             check(argument == "terminal" ? first === terminal?.window : first?.title == argument,
                   "\(line), found \(first?.title ?? "none")")
         case "raise":
-            NSApp.windows.first { $0.title == argument }?.orderFront(nil)
+            // A click on a window makes it the key window too. Only in front of the key one, it goes
+            // behind the next that AppKit makes key when that one closes.
+            NSApp.windows.first { $0.title == argument }?.makeKeyAndOrderFront(nil)
         case "pick": // Answers the open panel with a folder, or with no name its Cancel. The panel is
             // another process's, so its button can't be pressed from here.
             let end = Date().addingTimeInterval(8)

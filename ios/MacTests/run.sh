@@ -12,6 +12,9 @@
 # a name of its own, so not in the user's container, and is let into DIR and nowhere else besides
 # what the App Store build may do.
 set -u
+# The cases go in this order everywhere: mount_restart needs what mount left.
+export LC_COLLATE=C
+unset LC_ALL
 here="$(cd "$(dirname "$0")" && pwd)"
 app="${here}/../../build/DerivedData-mac/Build/Products/Debug/PSCAL.app"
 work=""
@@ -113,6 +116,7 @@ for name in "${cases[@]}"; do
     else
         failed=1
         echo "FAIL ${name}: ${dir}"
+        grep 'was not delivered' "${dir}/log" 2>/dev/null
         grep -A40 -m3 FAIL "${dir}/log" 2>/dev/null | head -60
         grep -q 'DONE failures=' "${dir}/log" 2>/dev/null || echo "  the app ended or hung before the script did"
         grep Terminating "${dir}/err"
