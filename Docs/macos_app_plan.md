@@ -257,8 +257,8 @@ pipeline and not only its output. One window, linked panes, one program:
   with the open panel; the app remembers what was picked, so a line in `/etc/fstab` works
   at the next launch. Naming any other folder by its path is refused, and so is picking the
   whole disk. `-o ro` holds, for root too. A relative link inside a mounted folder can't
-  lead out of it. The sandboxed build will need the entitlements for user-selected files
-  and app-scoped bookmarks (phase 6).
+  lead out of it. The sandboxed build has the entitlements for this: user-selected files
+  and app-scoped bookmarks.
 - The Files-app equivalent: a "Show Home in Finder" menu item. Real folders
   elsewhere come in through the existing `mount` picker (`NSOpenPanel` plus
   security-scoped bookmarks on the Mac).
@@ -332,10 +332,11 @@ pipeline and not only its output. One window, linked panes, one program:
   that, macOS refuses to open it by default. The team's Apple Developer account
   can make the certificate; the owner has to create it, as it needs the
   account holder.
-- The release script gains: build `PscalMac` Release, sign, `xcrun notarytool
-  submit --wait`, `xcrun stapler staple`, package as `.dmg`, attach to the
-  GitHub release beside the command-line tools.
-- Hardened Runtime entitlements: none expected. The VM doesn't JIT; plugins
+- `ios/Tools/release_mac.sh download` builds the app, signs it, makes the `.dmg`,
+  has it notarized and staples the ticket; attaching it to the GitHub release is
+  a separate step.
+- Hardened Runtime entitlements: Apple events, so that a command in the Mac shell
+  tab can control another app once the user agrees. The VM doesn't JIT; plugins
   (`Docs/pscal_ext_plugin_guide.md`) need `disable-library-validation` only if
   the Mac app loads unsigned plugins, so leave plugins off as on iOS at first.
 
@@ -358,8 +359,9 @@ There are two ways to get a Mac app to people, and the app can use one or both:
 
 **Decided: both.** The App Store build is sandboxed and has no host shell tab;
 the direct-download build has no sandbox and has the tab. They're the same
-target with a different entitlements file, signing identity and one build flag
-(`PSCAL_MAC_HOST_SHELL`), and both carry the same bundle ID.
+target. One build setting, `PSCAL_MAC_HOST_SHELL`, picks the code and the
+entitlements (`ios/Sources/Mac/PscalMac.entitlements` or `PscalMacAppStore.entitlements`),
+and both carry the same bundle ID.
 
 Universal purchase (decision 6): a native macOS app that uses the iOS app's
 bundle ID joins the iOS app's App Store record, so it's one free listing for
@@ -606,8 +608,7 @@ is good. The host suites were not run again, since no runtime C changed. The ful
 is still not run, so phase 2 isn't signed off.
 
 Not checked: a user's own login shell with their own settings (the test gives it a home of
-its own). Left for phase 6: a program in this tab that controls other apps by Apple events
-needs an entitlement in the direct-download build.
+its own).
 
 ## 15. Track E: the Code Explorer
 
@@ -646,3 +647,59 @@ What the tests found:
 As it is now: only the main thread is stepped, other threads run on. Stepping turns fusion off,
 so what runs is the "Bytecode" pane, not "As Loaded". A program outside PSCAL's folder has to be
 copied in first. The window isn't in the iPad app, though its views use no AppKit.
+
+## 16. Phase 6, up to the owner's steps
+
+Neither half of "done when" is met: both need a certificate or an upload, which are the owner's.
+Ready for them:
+
+- **Both builds**, from one setting, each with its own entitlements.
+  `ios/Tools/check_app_bundle.sh` checks a Mac app too: that one with the sandbox has its rights
+  and no launcher, and one without it has the launcher. The Mac app had no privacy manifest and
+  no export compliance key; now it has both.
+- **`ios/Tools/release_mac.sh`**. `download` was run with nobody's signature: it makes a
+  universal, hardened app that verifies in its disk image, and that app starts. Its signing with
+  a Developer ID, its notarizing and all of `appstore` have not been run.
+- **The sandboxed app was worked** with `ios/MacTests/run.sh --sandbox`, a copy with a name of its
+  own. Every case passes except those of the Mac shell tab, which isn't in it.
+
+What the sandbox showed:
+
+- **The app couldn't write its own home**, so the App Store build would have started with an
+  empty, read-only PSCAL. The app cuts down the environment it was started with, and had dropped
+  the variable that tells Foundation where the container is. The `container` case runs the app
+  in the container, as a user's does.
+- **`TMPDIR` in a VM tab could be the container's own path**, which means nothing in the VM. A
+  shell in the apps gets `/tmp` now if the variable names no place in the VM's tree.
+
+The owner's steps:
+
+1. Make a Developer ID Application certificate, and store a notary password:
+   `xcrun notarytool store-credentials NAME`. Then
+   `ios/Tools/release_mac.sh download --identity "Developer ID Application: ..." --notary NAME`.
+2. Add macOS to the app's record in App Store Connect. Then
+   `ios/Tools/release_mac.sh appstore --team TEAM`, and Transporter for the package.
+3. Open the downloaded app on a Mac that has never had it.
+
+Not checked: Mount pressed in the real panel in the sandbox, where macOS itself gives the right to
+the folder (the test is let into it another way); Intel, as neither Mac here has Rosetta. Not done:
+offering to copy the home of one build into the other's (section 6).
+
+The Mac app has the iOS app's version number now, 1.35, for the one listing.
+
+Found on the way, in code this work didn't change: the iOS smoke run stalled once in
+`curl -sI URL | head -1` and passed whole when run again. curl's cleanup was waiting for a lock no
+thread held. The likely cause, read and not reproduced: the SIGPIPE that ends curl also cancels
+its helper thread, which can end holding that lock. To be fixed on its own.
+
+## 17. Phase 7, what it waits for
+
+Nothing of the release gate has passed as a whole yet. Each part and what it needs:
+
+- **The full Mac smoke run** (`app_smoke_test.py --platform mac`, which phase 2 also waits for): a
+  build Mac with somebody logged in at its screen.
+- **Workspace**: its own track, not started. It can start from the state of this branch.
+- **Keys**: the `keyboard` case of `ios/MacTests` covers what a script can send. A person has to try
+  an input method and dead keys at a real keyboard.
+- **Intel**: a build Mac with Rosetta, or an Intel Mac. The app is built for it and has never run on it.
+- **TestFlight for Mac and the hands-on review**: the owner's, after their steps in section 16.

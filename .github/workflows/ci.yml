@@ -358,6 +358,9 @@ jobs:
           xcodebuild -project ios/PSCAL.xcodeproj -scheme PscalMac \
             -configuration Debug -destination 'generic/platform=macOS' \
             -derivedDataPath build/DerivedData-mac CODE_SIGN_IDENTITY=- build
+      - name: Check what the app bundle holds
+        if: steps.mac-changed.outputs.any_changed == 'true'
+        run: bash ios/Tools/check_app_bundle.sh build/DerivedData-mac/Build/Products/Debug/PSCAL.app
       - name: Work the Mac app
         if: steps.mac-changed.outputs.any_changed == 'true'
         run: ios/MacTests/run.sh --work "$RUNNER_TEMP/mactests"

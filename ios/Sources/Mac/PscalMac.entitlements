@@ -2,7 +2,11 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<!-- The direct download. It has no sandbox, so that the Mac shell tab is of use. -->
 	<key>com.apple.security.personal-information.location</key>
+	<true/>
+	<!-- For what runs in that tab, osascript say: macOS asks the user about each app it controls. -->
+	<key>com.apple.security.automation.apple-events</key>
 	<true/>
 </dict>
 </plist>

@@ -19,9 +19,10 @@ extern "C" const char *PSCALPlatformSshAgentSocket(void) { return sshAgentSocket
 /// The app's shells start with the app's environment. On iOS that is a handful of variables; on a
 /// Mac it is all that whatever opened the app had, a terminal's tokens and tool paths included. So
 /// it's cut down to what iOS gives, and what is only ever set on purpose for this app or to debug
-/// it. Before main, while nothing else can be reading it.
+/// it. Before main, while nothing else can be reading it. The sandbox names the app's home in
+/// CFFIXED_USER_HOME: without it Foundation goes to the user's own, where nothing may be written.
 __attribute__((constructor)) static void PSCALKeepOnlyOwnEnvironment(void) {
-    static const char *const names[] = {"HOME", "TMPDIR", "USER", "LOGNAME", "TZ"};
+    static const char *const names[] = {"HOME", "CFFIXED_USER_HOME", "TMPDIR", "USER", "LOGNAME", "TZ"};
     static const char *const prefixes[] = {"PSCAL", "EXSH_", "APP_SANDBOX", "__CF", "XPC_", "DYLD_", "Malloc", "OBJC_", "NS",
                                            "ASAN_", "TSAN_", "UBSAN_", "MTL_"};
     const char *agent = getenv("SSH_AUTH_SOCK");
@@ -50,21 +51,22 @@ __attribute__((constructor)) static void PSCALKeepOnlyOwnEnvironment(void) {
 
 extern "C" const char *PSCALPlatformContainerRoot(void) {
     static const char *root = [] {
-        // The sandbox gives the app a home folder of its own, laid out like the iOS container.
-        if (getenv("APP_SANDBOX_CONTAINER_ID")) {
-            return strdup([NSHomeDirectory() stringByStandardizingPath].fileSystemRepresentation);
-        }
-        // Without it NSHomeDirectory is the user's. The runtime empties Documents/tmp at launch
-        // and installs into Documents, so it must never be given that.
-        NSString *support = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory,
-                                                                NSUserDomainMask, YES).firstObject;
-        NSString *own = [support stringByAppendingPathComponent:@"PSCAL"];
         // A test's own folder, so that it leaves the user's alone.
         const char *given = getenv("PSCAL_MAC_FOLDER");
         char resolved[PATH_MAX];
+        NSString *own = nil;
         if (given && given[0] == '/' && realpath(given, resolved) &&
             ![@(resolved) isEqualToString:NSHomeDirectory().stringByResolvingSymlinksInPath]) {
             own = @(resolved);
+        } else if (getenv("APP_SANDBOX_CONTAINER_ID")) {
+            // The sandbox gives the app a home folder of its own, laid out like the iOS container.
+            return strdup([NSHomeDirectory() stringByStandardizingPath].fileSystemRepresentation);
+        } else {
+            // Without it NSHomeDirectory is the user's. The runtime empties Documents/tmp at launch
+            // and installs into Documents, so it must never be given that.
+            NSString *support = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory,
+                                                                    NSUserDomainMask, YES).firstObject;
+            own = [support stringByAppendingPathComponent:@"PSCAL"];
         }
         NSError *error = nil;
         if (own.length == 0 ||

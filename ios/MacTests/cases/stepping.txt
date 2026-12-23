@@ -71,7 +71,7 @@ explorer output abcabc
 explorer go run nowait
 wait 0.5
 explorer go pause
-explorer at 8
+explorer at 7 8
 explorer interrupt
 # Put away while it waits, while it runs, and with its window: none is left behind.
 explorer run

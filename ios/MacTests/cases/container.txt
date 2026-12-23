@@ -1,0 +1,22 @@
+# Sandboxed, in the container macOS makes for the app: its home is there, can be written, and has
+# what the app installs. Nothing of the user's own is in reach.
+until 40 ⚡
+type clear; pwd; echo home $HOME tmp $TMPDIR; echo kept > a.txt; cat a.txt; echo wri''tten
+key return
+until 5 written
+until 1 home /home tmp /tmp
+until 1 kept
+type clear; ls Examples | wc -l; ls /Users; cat ../../../../../../etc/passwd | head -1; echo loo''ked
+key return
+until 5 looked
+until 1 ls: cannot access '/Users'
+until 1 root:x:0:0:root:/var/root
+shot main
+menu App Diagnostics
+wait 1
+diagnostics
+menu New Tab
+wait 3
+type clear; echo later $TMPDIR
+key return
+until 5 later /tmp

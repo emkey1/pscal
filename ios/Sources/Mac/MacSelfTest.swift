@@ -40,7 +40,7 @@
 //   explorer run            starts the program, stopped at its first instruction
 //   explorer go COMMAND     step, line, over, out, run, pause, `until N` or `to N`, until it stops
 //   explorer slowly N       goes on by line until N instructions have run, then holds
-//   explorer at N           the program is stopped at line N; 0 for at its end
+//   explorer at N...        the program is stopped at line N, or another given; 0 for at its end
 //   explorer value NAME TEXT  a local of the routine it is in, or a global, holds TEXT
 //   explorer output TEXT    its terminal shows TEXT; type TEXT types a line there
 //   explorer interrupt      Ctrl-C there, which ends it
@@ -410,7 +410,8 @@ enum MacSelfTest {
             }
             check(number == 0 ? count == 0 : count >= number, "explorer \(argument), found \(count)")
         case "at":
-            check(number == 0 ? model.exited && model.state?.ended == true : model.isStopped && model.state?.line == number,
+            check(number == 0 ? model.exited && model.state?.ended == true
+                              : model.isStopped && words.dropFirst().contains { Int($0) == model.state?.line },
                   "explorer \(argument), at \(model.state?.line ?? 0)")
         case "value":
             let places = (model.state?.frames?.last?.locals ?? []) + (model.state?.globals ?? [])

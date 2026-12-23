@@ -1,22 +1,28 @@
 #!/bin/bash
 # Works a Debug build of the Mac app from scripts, in the running app (MacSelfTest.swift).
 #
-#   ios/MacTests/run.sh [--app PSCAL.app] [--work DIR] [case...]
+#   ios/MacTests/run.sh [--app PSCAL.app] [--work DIR] [--sandbox] [case...]
 #
 # Each case is a cases/*.txt, run in a fresh launch behind whatever is on the screen. It needs a
 # login session with a display, and no permissions. The app's folder is DIR/folder, so the
 # user's own is left alone, with a directory `mactest` in its home made again for each case.
 # What a case leaves (log, pictures, the screen's text) is in DIR. Exit status: 0 all passed.
+#
+# --sandbox is for a build with PSCAL_MAC_HOST_SHELL=NO, the App Store's. It is run as a copy with
+# a name of its own, so not in the user's container, and is let into DIR and nowhere else besides
+# what the App Store build may do.
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 app="${here}/../../build/DerivedData-mac/Build/Products/Debug/PSCAL.app"
 work=""
+sandbox=""
 cases=()
 while [ $# -gt 0 ]; do
     case "$1" in
         --app) app="$2"; shift 2 ;;
         --work) work="$2"; shift 2 ;;
-        -*) sed -n '2,10p' "$0"; exit 2 ;;
+        --sandbox) sandbox=1; shift ;;
+        -*) sed -n '2,14p' "$0"; exit 2 ;;
         *) cases+=("$1"); shift ;;
     esac
 done
@@ -25,9 +31,30 @@ done
 mkdir -p "${work}"
 work="$(cd "${work}" && pwd)"
 if [ ${#cases[@]} -eq 0 ]; then
-    for file in "${here}"/cases/*.txt; do cases+=("$(basename "${file}" .txt)"); done
+    for file in "${here}"/cases/*.txt; do
+        [ -n "${sandbox}" ] && grep -qE '^(host|menu New Mac Shell)' "${file}" && continue
+        [ -z "${sandbox}" ] && [ "${file##*/}" = container.txt ] && continue
+        cases+=("$(basename "${file}" .txt)")
+    done
+fi
+if [ -z "${sandbox}" ] && [[ " ${cases[*]} " = *" container "* ]]; then
+    echo "container is for --sandbox: here it would use this user's own PSCAL folder" >&2
+    exit 2
+fi
+if [ -n "${sandbox}" ]; then
+    copy="${work}/sandboxed/PSCAL.app"
+    rm -rf "${work}/sandboxed" && mkdir -p "${work}/sandboxed" && cp -R "${app}" "${copy}" || exit 2
+    codesign -d --entitlements - --xml "${app}" > "${work}/sandboxed/rights" 2>/dev/null
+    grep -q app-sandbox "${work}/sandboxed/rights" || { echo "not a sandboxed build: ${app}" >&2; exit 2; }
+    key=com.apple.security.temporary-exception.files.absolute-path.read-write
+    /usr/libexec/PlistBuddy -c "Add :${key} array" -c "Add :${key}:0 string ${work}/" "${work}/sandboxed/rights"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.pscal.PSCAL.sandboxtest" "${copy}/Contents/Info.plist"
+    # Not with the hardened runtime: signed by nobody, it won't load a Debug build's own library.
+    codesign -f -s - --entitlements "${work}/sandboxed/rights" "${copy}" || exit 2
+    app="${copy}"
 fi
 folder="${work}/folder"
+mkdir -p "${folder}"
 home="${folder}/Documents/home"
 
 failed=0
@@ -64,7 +91,10 @@ for name in "${cases[@]}"; do
     # The Mac's own shell starts here, not in the user's home with the user's dotfiles.
     mkdir -p "${dir}/shell"
     echo "PS1='mac> '" | tee "${dir}/shell/.zshrc" > "${dir}/shell/.bash_profile"
-    open -g -n --env PSCAL_MAC_SELFTEST="${dir}" --env PSCAL_MAC_SHELL_HOME="${dir}/shell" --env PSCAL_MAC_FOLDER="${folder}" \
+    # `container` is for the sandbox: the app has only the folder macOS gives it, as a user's has.
+    own=(--env PSCAL_MAC_FOLDER="${folder}")
+    [ "${name}" = container ] && own=(--env PSCAL_MAC_TEST_CONTAINER=1)
+    open -g -n --env PSCAL_MAC_SELFTEST="${dir}" --env PSCAL_MAC_SHELL_HOME="${dir}/shell" "${own[@]}" \
         --env TEST_SECRET=hostile --stdout "${dir}/out" --stderr "${dir}/err" "${app}" || exit 2
     pid=""
     for ((i = 0; i < 480; i++)); do

@@ -109,7 +109,9 @@ it booted.
 
 With `--platform mac` it runs the same commands in the Mac app (scheme `PscalMac`) on this
 Mac, in a folder made for the run. Someone has to be logged in at the screen.
-`MacTests/run.sh` works the Mac app's keyboard, mouse, menus and windows.
+`MacTests/run.sh` works the Mac app's keyboard, mouse, menus and windows; with `--sandbox`, those of
+a build made with `PSCAL_MAC_HOST_SHELL=NO`, which is the Mac App Store's.
+`Tools/release_mac.sh` makes both Mac apps for release.
 
 `KeyTests/keys.sh` types at the app's real prompt instead, for what only keys can show:
 lines typed while a program reads, Ctrl-C, Ctrl-D. See `KeyTests/README.md`.

@@ -32,6 +32,7 @@
 		5F1AA0132EC6F00100000001 /* etc in Resources */ = {isa = PBXBuildFile; fileRef = 5F1AA0032EC6F00100000001 /* etc */; };
 		5F1AA0152EC6F00100000001 /* TestsLibs in Resources */ = {isa = PBXBuildFile; fileRef = 5F1AA0052EC6F00100000001 /* TestsLibs */; };
 		5F73F4B32FCA5B9A00EFC123 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5F73F4B22FCA5B9A00EFC123 /* Assets.xcassets */; };
+		6D0C01383FFAA00000AAA001 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 6A0D10133A00000100ABC001 /* PrivacyInfo.xcprivacy */; };
 		6A0D10143A00000100ABC001 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 6A0D10133A00000100ABC001 /* PrivacyInfo.xcprivacy */; };
 		5F9A00252F00000100ABC001 /* TerminalWeb in Resources */ = {isa = PBXBuildFile; fileRef = 5F9A00152F00000100ABC001 /* TerminalWeb */; };
 		5F9A00322F00000100ABC001 /* HtermTerminalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F9A00312F00000100ABC001 /* HtermTerminalView.swift */; };
@@ -558,6 +559,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				6D0C00343FFAA00000AAA001 /* Assets.xcassets in Resources */,
+				6D0C01383FFAA00000AAA001 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1262,7 +1264,7 @@
 			buildSettings = {
 				ARCHS = arm64;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CODE_SIGN_ENTITLEMENTS = Sources/Mac/PscalMac.entitlements;
+				CODE_SIGN_ENTITLEMENTS = "Sources/Mac/PscalMac$(PSCAL_ENTITLEMENTS_$(PSCAL_MAC_HOST_SHELL)).entitlements";
 				CODE_SIGN_IDENTITY = "-";
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 35;
@@ -1289,7 +1291,7 @@
 				);
 				LIBRARY_SEARCH_PATHS = "$(PSCAL_MAC_LIB_DIR)";
 				MACOSX_DEPLOYMENT_TARGET = 13.0;
-				MARKETING_VERSION = 0.1;
+				MARKETING_VERSION = 1.35;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-lpscal_core_static",
@@ -1362,6 +1364,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.pscal.PSCAL;
 				PRODUCT_NAME = PSCAL;
+				PSCAL_ENTITLEMENTS_NO = AppStore;
 				PSCAL_HOST_SHELL_DEFINE_YES = PSCAL_MAC_HOST_SHELL;
 				PSCAL_HOST_SHELL_LEFT_OUT_NO = "PSCALHostShell.m pscal-host-shell";
 				PSCAL_MAC_HOST_SHELL = YES;
@@ -1378,7 +1381,7 @@
 			buildSettings = {
 				ARCHS = "arm64 x86_64";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CODE_SIGN_ENTITLEMENTS = Sources/Mac/PscalMac.entitlements;
+				CODE_SIGN_ENTITLEMENTS = "Sources/Mac/PscalMac$(PSCAL_ENTITLEMENTS_$(PSCAL_MAC_HOST_SHELL)).entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 35;
@@ -1405,7 +1408,7 @@
 				);
 				LIBRARY_SEARCH_PATHS = "$(PSCAL_MAC_LIB_DIR)";
 				MACOSX_DEPLOYMENT_TARGET = 13.0;
-				MARKETING_VERSION = 0.1;
+				MARKETING_VERSION = 1.35;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-lpscal_core_static",
@@ -1478,6 +1481,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.pscal.PSCAL;
 				PRODUCT_NAME = PSCAL;
+				PSCAL_ENTITLEMENTS_NO = AppStore;
 				PSCAL_HOST_SHELL_DEFINE_YES = PSCAL_MAC_HOST_SHELL;
 				PSCAL_HOST_SHELL_LEFT_OUT_NO = "PSCALHostShell.m pscal-host-shell";
 				PSCAL_MAC_HOST_SHELL = YES;
