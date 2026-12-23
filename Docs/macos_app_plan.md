@@ -1,8 +1,11 @@
 # PSCAL for macOS: plan for a native Mac app with the iOS GUI
 
-Status: being built, 2026-12-22, on the branch `claude/macos-app-ee33b2` (and
-`macos-app` in pscal-core and exsh). Every question to the owner is answered.
-Phase 1's results, and what they changed in this plan, are in section 10.
+Status: being built, 2026-12-23. The work is on the branch `macos-app`, pushed on
+that date in this repository and in pscal-core, exsh, rea, pascal, clike, aether and
+smallclue. Nothing of it is on `main` yet. Every question to the owner is answered.
+Phases 1, 3, 4 and 5 are done, phase 2 waits for its full smoke run, and phase 6 for
+the owner's steps. The results, and what they changed in this plan, are in sections 10
+to 17.
 
 ## Owner's decisions (2026-12-17)
 
