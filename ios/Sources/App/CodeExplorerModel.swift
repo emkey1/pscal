@@ -8,7 +8,7 @@ import Combine
 import Foundation
 
 enum ExploredLanguage: String, CaseIterable, Identifiable {
-    case pascal, clike, rea
+    case pascal, clike, rea, aether
 
     var id: String { rawValue }
 
@@ -17,6 +17,7 @@ enum ExploredLanguage: String, CaseIterable, Identifiable {
         case .pascal: return "Pascal"
         case .clike: return "CLike"
         case .rea: return "Rea"
+        case .aether: return "Aether"
         }
     }
 
@@ -26,6 +27,7 @@ enum ExploredLanguage: String, CaseIterable, Identifiable {
         case "pas", "pp", "p", "pl", "dpr", "lpr": self = .pascal
         case "cl", "c": self = .clike
         case "rea": self = .rea
+        case "aether", "ae": self = .aether
         default:
             guard text.hasPrefix("#!"),
                   let named = ExploredLanguage.allCases.first(where: { (text.prefix { $0 != "\n" }).contains($0.rawValue) })

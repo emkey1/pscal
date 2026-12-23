@@ -70,7 +70,7 @@ starts = {i["at"] for i in code["instructions"]}
 check("stops only where instructions start", all(s["at"] in starts for s in states))
 
 # In the routine that squares: its parameter, by name.
-square = line_with("* n" if language != "pascal" else "N * N")
+square = line_with({"pascal": "N * N"}.get(language, "* n"))
 inside = [s for s in states if s.get("line") == square]
 check("the routine is on top of the stack", inside and all(s["frames"][-1]["name"].lower() == "evensquare" for s in inside))
 check("its parameter has its name and value", inside and value(inside[0]["frames"][-1]["locals"], "n") == "2")
@@ -78,13 +78,13 @@ names = [p["name"].lower() for s in states for f in s["frames"] for p in f["loca
 check(f"each variable once, none that isn't the program's: {names}", len(names) == len(set(names)) and "main" not in names)
 check("what it has pushed is on its stack",
       any([v["value"] for v in s["frames"][-1]["stack"]][-2:] == ["2", "2"] for s in inside))
-if language != "clike":  # whose variables are all main's
+if language in ("pascal", "rea"):  # in the others they are all main's
     check("globals at the end", value(end["globals"], "total") == "20")
 else:
     check("main's variables at its end", value([s for s in states if s["frames"][-1]["name"] == "main"][-1]["frames"][-1]["locals"], "total") == "20")
 
 # Commands. The call is on one line of the loop, the next on the line after.
-call = line_with("= evenSquare(" if language != "pascal" else ":= EvenSquare(")
+call = line_with({"pascal": ":= EvenSquare("}.get(language, "= evenSquare("))
 to_call = [f"until {call}"]
 check("until", [s.get("line") for s in stepped(to_call)][-1] == call)
 states = stepped(to_call + ["over"])

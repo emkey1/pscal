@@ -1,0 +1,27 @@
+type Point {
+    x: Int;
+    y: Int;
+}
+
+// The square of n, or 0 when it is odd.
+fn evenSquare(n: Int) -> Int {
+    if n mod 2 == 0 {
+        ret n * n;
+    }
+    ret 0;
+}
+
+fn main() -> Void {
+    let total: Int = 0;
+    let squares: Int[] = [0, 0, 0, 0, 0];
+    loop i in 0..5 {
+        squares[i] = evenSquare(i + 1);
+        total = total + squares[i];
+    }
+    let p: Point = new Point { x: 2 + 3 * 4, y: total };
+    fx {
+        println("Total: ", total, " é");
+        println(p.x, " ", p.y);
+    }
+    ret;
+}

@@ -608,3 +608,41 @@ is still not run, so phase 2 isn't signed off.
 Not checked: a user's own login shell with their own settings (the test gives it a home of
 its own). Left for phase 6: a program in this tab that controls other apps by Apple events
 needs an entitlement in the direct-download build.
+
+## 15. Track E: the Code Explorer
+
+E1, E2 and E3 are done by their "done when" for Pascal, CLike, Rea and Aether. exsh is left: it
+has a tree of its own, and runs a function's or a pipeline stage's commands apart, so stepping
+it needs a design first.
+
+- **The export** (E1): `--explore=FILE` writes the tokens, the tree after each step, the
+  bytecode as compiled and as loaded, constants, globals and each routine's variables as JSON,
+  one record a line. The format is in `src/compiler/explore.h` of pscal-core. `explore_tests`
+  checks it against the source, the disassembler and a run.
+- **The window** (E2): the Explore menu, or `explore FILE` in a VM tab. The panes are linked both
+  ways, the tree is an outline or drawn, and saving the file compiles it again.
+- **Running** (E3): `--step=FILE` and `--step-from=FILE`, in `src/vm/step.h`. The VM writes its
+  state before an instruction and waits for the next command: `step`, `line`, `over`, `out`,
+  `to`, `until`, `run` or `pause`. The window drives it through two named pipes, with the
+  program in a terminal of its own, so it can read the keyboard and Ctrl-C ends it.
+
+Checked: all 281 test programs of the three languages print the same under the stepper as
+without it, with and without the address and undefined-behaviour sanitizers; stopping at every
+instruction, three were cut off by the test's time limit. The time of the benchmarks
+didn't change with stepping off. The `explorer` and `stepping` cases of `ios/MacTests` pass in
+the running app.
+
+What the tests found:
+
+- **CLike placed a statement at its second token**, so a statement that starts a line could be
+  given the wrong one, also in runtime errors. Fixed in the parser.
+- **Showing a value could change the program**: reading a field of a variant record through the
+  usual accessor makes it the active one. The state is written without that accessor.
+- **Another thread can change a value while it is written**, so the writer takes the locks the
+  VM takes.
+- **In the apps a stream's descriptor is the host's**, and `read` and `poll` take the task's.
+  The commands are read from a descriptor that is the task's.
+
+As it is now: only the main thread is stepped, other threads run on. Stepping turns fusion off,
+so what runs is the "Bytecode" pane, not "As Loaded". A program outside PSCAL's folder has to be
+copied in first. The window isn't in the iPad app, though its views use no AppKit.

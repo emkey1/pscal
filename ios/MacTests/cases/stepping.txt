@@ -48,6 +48,17 @@ explorer open /home/mactest/sample.rea
 explorer run
 explorer go run
 explorer output 34
+explorer open /home/mactest/sample.aether
+explorer line 18
+explorer marked tokens 12
+explorer local SET_LOCAL total
+explorer run
+explorer go until 9
+explorer at 9
+explorer value n 2
+explorer shot aether
+explorer go run
+explorer output 14 20
 explorer open /home/mactest/loop.pas
 explorer run
 explorer go until 5 nowait
@@ -72,6 +83,7 @@ explorer stop
 explorer run
 explorer go run nowait
 wait 0.3
+explorer close
 explorer close
 explorer close
 explorer close

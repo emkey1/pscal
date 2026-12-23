@@ -8,6 +8,7 @@ python3 "$ROOT/Tests/explore/check.py" "$BIN"
 python3 "$ROOT/Tests/explore/step.py" "$BIN/pascal" "$ROOT/Tests/explore/sample.pas"
 python3 "$ROOT/Tests/explore/step.py" "$BIN/clike" "$ROOT/Tests/explore/sample.cl"
 python3 "$ROOT/Tests/explore/step.py" "$BIN/rea" "$ROOT/Tests/explore/sample.rea"
+python3 "$ROOT/Tests/explore/step.py" "$BIN/aether" "$ROOT/Tests/explore/sample.aether"
 # Showing a value may not change it: this one's arms share their storage.
 CASE="$ROOT/components/pascal/tests/compiler/pascal/cases/variant_record_untagged.pas"
 [ "$("$BIN/pascal" --step=/dev/null "$CASE")" = "PASS: untagged variant record" ] || { echo "FAIL pascal: variant record, stepped"; exit 1; }

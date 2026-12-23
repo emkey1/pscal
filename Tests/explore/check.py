@@ -13,18 +13,21 @@ STAGES = {
     "pascal": ["parsed", "checked", "optimized"],
     "clike": ["parsed", "checked", "optimized", "shared"],
     "rea": ["parsed", "checked"],
+    "aether": ["parsed", "checked"],
 }
-SAMPLES = {"pascal": "sample.pas", "clike": "sample.cl", "rea": "sample.rea"}
+SAMPLES = {"pascal": "sample.pas", "clike": "sample.cl", "rea": "sample.rea", "aether": "sample.aether"}
 BROKEN = {
     "pascal": "program Broken;\nvar I: Integer;\nbegin\n  I := Missing + 1;\nend.\n",
     "clike": "int main() {\n    int i = missing + 1;\n    return i;\n}\n",
     "rea": "int i = 0;\ni = missing + 1;\n",
+    "aether": "fn main() -> Void {\n    let i: Int = missing + 1;\n    ret;\n}\n",
 }
 # Lines of each sample that do something: each has to be found again at every step.
 WORKING_LINES = {
     "pascal": [16, 17, 19, 23, 24, 26, 27, 29, 30, 31, 32],
     "clike": [5, 6, 8, 12, 15, 16, 17, 19, 20, 21, 22, 23],
     "rea": [4, 9, 10, 12, 15, 17, 18, 19, 21, 22, 23, 24, 25],
+    "aether": [8, 9, 11, 15, 16, 17, 18, 19, 21, 23, 24],
 }
 SAME_OP = {"PUSH_IMM_I8": "PUSH_IMMEDIATE_INT8"}  # the disassembler's own short name
 failures = []
