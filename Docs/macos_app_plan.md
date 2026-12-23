@@ -2,7 +2,8 @@
 
 Status: being built, 2026-12-23. The work is on the branch `macos-app`, pushed on
 that date in this repository and in pscal-core, exsh, rea, pascal, clike, aether and
-smallclue. Nothing of it is on `main` yet. Every question to the owner is answered.
+smallclue. The fixes it holds for the iOS app landed on `main` the same day; the Mac app
+itself isn't on `main` yet. Every question to the owner is answered.
 Phases 1, 3, 4 and 5 are done, phase 2 waits for its full smoke run, and phase 6 for
 the owner's steps. The results, and what they changed in this plan, are in sections 10
 to 17.
