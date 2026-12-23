@@ -5,4 +5,5 @@ wait 1
 diagnostics
 type echo aft''er
 key return
-until 5 after
+# On a slow Mac the page has taken over 5 seconds here to show what the shell had answered at once.
+until 30 after

@@ -158,15 +158,25 @@ enum MacSelfTest {
         case "until":
             let bits = argument.split(separator: " ", maxSplits: 1).map(String.init)
             guard bits.count == 2 else { return }
-            let end = Date().addingTimeInterval(Double(bits[0]) ?? 5)
+            let start = Date(), end = start.addingTimeInterval(Double(bits[0]) ?? 5)
+            var looks: [String] = []
             while Date() < end {
-                if await screenText().contains(bits[1]) {
+                let asked = Date()
+                let found = await screenText().contains(bits[1])
+                // What the page was like each time, to tell what kept it if this took long.
+                let output = TerminalTabManager.shared.selectedController?.outputMetrics()
+                looks.append(String(format: "%.2f+%.2f", asked.timeIntervalSince(start), Date().timeIntervalSince(asked))
+                    + " \(output?.pendingBytes ?? -1)" + (output?.isLoaded == true ? "" : " not loaded")
+                    + (window?.occlusionState.contains(.visible) == true ? "" : " covered"))
+                if found {
                     log("ok: \(line)")
+                    if Date().timeIntervalSince(start) > 3 { log("slow: \(line): " + looks.joined(separator: ", ")) }
                     return
                 }
                 await pause(0.1)
             }
             failures += 1
+            log("slow: \(line): " + looks.joined(separator: ", "))
             log("FAIL: \(line)\n" + (await screenText()))
         case "absent":
             if await screenText().contains(argument) {
@@ -315,9 +325,9 @@ enum MacSelfTest {
         case "raise":
             // A click on a window makes it the key window too. Only in front of the key one, it goes
             // behind the next that AppKit makes key when that one closes.
-            log(windows())
-            NSApp.windows.first { $0.title == argument }?.makeKeyAndOrderFront(nil)
-            log("after raise " + windows())
+            let raised = NSApp.windows.first { $0.title == argument }
+            raised?.makeKeyAndOrderFront(nil)
+            check(raised != nil, line + ", " + windows())
         case "pick": // Answers the open panel with a folder, or with no name its Cancel. The panel is
             // another process's, so its button can't be pressed from here.
             let end = Date().addingTimeInterval(8)
@@ -587,6 +597,7 @@ enum MacSelfTest {
     private static func watchOrdering() {
         let center = NotificationCenter.default
         for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification,
+                     NSWindow.didChangeOcclusionStateNotification,
                      NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
             center.addObserver(forName: name, object: nil, queue: nil) { note in
                 log("\(name.rawValue) \((note.object as? NSWindow)?.title ?? "")")

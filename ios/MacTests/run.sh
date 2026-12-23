@@ -113,6 +113,8 @@ for name in "${cases[@]}"; do
     done
     if grep -q 'DONE failures=0' "${dir}/log" 2>/dev/null; then
         echo "PASS ${name}"
+        # Not one that had nothing to wait for but the app's start or a long program.
+        [ "${name}" = diagnostics ] && grep '^[0-9.]* slow: ' "${dir}/log"
     else
         failed=1
         echo "FAIL ${name}: ${dir}"

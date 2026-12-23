@@ -20,6 +20,13 @@ private struct SettingsNavigation<Content: View>: View {
 }
 
 struct TerminalSettingsView: View {
+#if os(macOS)
+    // Some versions of macOS give the window this title in place of its own.
+    private static let title = "Settings"
+#else
+    private static let title = "Terminal Settings"
+#endif
+
     @ObservedObject private var appearanceSettings: TerminalTabAppearanceSettings
     @ObservedObject private var tabManager = TerminalTabManager.shared
     @ObservedObject private var settings = TerminalFontSettings.shared
@@ -346,7 +353,7 @@ struct TerminalSettingsView: View {
                     }
                 }
             }
-            .navigationTitle("Terminal Settings")
+            .navigationTitle(Self.title)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     if showsDoneButton {
