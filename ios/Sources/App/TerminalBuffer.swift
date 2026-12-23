@@ -14,6 +14,8 @@ private struct TerminalCell {
     static func blank(attributes: TerminalAttributes = TerminalAttributes()) -> TerminalCell {
         TerminalCell(character: " ", attributes: attributes)
     }
+
+    var isBlank: Bool { character == " " && attributes == TerminalAttributes() }
 }
 
 private struct TerminalAttributes: Equatable {
@@ -246,6 +248,8 @@ final class TerminalBuffer {
         let cursor: Cursor?
         let defaultBackground: UIColor
         let visibleRows: Int
+        /// The screen's rows, the last of the lines when those hold scrollback too.
+        let screenRows: Int
         let usingAlternateScreen: Bool
         let autoWrapMode: Bool
         
@@ -412,7 +416,11 @@ final class TerminalBuffer {
     }
     
     func snapshot(includeScrollback: Bool = false) -> TerminalSnapshot {
+        // Output already given to `append` may still wait on its queue. A terminal page filled
+        // from a snapshot without it would never get it. Not from in here, between two bytes.
+        let betweenBytes = DispatchQueue.getSpecific(key: syncQueueKey) != nil
         return withSyncQueue {
+            if !betweenBytes { drainInputBufferLocked() }
             let retainedScrollback = Array(scrollback.suffix(maxScrollback))
             let combinedLines = retainedScrollback + grid
             let totalLines = combinedLines.count
@@ -460,6 +468,7 @@ final class TerminalBuffer {
                                     cursor: cursorInfo,
                                     defaultBackground: backgroundColor,
                                     visibleRows: visibleRows,
+                                    screenRows: rows,
                                     usingAlternateScreen: usingAlternateScreen,
                                     autoWrapMode: autoWrapMode)
         }
@@ -550,13 +559,21 @@ final class TerminalBuffer {
             return Data("\u{1B}[?25l".utf8)
         }
         let defaultAttributes = TerminalAttributes()
-        let visibleRows = max(snapshot.visibleRows, 1)
-        let visibleStart = max(0, snapshot.lineCount - visibleRows)
         var output = String()
         output.reserveCapacity(snapshot.lineCount * 80)
         var currentAttributes = defaultAttributes
 
-        for (rowIndex, row) in snapshot.lines.enumerated() {
+        // Blank rows at the end keep the screen's rows in place under the scrollback. Without any,
+        // all they'd do is scroll the text out of a page with fewer rows than this buffer.
+        var lines = snapshot.lines[...]
+        if snapshot.lineCount <= snapshot.screenRows {
+            let cursorRow = snapshot.cursor?.row ?? 0
+            while lines.count > 1, lines.count - 1 > cursorRow, lines.last?.allSatisfy(\.isBlank) == true {
+                lines.removeLast()
+            }
+        }
+
+        for (rowIndex, row) in lines.enumerated() {
             for cell in row {
                 if cell.attributes != currentAttributes {
                     output.append(Self.sgrSequence(for: cell.attributes))
@@ -568,7 +585,7 @@ final class TerminalBuffer {
                     output.append(" ")
                 }
             }
-            if rowIndex < snapshot.lines.count - 1 {
+            if rowIndex < lines.count - 1 {
                 if currentAttributes != defaultAttributes {
                     output.append("\u{1B}[0m")
                     currentAttributes = defaultAttributes
@@ -582,9 +599,11 @@ final class TerminalBuffer {
         }
 
         if let cursor = snapshot.cursor {
-            let screenRow = max(0, min(visibleRows - 1, cursor.row - visibleStart))
+            // From the last line up: where that is on the page depends on the page's height.
+            let up = lines.count - 1 - cursor.row
             output.append("\u{1B}[?25h")
-            output.append("\u{1B}[\(screenRow + 1);\(cursor.col + 1)H")
+            if up > 0 { output.append("\u{1B}[\(up)A") }
+            output.append("\u{1B}[\(cursor.col + 1)G")
         } else {
             output.append("\u{1B}[?25l")
         }
@@ -1818,7 +1837,11 @@ final class TerminalBuffer {
                     grid.append(blankRow)
                 }
             } else if newRows < rows {
-                let trimCount = rows - newRows
+                // As in hterm: blank rows under the cursor go first, then rows off the top.
+                while grid.count > newRows, grid.count - 1 > cursorRow, grid.last?.allSatisfy(\.isBlank) == true {
+                    grid.removeLast()
+                }
+                let trimCount = grid.count - newRows
                 if trimCount > 0 {
                     let removed = grid.prefix(trimCount)
                     scrollback.append(contentsOf: removed)

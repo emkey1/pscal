@@ -692,6 +692,13 @@ Found on the way, in code this work didn't change: the iOS smoke run stalled onc
 thread held. The likely cause, read and not reproduced: the SIGPIPE that ends curl also cancels
 its helper thread, which can end holding that lock. To be fixed on its own.
 
+Also found and fixed, in `TerminalBuffer.swift`, which iOS shares: about one run in twenty of a short
+program in the Explorer showed no output. A terminal's page is filled from a snapshot of the buffer.
+The snapshot sent the blank rows under the text too, which scrolled the text out of a page lower than
+the buffer. Shrinking the buffer also pushed text off the top while there were blank rows to give up.
+Both now do as hterm does, and the snapshot takes in output still waiting in its queue. The
+`explorer_output` case runs a program 20 times: 120 of 120 runs show their output now.
+
 ## 17. Phase 7, what it waits for
 
 Nothing of the release gate has passed as a whole yet. Each part and what it needs:
