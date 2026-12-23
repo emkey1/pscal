@@ -27,6 +27,8 @@ extern _Thread_local unsigned int texec;
 extern _Thread_local int xquit;
 extern _Thread_local int xrows;
 extern _Thread_local int xcols;
+extern _Thread_local int vi_at_command;
+void vi_sigwinch_pending_mark(void);
 
 typedef struct VProc VProc;
 
@@ -419,6 +421,31 @@ static void testEscFlushesOnTimeoutInsteadOfBeingLost(void) {
     assert(c3 == 0);
 }
 
+/* A resize is a zero for the command loop alone, and the zero can be stepped back over: the key
+ * before it was, and vi ran that command again. */
+static void testResizeIsNotAKeyAgain(void) {
+    static const InputEvent events[] = {
+        {INPUT_EVENT_BYTE, 'p'},
+        {INPUT_EVENT_TIMEOUT, 0},
+        {INPUT_EVENT_TIMEOUT, 0},
+        {INPUT_EVENT_BYTE, 'q'},
+        {INPUT_EVENT_EOF, 0}
+    };
+
+    resetTermStateForTest();
+    setInputEvents(events, sizeof(events) / sizeof(events[0]));
+    vi_at_command = 1;
+    assert(term_read() == 'p');
+    vi_sigwinch_pending_mark();
+    assert(term_read() == 0);
+    assert(ibuf_pos > 0);
+    ibuf_pos--;
+    assert(term_read() == 0);
+    vi_at_command = 0;
+    assert(term_read() == 'q');
+    assert(term_read() == 0);
+}
+
 static void testAtomicWriteResolverUsesVirtualCwdForRelativePaths(void) {
     setupPathFixture();
     char out[PATH_MAX];
@@ -455,6 +482,9 @@ int main(void) {
 
     fprintf(stderr, "TEST nextvi lone ESC survives timeout flush\n");
     testEscFlushesOnTimeoutInsteadOfBeingLost();
+
+    fprintf(stderr, "TEST nextvi resize is no key, and waits for the command loop\n");
+    testResizeIsNotAKeyAgain();
 
     fprintf(stderr, "TEST nextvi atomic-write resolver maps relative paths via virtual cwd\n");
     testAtomicWriteResolverUsesVirtualCwdForRelativePaths();

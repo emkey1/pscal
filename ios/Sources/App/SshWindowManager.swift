@@ -294,7 +294,7 @@ final class TerminalTabManager: ObservableObject {
         }
     }
 
-    func openSshSession(argv: [String]) -> Int32 {
+    func openSshSession(argv: [String], directory: String) -> Int32 {
         tabInitLog("openSshSession request thread=\(Thread.isMainThread ? "main" : "bg") tabs=\(tabs.count)")
         let sessionId = PSCALRuntimeNextSessionId()
         let session = ShellRuntimeSession(sessionId: sessionId,
@@ -319,6 +319,7 @@ final class TerminalTabManager: ObservableObject {
         let previousSelectedId = selectedId
         tabs.append(tab)
         selectedId = sessionId
+        PSCALRuntimeSetSshSessionDirectory(directory)
         guard session.start() else {
             let err = session.lastStartErrno
             if let idx = tabs.firstIndex(where: { $0.id == sessionId }) {
@@ -1582,8 +1583,10 @@ func pscalRuntimeMountSourceForLabel(_ label: UnsafePointer<CChar>?) -> UnsafeMu
 
 @_cdecl("pscalRuntimeOpenSshSession")
 func pscalRuntimeOpenSshSession(_ argc: Int32,
-                                _ argv: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?) -> Int32 {
+                                _ argv: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?,
+                                _ directory: UnsafePointer<CChar>?) -> Int32 {
     guard argc > 0, let argv else { return -1 }
+    let directory = directory.map { String(cString: $0) } ?? ""
     var args: [String] = []
     args.reserveCapacity(Int(argc))
     for i in 0..<Int(argc) {
@@ -1598,7 +1601,7 @@ func pscalRuntimeOpenSshSession(_ argc: Int32,
     } else {
         sshDebugLog("[ssh-session] open request argc=\(argc)")
     }
-    if let result = runOnMainBlocking("openSshSession", work: { TerminalTabManager.shared.openSshSession(argv: args) }) {
+    if let result = runOnMainBlocking("openSshSession", work: { TerminalTabManager.shared.openSshSession(argv: args, directory: directory) }) {
         sshDebugLog("[ssh-session] open result=\(result)")
         return result
     }

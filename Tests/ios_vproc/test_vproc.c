@@ -4383,6 +4383,66 @@ static void assert_path_truncate_mount_rewrites_virtual_paths(void) {
     (void)system(cleanup_cmd);
 }
 
+/* realpath answered in the host's buffer, which a mount point longer than its source overran or,
+ * in the other shim, never got, so umount couldn't find what it was to take away. */
+static void assert_path_truncate_mount_realpath_longer_than_source(void) {
+    char source_templ[] = "/tmp/vm-XXXXXX";
+    char *source = mkdtemp(source_templ);
+    assert(source);
+    char root_templ[] = "/tmp/vproc-mount-long-root-XXXXXX";
+    char *root = mkdtemp(root_templ);
+    assert(root);
+    char source_real[PATH_MAX];
+    assert(realpath(source, source_real));
+
+    pathTruncateMountClearAll();
+    setenv("PATH_TRUNCATE", root, 1);
+    static const char target[] = "/a-mount-point-with-a-name-much-longer-than-the-folder-it-shows";
+    assert(pscalPathVirtualized_mkdir(target, 0700) == 0);
+    assert(pathTruncateMountAdd(source_real, target, "bind", "rw", 0));
+
+    char buf[PATH_MAX];
+    assert(pscalPathVirtualized_realpath(target, buf) == buf && strcmp(buf, target) == 0);
+    char *made = pscalPathVirtualized_realpath(target, NULL);
+    assert(made && strcmp(made, target) == 0);
+    free(made);
+    VProc *vp = vprocCreate(NULL);
+    assert(vp);
+    vprocActivate(vp);
+    made = vprocRealpathShim(target, NULL);
+    assert(made && strcmp(made, target) == 0);
+    free(made);
+
+    /* `ro` holds for a folder from outside the container, for root too, and rw lifts it. */
+    char inside[PATH_MAX];
+    snprintf(inside, sizeof(inside), "%s/new", target);
+    assert(!pathTruncateMountsReadOnly());
+    assert(pathTruncateMountAdd(source_real, target, "bind", "nodev,ro", 0));
+    assert(pathTruncateMountsReadOnly());
+    errno = 0;
+    assert(pscalPathVirtualized_mkdir(inside, 0700) != 0 && errno == EROFS);
+    errno = 0;
+    assert(pscalPathVirtualized_open(inside, O_WRONLY | O_CREAT, 0600) < 0 && errno == EROFS);
+    assert(pscalPathVirtualized_mkdir("/elsewhere", 0700) == 0);
+    assert(pathTruncateMountAdd(source_real, target, "bind", "ro,rw", 0));
+    assert(!pathTruncateMountsReadOnly());
+    assert(pscalPathVirtualized_mkdir(inside, 0700) == 0);
+    /* A source inside the container is writable by its own path, so nothing there is refused. */
+    assert(pscalPathVirtualized_mkdir("/view", 0700) == 0);
+    snprintf(buf, sizeof(buf), "%s/elsewhere", root);
+    assert(pathTruncateMountAdd(buf, "/view", "bind", "ro", 0));
+    assert(pscalPathVirtualized_mkdir("/elsewhere/a", 0700) == 0);
+    vprocDeactivate();
+    vprocDestroy(vp);
+
+    pathTruncateMountClearAll();
+    assert(!pathTruncateMountsReadOnly());
+    unsetenv("PATH_TRUNCATE");
+    char cleanup_cmd[PATH_MAX * 2 + 32];
+    snprintf(cleanup_cmd, sizeof(cleanup_cmd), "rm -rf %s %s", root, source);
+    (void)system(cleanup_cmd);
+}
+
 static void assert_path_truncate_mount_remove_unmaps_virtual_paths(void) {
     char source_templ[] = "/tmp/vproc-umount-src-XXXXXX";
     char *source_root = mkdtemp(source_templ);
@@ -6285,6 +6345,44 @@ static void assert_session_output_handler_delayed_attach_receives_pending_output
     pthread_cond_destroy(&capture.cv);
     pthread_mutex_destroy(&capture.mu);
     vprocSessionStdioDestroy(session);
+}
+
+static void session_output_slow_handler(uint64_t session_id, const unsigned char *data, size_t len, void *context) {
+    usleep(60000);
+    session_output_capture_handler(session_id, data, len, context);
+}
+
+/* A session that ends right after it writes: what it wrote is still handed over. */
+static void assert_session_output_survives_session_end(void) {
+    struct pscal_fd *master = NULL;
+    struct pscal_fd *slave = NULL;
+    int pty_num = -1;
+    assert(pscalPtyOpenMaster(O_RDWR, &master, &pty_num) == 0);
+    assert(pscalPtyUnlock(master) == 0);
+    assert(pscalPtyOpenSlave(pty_num, O_RDWR, &slave) == 0);
+
+    const uint64_t session_id = 4322;
+    VProcSessionStdio *session = vprocSessionStdioCreate();
+    assert(session);
+    assert(vprocSessionStdioInitWithPty(session, slave, master, session_id, 0) == 0);
+    session_output_capture capture;
+    memset(&capture, 0, sizeof(capture));
+    pthread_mutex_init(&capture.mu, NULL);
+    pthread_cond_init(&capture.cv, NULL);
+    vprocSessionSetOutputHandler(session_id, session_output_slow_handler, &capture);
+
+    assert(slave->ops->write(slave, "first ", 6) == 6);
+    usleep(20000); /* The reader is in the handler with that. */
+    assert(slave->ops->write(slave, "last", 4) == 4);
+    vprocSessionStdioDestroy(session);
+
+    pthread_mutex_lock(&capture.mu);
+    assert(capture.len == 10);
+    assert(memcmp(capture.buf, "first last", 10) == 0);
+    pthread_mutex_unlock(&capture.mu);
+    vprocSessionClearOutputHandler(session_id);
+    pthread_cond_destroy(&capture.cv);
+    pthread_mutex_destroy(&capture.mu);
 }
 
 static void assert_session_output_handler_burst_tabs(void) {
@@ -9206,6 +9304,8 @@ int main(void) {
     assert_path_truncate_mount_rewrites_virtual_paths();
     fprintf(stderr, "TEST path_truncate_mount_remove_unmaps_virtual_paths\n");
     assert_path_truncate_mount_remove_unmaps_virtual_paths();
+    fprintf(stderr, "TEST path_truncate_mount_realpath_longer_than_source\n");
+    assert_path_truncate_mount_realpath_longer_than_source();
     fprintf(stderr, "TEST proc_mount_files_include_virtual_mounts\n");
     assert_proc_mount_files_include_virtual_mounts();
     fprintf(stderr, "TEST proc_vm_files_present_and_stable\n");
@@ -9264,6 +9364,8 @@ int main(void) {
     assert_ptmx_open_registers_session();
     fprintf(stderr, "TEST session_output_handler_delayed_attach_receives_pending_output\n");
     assert_session_output_handler_delayed_attach_receives_pending_output();
+    fprintf(stderr, "TEST session_output_survives_session_end\n");
+    assert_session_output_survives_session_end();
     fprintf(stderr, "TEST session_output_handler_burst_tabs\n");
     assert_session_output_handler_burst_tabs();
     fprintf(stderr, "TEST session_output_pause_resume_flushes_backlog\n");

@@ -347,6 +347,14 @@ TESTS: List[Tuple[str, str, Union[None, str, Callable[[Optional[str]], bool]]]] 
      f"grep ' /mnt/fse ' /etc/fstab | sed 's/^UUID=[0-9a-f-]*/UUID=x/' {A}; grep -c '^external /mnt/fse fuse ' /proc/mounts {A}; "
      f"sudo umount -p /mnt/fse {A}; grep -c /mnt/fse /etc/fstab {A}",
      "UUID=x /mnt/fse bind rw 0 0\n1\n0\n"),
+    # By its whole path: a command expands that and opens the result, which was expanded again and
+    # led into the container. realpath has to give the name here, and ro has to hold.
+    ("mount_external_paths",
+     f"mkdir -p /mnt/fsp; sudo mount \"$PSCALI_CONTAINER_ROOT/tmp\" /mnt/fsp {R}; "
+     f"echo in > /mnt/fsp/fsp.txt; cat /mnt/fsp/fsp.txt {A}; cp /mnt/fsp/fsp.txt /mnt/fsp/fsp2.txt; echo more >> /mnt/fsp/fsp2.txt; wc -l < /mnt/fsp/fsp2.txt | tr -d ' ' {A}; "
+     f"realpath /mnt/fsp/fsp2.txt {A}; sudo mount -o ro \"$PSCALI_CONTAINER_ROOT/tmp\" /mnt/fsp; rm /mnt/fsp/fsp2.txt 2>&1 | grep -c 'Read-only file system' {A}; "
+     f"sudo mount \"$PSCALI_CONTAINER_ROOT/tmp\" /mnt/fsp; rm /mnt/fsp/fsp.txt /mnt/fsp/fsp2.txt; echo $? {A}; sudo umount /mnt/fsp; echo $? {A}",
+     "in\n2\n/mnt/fsp/fsp2.txt\n1\n0\n0\n"),
     ("xargs", f"echo smoke/d.txt | xargs cat {R}", "b\na\nc\n"),
     ("xargs_a", f"xargs -a smoke/d.txt echo {R}", "b a c\n"),
     ("tee_ok", f"echo t | tee smoke/tee.txt > /dev/null; cat smoke/tee.txt {R}", "t\n"),
@@ -787,6 +795,11 @@ TESTS: List[Tuple[str, str, Union[None, str, Callable[[Optional[str]], bool]]]] 
     # and a read failed. A command's open of it gives the tab's terminal; these two are the shell's.
     ("dev_tty_read_redirect", f"tty < /dev/tty | sed 's/[0-9]*$//' {R}", "/dev/pts/\n"),
     ("dev_tty_write_redirect", f"( exec 3> /dev/tty; tty <&3 ) | sed 's/[0-9]*$//' {R}", "/dev/pts/\n"),
+    # What a program asks the terminal about itself is answered once: a second answer was read as typing.
+    ("terminal_answers_once",
+     f"ask() {{ printf \"\\033[$1\" > /dev/tty; a=; b=; read -t 5 -s -d $2 a < /dev/tty; read -t 1 -s -d $2 b < /dev/tty; echo \"$1 $((${{#a}} > 2)) ${{#b}}\"; }}; "
+     f"ask 6n R {R}; ask c c {A}; ask '>c' c {A}; ask 5n n {A}",
+     "6n 1 0\nc 1 0\n>c 1 0\n5n 1 0\n"),
     ("stty_not_tty", f"stty -F /dev/null {R}; echo $? {A}", "stty: /dev/null: Inappropriate ioctl for device\n1\n"),
     # pscal-core's own fcntl on 0-2 and on dup's slots reached the host's descriptors.
     # ReadKey set O_NONBLOCK on the host's fd 0, so a lone ESC on a pipe waited for the
