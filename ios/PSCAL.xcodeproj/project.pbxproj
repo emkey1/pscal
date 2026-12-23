@@ -106,6 +106,9 @@
 		6D0C01033FFAA00000AAA001 /* pscal-host-shell in Embed Host Shell Launcher */ = {isa = PBXBuildFile; fileRef = 6D0C01043FFAA00000AAA001 /* pscal-host-shell */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		6A0D10123A00000100ABC001 /* LicencesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A0D10113A00000100ABC001 /* LicencesView.swift */; };
 		6D0C01103FFAA00000AAA001 /* LicencesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A0D10113A00000100ABC001 /* LicencesView.swift */; };
+		6D0C01313FFAA00000AAA001 /* CodeExplorerWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D0C01303FFAA00000AAA001 /* CodeExplorerWindow.swift */; };
+		6D0C01333FFAA00000AAA001 /* CodeExplorerModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D0C01323FFAA00000AAA001 /* CodeExplorerModel.swift */; };
+		6D0C01353FFAA00000AAA001 /* CodeExplorerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D0C01343FFAA00000AAA001 /* CodeExplorerView.swift */; };
 		6D0C01213FFAA00000AAA001 /* MacSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D0C01203FFAA00000AAA001 /* MacSettings.swift */; };
 /* End PBXBuildFile section */
 
@@ -231,6 +234,9 @@
 		6D0C10013FFAA00000AAA001 /* MacSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MacSelfTest.swift"; sourceTree = "<group>"; };
 		6D0C01023FFAA00000AAA001 /* main.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = main.c; path = HostShellLauncher/main.c; sourceTree = SOURCE_ROOT; };
 		6D0C01043FFAA00000AAA001 /* pscal-host-shell */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = "pscal-host-shell"; sourceTree = BUILT_PRODUCTS_DIR; };
+		6D0C01303FFAA00000AAA001 /* CodeExplorerWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodeExplorerWindow.swift; sourceTree = "<group>"; };
+		6D0C01323FFAA00000AAA001 /* CodeExplorerModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodeExplorerModel.swift; sourceTree = "<group>"; };
+		6D0C01343FFAA00000AAA001 /* CodeExplorerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodeExplorerView.swift; sourceTree = "<group>"; };
 		6D0C01203FFAA00000AAA001 /* MacSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MacSettings.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -322,6 +328,8 @@
 			children = (
 				145F4FC62BE071D600603B3F /* PscalApp.swift */,
 				6A0D10013A00000100ABC001 /* AppDiagnosticsView.swift */,
+				6D0C01343FFAA00000AAA001 /* CodeExplorerView.swift */,
+				6D0C01323FFAA00000AAA001 /* CodeExplorerModel.swift */,
 				6A0D10113A00000100ABC001 /* LicencesView.swift */,
 				145F4FC82BE071D600603B3F /* TerminalView.swift */,
 				145F4FCA2BE071F400603B3F /* PscalRuntimeBootstrap.swift */,
@@ -400,6 +408,7 @@
 				6D0C000C3FFAA00000AAA001 /* EditorMacView.swift */,
 				6D0C10013FFAA00000AAA001 /* MacSelfTest.swift */,
 				6D0C01203FFAA00000AAA001 /* MacSettings.swift */,
+				6D0C01303FFAA00000AAA001 /* CodeExplorerWindow.swift */,
 				6D0C000D3FFAA00000AAA001 /* Assets.xcassets */,
 				6D0C000E3FFAA00000AAA001 /* Info.plist */,
 				6D0C000F3FFAA00000AAA001 /* PscalMac.entitlements */,
@@ -726,6 +735,9 @@
 				6D0C00333FFAA00000AAA001 /* EditorMacView.swift in Sources */,
 				6D0C10023FFAA00000AAA001 /* MacSelfTest.swift in Sources */,
 				6D0C01213FFAA00000AAA001 /* MacSettings.swift in Sources */,
+				6D0C01353FFAA00000AAA001 /* CodeExplorerView.swift in Sources */,
+				6D0C01333FFAA00000AAA001 /* CodeExplorerModel.swift in Sources */,
+				6D0C01313FFAA00000AAA001 /* CodeExplorerWindow.swift in Sources */,
 				6D0C01223FFAA00000AAA001 /* AppDiagnosticsView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

@@ -1,0 +1,64 @@
+# The Code Explorer: a line picked in the source is marked in the tokens, every tree and the
+# bytecode, for a program in each language. A program that doesn't compile shows what it has,
+# and a saved change is compiled by itself.
+until 15 ⚡
+type cd mactest && explore sample.pas; echo ex''plored-$?
+key return
+until 10 explored-0
+type pascal --explore=- sample.pas | head -c 40; echo
+key return
+until 5 {"explore":1,"language":"pascal"
+explorer open /home/mactest/sample.pas
+explorer marked tokens 0
+explorer line 26
+explorer marked tokens 9
+explorer marked parsed 4
+explorer marked optimized 4
+explorer marked bytecode 3
+explorer shot pascal
+explorer show tree optimized drawn
+explorer line 29
+explorer shot drawn
+explorer show tree optimized
+explorer show loaded
+explorer shot loaded
+explorer show tree checked
+explorer show data
+explorer shot data
+explorer show tokens
+explorer token 5
+explorer shot tokens
+explorer show tree parsed
+explorer show bytecode
+explorer token 0
+explorer marked tokens 1
+explorer open /home/mactest/sample.cl
+explorer line 16
+explorer marked tokens 9
+explorer marked parsed 4
+explorer marked shared 3
+explorer marked bytecode 3
+explorer shot clike
+explorer open /home/mactest/sample.rea
+explorer line 18
+explorer marked tokens 9
+explorer marked checked 4
+explorer marked bytecode 3
+explorer shot rea
+type printf 'program B;\nvar I: Integer;\nbegin\n  I := Missing + 1;\nend.\n' > broken.pas
+key return
+wait 0.5
+explorer open /home/mactest/broken.pas
+explorer line 4
+explorer marked tokens 6
+explorer marked checked 3
+explorer marked bytecode 0
+explorer shot broken
+type sed -i -e 's/Missing/I/' broken.pas
+key return
+wait 4
+explorer line 4
+explorer marked bytecode 2
+type explore nothing.pas
+key return
+until 5 No such file

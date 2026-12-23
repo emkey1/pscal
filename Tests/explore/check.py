@@ -47,13 +47,6 @@ def explore(language, source, *options):
         return done, [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
 
 
-def nodes(node):
-    if node:
-        yield node
-        for child in node["children"]:
-            yield from nodes(child)
-
-
 def steps(records, key):
     return [record for record in records if key in record]
 
@@ -120,7 +113,18 @@ for language, sample in SAMPLES.items():
     trees = steps(records, "tree")
     check(f"{language}: trees", [tree["tree"] for tree in trees] == STAGES[language], [t["tree"] for t in trees])
     lines = text.encode().split(b"\n")
-    for node in nodes(trees[0]["root"]):
+    for tree in trees:
+        depths = [node["depth"] for node in tree["nodes"]]
+        check(f"{language}: one root, and children right below their parents",
+              depths[0] == 0 and all(0 < after <= before + 1 for before, after in zip(depths, depths[1:])))
+    # A statement is where it starts, not where the parser got to.
+    if language == "clike":
+        for node in trees[0]["nodes"]:
+            start = {"IF": b"if", "FOR": b"for", "RETURN": b"return"}.get(node["node"])
+            if start:
+                check(f"{language}: {node['node']} at {node['line']}:{node['column']}",
+                      lines[node["line"] - 1][node["column"] - 1:].startswith(start))
+    for node in trees[0]["nodes"]:
         if "column" in node and "text" in node:
             # A string's place may be its quote or the text after it.
             there = lines[node["line"] - 1][node["column"] - 1:].decode(errors="replace")
@@ -135,7 +139,7 @@ for language, sample in SAMPLES.items():
     for line in WORKING_LINES[language]:
         check(f"{language}: line {line} has tokens", any(token["line"] == line for token in tokens))
         for tree in trees:
-            check(f"{language}: line {line} has {tree['tree']} nodes", any(n.get("line") == line for n in nodes(tree["root"])))
+            check(f"{language}: line {line} has {tree['tree']} nodes", any(n.get("line") == line for n in tree["nodes"]))
         check(f"{language}: line {line} has instructions", any(i.get("line") == line for i in codes[0]["instructions"]))
 
     # -O0 runs what the compiler made, one instruction at a time.

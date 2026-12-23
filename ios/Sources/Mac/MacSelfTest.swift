@@ -31,6 +31,12 @@
 //   hostsize W H
 //   hostclose
 //   hostended SECONDS STATUS
+//   explorer open PATH      a program of the VM's in the Code Explorer, until it has compiled
+//   explorer line N         picks a line of it; token N and node STAGE N the Nth from 0
+//   explorer marked PANE N  at least N rows are marked in tokens, bytecode or a tree's STAGE;
+//                           with 0, none
+//   explorer show PANE      in the middle column; `tree STAGE [drawn]`, and bytecode or data on the right
+//   explorer shot NAME      a picture of its window
 //   quit
 
 #if DEBUG
@@ -309,6 +315,8 @@ enum MacSelfTest {
                 }
             }
             check(got == bits[1], "\(bits[0]) is \(got), want \(bits[1])")
+        case "explorer":
+            await explorer(argument)
         case "settings":
             if let shown = MacSettingsWindow.window, shown.isVisible, let view = shown.contentView,
                let folder, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
@@ -324,6 +332,54 @@ enum MacSelfTest {
             NSApp.terminate(nil)
         default:
             log("unknown step: \(line)")
+        }
+    }
+
+    private static func explorer(_ argument: String) async {
+        let words = argument.split(separator: " ").map(String.init)
+        if words.first == "open", words.count == 2 {
+            CodeExplorerWindow.show(path: words[1])
+            guard let model = CodeExplorerWindow.open.last?.model else { return check(false, "explorer window") }
+            let end = Date().addingTimeInterval(10)
+            while Date() < end, model.compiling { await pause(0.05) }
+            check(!model.compiling && model.path == words[1], "explorer \(argument): \(model.program.tokens.count) tokens, "
+                + "\(model.program.trees.count) trees, \(model.program.code?.instructions.count ?? 0) instructions, \(model.messages)")
+            return
+        }
+        guard let (window, model) = CodeExplorerWindow.open.last, words.count > 1 else { return check(false, "explorer window") }
+        let number = Int(words.last ?? "") ?? 0
+        switch words[0] {
+        case "line": model.pick(line: number)
+        case "token": model.pick(token: model.program.tokens[number])
+        case "node":
+            guard let tree = model.program.trees.first(where: { $0.stage == words[1] }) else { return check(false, argument) }
+            model.pick(node: number, of: tree)
+        case "marked":
+            let count: Int
+            switch words[1] {
+            case "tokens": count = model.program.tokens.filter(model.isMarked).count
+            case "bytecode": count = model.program.code?.instructions.filter(model.isMarked).count ?? 0
+            default: count = model.program.trees.first { $0.stage == words[1] }?.nodes.filter(model.isMarked).count ?? 0
+            }
+            check(number == 0 ? count == 0 : count >= number, "explorer \(argument), found \(count)")
+        case "show":
+            guard let pane = CodeExplorerModel.Pane(rawValue: words[1]) else { return check(false, "explorer \(argument)") }
+            if pane == .tokens || pane == .tree { model.middle = pane } else { model.right = pane }
+            if words.count > 2 { model.stage = words[2] }
+            model.drawn = words.last == "drawn"
+        case "shot":
+            await pause(0.8)
+            guard let folder, let view = window.contentView, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+            window.effectiveAppearance.performAsCurrentDrawingAppearance {
+                NSColor.windowBackgroundColor.setFill()
+                view.bounds.fill()
+            }
+            NSGraphicsContext.restoreGraphicsState()
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            try? bitmap.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent(words[1] + ".png"))
+        default: check(false, "explorer \(argument)")
         }
     }
 

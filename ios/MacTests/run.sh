@@ -43,6 +43,7 @@ for name in "${cases[@]}"; do
     echo secret > "${work}/outside/secret.txt"
     mkdir -p "${home}/mactest"
     rm -rf "${home}/mactest" && cp -R "${here}/files" "${home}/mactest" || exit 2
+    cp "${here}"/../../Tests/explore/sample.* "${home}/mactest" || exit 2
     if grep -q @PORT@ "${dir}/script"; then
         # A server of the test's own: this Mac only, one key, and a plain shell whatever is asked.
         port=$((20000 + RANDOM % 20000))

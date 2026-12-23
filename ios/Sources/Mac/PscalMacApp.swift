@@ -55,6 +55,12 @@ struct PscalMacApp: App {
                 Divider()
             }
             CommandGroup(replacing: .sidebar) {}
+            CommandMenu("Explore") {
+                Button("Open in Code Explorer…") { CodeExplorerWindow.pick() }
+                    .keyboardShortcut("o")
+                Button("Compile Again") { CodeExplorerWindow.front?.compile() }
+                    .keyboardShortcut("b")
+            }
             CommandGroup(replacing: .help) {
                 Button("App Diagnostics") { MacDiagnosticsWindow.show() }
                 Link("PSCAL on GitHub", destination: URL(string: "https://github.com/emkey1/pscal")!)
