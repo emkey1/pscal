@@ -72,7 +72,7 @@ struct SshTerminalView: View {
 
 private struct SshTerminalContentView: View {
     private enum Layout {
-        static let topPadding: CGFloat = 32.0
+        static let topPadding = PlatformApp.terminalTopPadding
     }
 
     let availableSize: CGSize

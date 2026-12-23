@@ -145,7 +145,7 @@ struct TerminalView: View {
 // MARK: - Terminal Content View
 
 struct TerminalContentView: View {
-    static let topPadding: CGFloat = 32.0
+    static let topPadding = PlatformApp.terminalTopPadding
 
     let availableSize: CGSize
 

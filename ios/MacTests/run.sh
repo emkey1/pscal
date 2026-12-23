@@ -60,7 +60,10 @@ for name in "${cases[@]}"; do
         sshd=$!
         sed -i '' "s|@PORT@|${port}|g; s|@USER@|$(id -un)|g" "${dir}/script"
     fi
-    open -g -n --env PSCAL_MAC_SELFTEST="${dir}" --env PSCAL_MAC_FOLDER="${folder}" \
+    # The Mac's own shell starts here, not in the user's home with the user's dotfiles.
+    mkdir -p "${dir}/shell"
+    echo "PS1='mac> '" | tee "${dir}/shell/.zshrc" > "${dir}/shell/.bash_profile"
+    open -g -n --env PSCAL_MAC_SELFTEST="${dir}" --env PSCAL_MAC_SHELL_HOME="${dir}/shell" --env PSCAL_MAC_FOLDER="${folder}" \
         --env TEST_SECRET=hostile --stdout "${dir}/out" --stderr "${dir}/err" "${app}" || exit 2
     pid=""
     for ((i = 0; i < 480; i++)); do
@@ -94,6 +97,12 @@ for name in "${cases[@]}"; do
         [ "$(tail -1 "${dir}/script")" = quit ] && { failed=1; echo "FAIL ${name}: the app did not quit"; }
         kill -9 "${pid}"
     fi
+    # What a Mac shell left running when its tab or the app went: each writes its pid in a file.
+    for file in "${dir}"/shell/pid*; do
+        [ -f "${file}" ] || continue
+        left="$(cat "${file}")"
+        kill -0 "${left}" 2>/dev/null && { failed=1; echo "FAIL ${name}: ${file##*/} ${left} still runs"; kill "${left}"; }
+    done
     crash="$(find "${HOME}/Library/Logs/DiagnosticReports" -name 'PSCAL-*.ips' -newer "${dir}/script" 2>/dev/null)"
     [ -n "${crash}" ] && { failed=1; echo "FAIL ${name}: crash report ${crash}"; }
 done

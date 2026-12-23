@@ -17,6 +17,8 @@
 //   shot NAME      NAME.png of the terminal, NAME.txt of its text, NAME-window.png of the window
 //   menu TITLE     picks a menu item by its title
 //   resize W H
+//   grid SECONDS   waits for the page's "ROWS COLUMNS" on the screen, as stty size prints them
+//   tabs N TITLE   how many tabs, and the title of the one in front
 //   sdl SECONDS    waits for an SDL program's window; the steps below go to it
 //   post TEXT      its keys, through the application's event queue as the window server's come
 //   sdlshot NAME   a picture of it
@@ -40,7 +42,9 @@ enum MacSelfTest {
     private static var folder: URL?
     private static var failures = 0
     private(set) static var pickedFolder: URL?
+#if PSCAL_MAC_HOST_SHELL
     private static var host: PSCALHostShell?
+#endif
     private static var hostText = ""
     private static var hostStatus: Int32?
 
@@ -142,6 +146,27 @@ enum MacSelfTest {
             } else {
                 log("ok: \(line)")
             }
+        case "grid": // "ROWS COLUMNS" of the page, as stty size says it, shows on the screen in time.
+            let size = "[term.screenSize.height, term.screenSize.width].join(' ')"
+            let end = Date().addingTimeInterval(Double(argument) ?? 5)
+            var want = "", found = false
+            while Date() < end, !found {
+                want = await withCheckedContinuation { done in
+                    web?.evaluateJavaScript("(function(){var term = window.term || window.pscal.term; return \(size);})()") { value, _ in
+                        done.resume(returning: value as? String ?? "no page")
+                    } ?? done.resume(returning: "no page")
+                }
+                found = await screenText().contains(want)
+                await pause(0.1)
+            }
+            check(found, "grid \(want)")
+        case "tabs": // How many there are, and the title of the one in front.
+            let bits = argument.split(separator: " ", maxSplits: 1).map(String.init)
+            let manager = TerminalTabManager.shared
+            let end = Date().addingTimeInterval(5)
+            func good() -> Bool { String(manager.tabs.count) == bits.first && manager.selectedTab.title == bits.last }
+            while Date() < end, !good() { await pause(0.05) }
+            check(good(), "\(line), found \(manager.tabs.count) \(manager.selectedTab.title)")
         case "shot":
             await shoot(argument)
         case "menu":
@@ -178,6 +203,7 @@ enum MacSelfTest {
                 await pause(0.003)
             }
             check(worst <= (bits.last ?? 100), "\(line): worst \(Int(worst)) ms, mean \(Int(total / max(count, 1))) ms")
+#if PSCAL_MAC_HOST_SHELL
         case "host":
             let words = argument.split(separator: " ").map(String.init)
             hostText = ""
@@ -186,7 +212,7 @@ enum MacSelfTest {
                                   environment: ProcessInfo.processInfo.environment.filter { ["HOME", "PATH", "USER"].contains($0.key) }
                                       .merging(["TERM": "xterm-256color"]) { $1 },
                                   directory: NSTemporaryDirectory(), columns: 100, rows: 30,
-                                  output: { hostText += String(decoding: $0, as: UTF8.self) },
+                                  output: { data in DispatchQueue.main.async { hostText += String(decoding: data, as: UTF8.self) } },
                                   ended: { hostStatus = $0 })
             check(host != nil, "host pid \(host?.pid ?? -1)")
         case "hosttype":
@@ -207,6 +233,7 @@ enum MacSelfTest {
             func good() -> Bool { parts[0] == "hostuntil" ? hostText.contains(bits[1]) : hostStatus == Int32(bits[1]) }
             while Date() < end, !good() { await pause(0.05) }
             check(good(), line + (good() ? "" : " status \(String(describing: hostStatus))\n" + hostText))
+#endif
         case "clip": // Puts text on the test's own clipboard, or with ? says what must be on it.
             if argument.hasPrefix("?") {
                 let want = argument.dropFirst().trimmingCharacters(in: .whitespaces)

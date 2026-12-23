@@ -5,9 +5,11 @@
 // vproc shim, so every call here is the Mac's own.
 
 #import "PSCALHostShell.h"
+#import "PSCALPlatform.h"
 
 #include <errno.h>
 #include <fcntl.h>
+#include <pwd.h>
 #include <signal.h>
 #include <spawn.h>
 #include <stdlib.h>
@@ -23,7 +25,62 @@
     dispatch_source_t _writer;
     dispatch_source_t _exit;
     BOOL _writerRunning;
+    BOOL _paused;
     NSMutableData *_unwritten;
+}
+
+static struct passwd *PSCALUser(struct passwd *entry, char *buffer, size_t size) {
+    struct passwd *found = NULL;
+    return getpwuid_r(getuid(), entry, buffer, size, &found) == 0 ? found : NULL;
+}
+
++ (NSString *)loginShell {
+    struct passwd entry;
+    char buffer[4096];
+    struct passwd *user = PSCALUser(&entry, buffer, sizeof buffer);
+    return user && user->pw_shell && access(user->pw_shell, X_OK) == 0 ? @(user->pw_shell) : @"/bin/zsh";
+}
+
++ (NSDictionary<NSString *, NSString *> *)loginEnvironment {
+    NSMutableDictionary<NSString *, NSString *> *values = [@{
+        @"HOME" : NSHomeDirectory(),
+        @"SHELL" : self.loginShell,
+        @"PATH" : @"/usr/bin:/bin:/usr/sbin:/sbin", /* A login shell adds to it from /etc. */
+        @"TERM" : @"xterm-256color",
+        @"COLORTERM" : @"truecolor",
+        @"TERM_PROGRAM" : @"PSCAL",
+    } mutableCopy];
+    struct passwd entry;
+    char buffer[4096];
+    struct passwd *user = PSCALUser(&entry, buffer, sizeof buffer);
+    if (user) {
+        values[@"USER"] = values[@"LOGNAME"] = @(user->pw_name);
+        values[@"HOME"] = @(user->pw_dir);
+    }
+    char temporary[PATH_MAX];
+    if (confstr(_CS_DARWIN_USER_TEMP_DIR, temporary, sizeof temporary) > 0) {
+        values[@"TMPDIR"] = @(temporary);
+    }
+    /* A language and region macOS has no locale for would be an error in every program. */
+    NSLocale *locale = NSLocale.currentLocale;
+    NSString *name = [NSString stringWithFormat:@"%@_%@.UTF-8", locale.languageCode, locale.countryCode];
+    BOOL known = [NSFileManager.defaultManager fileExistsAtPath:[@"/usr/share/locale" stringByAppendingPathComponent:name]];
+    values[@"LANG"] = known ? name : @"en_US.UTF-8";
+    const char *agent = PSCALPlatformSshAgentSocket();
+    if (agent) {
+        values[@"SSH_AUTH_SOCK"] = @(agent);
+    }
+    NSString *version = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
+    if (version) {
+        values[@"TERM_PROGRAM_VERSION"] = version;
+    }
+#if DEBUG
+    const char *home = getenv("PSCAL_MAC_SHELL_HOME"); /* A test's own, with no one's dotfiles in it. */
+    if (home) {
+        values[@"HOME"] = @(home);
+    }
+#endif
+    return values;
 }
 
 static char **PSCALCStrings(NSArray<NSString *> *strings) {
@@ -156,7 +213,7 @@ static int PSCALOpenTerminal(int columns, int rows, int *slaveOut) {
             ssize_t count = read(master, buffer, sizeof buffer);
             if (count > 0) {
                 NSData *data = [NSData dataWithBytes:buffer length:(NSUInteger)count];
-                dispatch_async(dispatch_get_main_queue(), ^{ output(data); });
+                output(data);
                 if ((size_t)count == sizeof buffer) {
                     return; /* The source fires again; a flood lets a write in between. */
                 }
@@ -194,7 +251,10 @@ static int PSCALOpenTerminal(int columns, int rows, int *slaveOut) {
             return;
         }
         reaped = YES;
-        drain();
+        /* After close the descriptor is gone, and its number may be another file's by now. */
+        if (!dispatch_source_testcancel(reader)) {
+            drain();
+        }
         dispatch_source_cancel(exitSource);
         int code = WIFSIGNALED(status) ? 128 + WTERMSIG(status) : WEXITSTATUS(status);
         dispatch_async(dispatch_get_main_queue(), ^{ ended(code); });
@@ -245,13 +305,33 @@ static int PSCALOpenTerminal(int columns, int rows, int *slaveOut) {
     });
 }
 
+- (void)setPaused:(BOOL)paused {
+    dispatch_async(_queue, ^{
+        if (paused != self->_paused && !dispatch_source_testcancel(self->_reader)) {
+            self->_paused = paused;
+            paused ? dispatch_suspend(self->_reader) : dispatch_resume(self->_reader);
+        } else if (self->_paused) {
+            [self finishReader];
+        }
+    });
+}
+
+/* On the queue. A suspended source never finishes its cancel. */
+- (void)finishReader {
+    if (_paused && dispatch_source_testcancel(_reader)) {
+        _paused = NO;
+        dispatch_resume(_reader);
+    }
+}
+
 - (void)close {
     dispatch_source_cancel(_reader);
     dispatch_async(_queue, ^{
+        [self finishReader];
         dispatch_source_cancel(self->_writer);
         if (!self->_writerRunning) {
             self->_writerRunning = YES;
-            dispatch_resume(self->_writer); /* A suspended source never finishes its cancel. */
+            dispatch_resume(self->_writer);
         }
     });
 }
@@ -262,6 +342,9 @@ static int PSCALOpenTerminal(int columns, int rows, int *slaveOut) {
     }
     dispatch_source_cancel(_reader);
     dispatch_source_cancel(_writer);
+    if (_paused) {
+        dispatch_resume(_reader);
+    }
     if (!_writerRunning) {
         dispatch_resume(_writer);
     }

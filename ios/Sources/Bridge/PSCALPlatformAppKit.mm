@@ -11,6 +11,11 @@
 
 extern char **environ;
 
+/// Where the user's ssh keys are held, as launchd told the app. The VM's shells don't get it.
+static char *sshAgentSocket;
+
+extern "C" const char *PSCALPlatformSshAgentSocket(void) { return sshAgentSocket; }
+
 /// The app's shells start with the app's environment. On iOS that is a handful of variables; on a
 /// Mac it is all that whatever opened the app had, a terminal's tokens and tool paths included. So
 /// it's cut down to what iOS gives, and what is only ever set on purpose for this app or to debug
@@ -19,6 +24,8 @@ __attribute__((constructor)) static void PSCALKeepOnlyOwnEnvironment(void) {
     static const char *const names[] = {"HOME", "TMPDIR", "USER", "LOGNAME", "TZ"};
     static const char *const prefixes[] = {"PSCAL", "EXSH_", "APP_SANDBOX", "__CF", "XPC_", "DYLD_", "Malloc", "OBJC_", "NS",
                                            "ASAN_", "TSAN_", "UBSAN_", "MTL_"};
+    const char *agent = getenv("SSH_AUTH_SOCK");
+    sshAgentSocket = agent ? strdup(agent) : NULL;
     size_t kept = 0;
     for (size_t i = 0; environ && environ[i]; i++) {
         const char *entry = environ[i];

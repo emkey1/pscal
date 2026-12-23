@@ -16,6 +16,8 @@ typealias PlatformFont = UIFont
 enum PlatformApp {
     /// Whether the web view is opaque. iOS makes it clear and colours the view behind it.
     static let pageDrawsBackground = false
+    /// Room above a terminal's first line.
+    static let terminalTopPadding: CGFloat = 32
     static let memoryWarningNotification: Notification.Name? = UIApplication.didReceiveMemoryWarningNotification
     static let contentSizeDidChange = UIContentSizeCategory.didChangeNotification
 
@@ -88,6 +90,7 @@ typealias UIFont = NSFont
 
 enum PlatformApp {
     static let pageDrawsBackground = true
+    static let terminalTopPadding: CGFloat = 4
     static let memoryWarningNotification: Notification.Name? = nil
     static let contentSizeDidChange = Notification.Name("com.pscal.platform.contentSizeDidChange")
 

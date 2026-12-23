@@ -22,7 +22,7 @@ struct ShellTerminalView: View {
         session: ShellRuntimeSession,
         isVisible: Bool = true,
         isActive: Bool,
-        topPadding: CGFloat = 32.0,
+        topPadding: CGFloat = PlatformApp.terminalTopPadding,
         showsOverlay: Bool = true,
         tabId: UInt64,
         appearanceSettings: TerminalTabAppearanceSettings

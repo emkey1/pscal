@@ -1,0 +1,24 @@
+# What a program asks the terminal about itself is answered once, and a prefixed sequence isn't its plain namesake.
+until 15 ⚡
+type clear; printf '\033[6n'; read -t 1 -s -d R a; read -t 1 -s -d R b; echo "a=${#a} b=${#b}"
+key return
+until 6 a=5 b=0
+type clear; printf '\033[c'; read -t 1 -s -d c a; read -t 1 -s -d c b; echo "a=${#a} b=${#b}"
+key return
+until 6 a=6 b=0
+type clear; printf '\033[>c'; read -t 1 -s -d c a; read -t 1 -s -d c b; echo "a=${#a} b=${#b}"
+key return
+until 6 a=10 b=0
+type clear; printf '\033[5n'; read -t 1 -s -d n a; read -t 1 -s -d n b; echo "a=${#a} b=${#b}"
+key return
+until 6 a=3 b=0
+type clear; printf 'plain \033[>4;2m still\n'
+key return
+wait 0.5
+menu New Tab
+tabs 2 Shell 2
+until 15 ⚡
+menu Tab 1
+wait 1
+until 5 plain  still
+shot plain

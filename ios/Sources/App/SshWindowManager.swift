@@ -43,6 +43,12 @@ final class TerminalTabManager: ObservableObject {
         let appearanceProfileID: String
         let appearanceSettings: TerminalTabAppearanceSettings
         let kind: Kind
+
+        /// The Mac's own shell, not the VM's.
+        var isHostShell: Bool {
+            if case .shellSession(let session) = kind { return session.isHostShell }
+            return false
+        }
     }
 
     enum ShellCloseResult {
@@ -126,7 +132,7 @@ final class TerminalTabManager: ObservableObject {
         tabInitLog("openShellTab request thread=\(Thread.isMainThread ? "main" : "bg") tabs=\(tabs.count)")
         let previousId = selectedId
         let newId = PSCALRuntimeNextSessionId()
-        let shellSlot = nextAvailableShellProfileSlot()
+        let shellSlot = nextAvailableProfileSlot(prefix: "shell.", from: 2)
         let defaultTitle = TerminalTabManager.sanitizeTitle("Shell \(shellSlot)")
         let profileID = "shell.\(shellSlot)"
         let title = Self.startupTabTitle(
@@ -345,6 +351,29 @@ final class TerminalTabManager: ObservableObject {
         tabInitLog("openSshSession selectedId=\(selectedId) tabs=\(tabs.count)")
         return 0
     }
+
+#if PSCAL_MAC_HOST_SHELL
+    /// The user's login shell on the Mac itself, outside the VM.
+    func openHostShellTab() {
+        let slot = nextAvailableProfileSlot(prefix: "host.", from: 1)
+        let profileID = "host.\(slot)"
+        let sessionId = PSCALRuntimeNextSessionId()
+        let session = ShellRuntimeSession(sessionId: sessionId,
+                                          argv: [PSCALHostShell.loginShell, "-l"],
+                                          program: .host,
+                                          managedByTabManager: true)
+        tabs.append(Tab(id: sessionId,
+                        title: Self.startupTabTitle(forProfileID: profileID,
+                                                    fallback: slot == 1 ? "Mac Shell" : "Mac Shell \(slot)",
+                                                    restoreProfileDefaults: true),
+                        startupCommand: "",
+                        sessionId: nil,
+                        appearanceProfileID: profileID,
+                        appearanceSettings: appearanceSettings(forProfileID: profileID),
+                        kind: .shellSession(session)))
+        selectedId = sessionId
+    }
+#endif
 
     func handleSessionExit(sessionId: UInt64, status: Int32) {
         tabInitLog("sessionExit id=\(sessionId) status=\(status) thread=\(Thread.isMainThread ? "main" : "bg")")
@@ -735,23 +764,23 @@ final class TerminalTabManager: ObservableObject {
         TerminalTabAppearanceSettings.forgetStoredAppearance(forProfileID: profileID)
     }
 
-    private func nextAvailableShellProfileSlot() -> Int {
+    private func nextAvailableProfileSlot(prefix: String, from first: Int) -> Int {
         var usedSlots = Set<Int>()
         for tab in tabs {
-            if let slot = shellProfileSlot(from: tab.appearanceProfileID) {
+            if let slot = profileSlot(from: tab.appearanceProfileID, prefix: prefix) {
                 usedSlots.insert(slot)
             }
         }
-        var slot = 2
+        var slot = first
         while usedSlots.contains(slot) {
             slot += 1
         }
         return slot
     }
 
-    private func shellProfileSlot(from profileID: String) -> Int? {
-        guard profileID.hasPrefix("shell.") else { return nil }
-        let suffix = profileID.dropFirst("shell.".count)
+    private func profileSlot(from profileID: String, prefix: String) -> Int? {
+        guard profileID.hasPrefix(prefix) else { return nil }
+        let suffix = profileID.dropFirst(prefix.count)
         guard let value = Int(suffix), value > 0 else { return nil }
         return value
     }
@@ -968,6 +997,10 @@ final class TerminalTabManager: ObservableObject {
         return true
     }
 
+    func isHostShell(tabId: UInt64) -> Bool {
+        tabs.first(where: { $0.id == tabId })?.isHostShell ?? false
+    }
+
     func startupCommand(tabId: UInt64) -> String? {
         tabs.first(where: { $0.id == tabId })?.startupCommand
     }
@@ -1082,6 +1115,7 @@ private struct TerminalTabBar: View {
                 ForEach(tabs) { tab in
                     TerminalTabButton(
                         title: tab.title,
+                        isHostShell: tab.isHostShell,
                         isSelected: tab.id == selectedId,
                         // The root shell tab has nothing to fall back to, so it
                         // gets no close affordance.
@@ -1110,6 +1144,12 @@ private struct TerminalTabBar: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("New Shell Tab")
                 .accessibilityHint("Opens a new local shell session in a new tab")
+#if PSCAL_MAC_HOST_SHELL
+                .contextMenu {
+                    Button("New Tab") { _ = TerminalTabManager.shared.openShellTab() }
+                    Button("New Mac Shell Tab") { TerminalTabManager.shared.openHostShellTab() }
+                }
+#endif
 
                 Button(action: onShowDiagnostics) {
                     Image(systemName: "stethoscope")
@@ -1155,6 +1195,7 @@ private struct TerminalTabBar: View {
 @MainActor
 private struct TerminalTabButton: View {
     let title: String
+    let isHostShell: Bool
     let isSelected: Bool
     let canClose: Bool
     let action: () -> Void
@@ -1163,9 +1204,15 @@ private struct TerminalTabButton: View {
     var body: some View {
         HStack(spacing: 6) {
             Button(action: action) {
-                Text(title)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(isSelected ? .primary : .secondary)
+                HStack(spacing: 5) {
+                    if isHostShell {
+                        Image(systemName: "desktopcomputer")
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                    Text(title)
+                        .font(.system(size: 14, weight: .semibold))
+                }
+                .foregroundColor(isSelected ? .primary : .secondary)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(title)

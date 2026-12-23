@@ -1,0 +1,107 @@
+# The Mac's own shell in a tab: login shell, environment, size, job control, and the VM's tab left alone.
+until 15 ⚡
+type sleep 6; echo vm-''$?
+key return
+wait 0.3
+menu New Mac Shell Tab
+tabs 2 Mac Shell
+until 10 mac>
+type echo name=$0 $(tty) in=${PWD##*/}; env | grep -c 'PSCAL_\|TEST_SECRET\|EXSH'; echo $TERM_PROGRAM $LANG
+key return
+until 5 name=-
+until 5 /dev/ttys
+until 5 in=shell
+until 5 PSCAL en_
+type clear; stty size
+key return
+grid 5
+resize 800 500
+wait 0.6
+type clear; stty size
+key return
+grid 5
+type clear; trap 'echo winch''ed' WINCH
+key return
+resize 960 640
+until 5 winched
+type clear; sleep 30
+key return
+wait 0.5
+key ctrl-c
+wait 0.3
+type echo int-''$?
+key return
+until 5 int-130
+type sleep 30
+key return
+wait 0.5
+key ctrl-z
+wait 0.3
+type echo stop-''$?; kill %1
+key return
+until 5 stop-146
+# One answer to a cursor report, not one from the page and one from the app's own copy.
+type clear; printf '\033[6n'; read -t 1 -s -d R a; read -t 1 -s -d R b; echo "a=${#a} b=${#b}"
+key return
+until 5 b=0
+type clear; printf '\033[>c'; read -t 1 -s -d c a; read -t 1 -s -d c b; echo "A=${#a} B=${#b}"
+key return
+until 5 A=10 B=0
+type clear; yes 0123456789abcdef | head -200000; echo flood''-ok
+key return
+lag 1 150
+until 20 flood-ok
+# Ctrl-C ends a flood at once, with output waiting on the page.
+type yes stop-me
+key return
+wait 1.5
+key ctrl-c
+wait 0.3
+type echo flood-''$?
+key return
+until 5 flood-130
+type clear; vi -u NONE -N note
+key return
+wait 0.8
+type ihello from the mac
+key escape
+type :wq
+key return
+wait 0.5
+type clear; cat note
+key return
+until 5 hello from the mac
+shot host
+menu Tab 1
+tabs 2 Shell
+until 8 vm-0
+type cat /etc/fstab > /dev/null; ls ~ ; echo ho''me
+key return
+until 5 home
+# exit closes the tab; Close Tab ends what runs in it.
+menu Tab 2
+wait 0.5
+type exit
+key return
+tabs 1 Shell
+menu New Mac Shell Tab
+until 10 mac>
+type echo $$ > ~/pid1; sleep 500 & echo $! > ~/pid2; sleep 501
+key return
+wait 0.7
+menu Close Tab
+tabs 1 Shell
+menu New Mac Shell Tab
+menu New Mac Shell Tab
+tabs 3 Mac Shell 2
+until 10 mac>
+wait 0.5
+type for f in ~/pid1 ~/pid2; do kill -0 $(<$f) 2>/dev/null && echo le''ft; done; echo Z=$(ps -axo stat,ppid | grep '^Z' | grep -cw $PPID) al''l
+key return
+until 5 Z=0 all
+absent left
+# The app quits with one open.
+type echo $$ > ~/pid3; sleep 502 & echo $! > ~/pid4; sleep 503
+key return
+wait 0.7
+quit

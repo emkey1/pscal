@@ -137,23 +137,25 @@ struct TerminalSettingsView: View {
                         .foregroundColor(.secondary)
                 }
 
-                Section(header: Text("Startup Command")) {
-                    TextField(
-                        "Run on tab startup",
-                        text: Binding(
-                            get: { startupCommandDraft },
-                            set: { newValue in
-                                _ = tabManager.updateStartupCommand(tabId: tabId, rawCommand: newValue)
-                                startupCommandDraft = tabManager.startupCommand(tabId: tabId) ?? newValue
-                            }
+                if !tabManager.isHostShell(tabId: tabId) {
+                    Section(header: Text("Startup Command")) {
+                        TextField(
+                            "Run on tab startup",
+                            text: Binding(
+                                get: { startupCommandDraft },
+                                set: { newValue in
+                                    _ = tabManager.updateStartupCommand(tabId: tabId, rawCommand: newValue)
+                                    startupCommandDraft = tabManager.startupCommand(tabId: tabId) ?? newValue
+                                }
+                            )
                         )
-                    )
-                    .plainTextEntry()
-                    .accessibilityHint("Command to execute automatically when this tab launches")
+                        .plainTextEntry()
+                        .accessibilityHint("Command to execute automatically when this tab launches")
 
-                    Text("Runs once each time this tab profile launches. Leave empty to disable.")
-                        .font(.footnote)
-                        .foregroundColor(.secondary)
+                        Text("Runs once each time this tab profile launches. Leave empty to disable.")
+                            .font(.footnote)
+                            .foregroundColor(.secondary)
+                    }
                 }
 
                 Section(header: Text("Colors")) {

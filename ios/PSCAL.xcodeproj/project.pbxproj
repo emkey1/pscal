@@ -1265,6 +1265,7 @@
 					"$(PROJECT_DIR)/Sources/Bridge",
 					"$(PSCAL_MAC_LIB_DIR)/generated",
 				);
+				EXCLUDED_SOURCE_FILE_NAMES = "$(PSCAL_HOST_SHELL_LEFT_OUT_$(PSCAL_MAC_HOST_SHELL))";
 				INFOPLIST_FILE = Sources/Mac/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -1345,9 +1346,13 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.pscal.PSCAL;
 				PRODUCT_NAME = PSCAL;
+				PSCAL_HOST_SHELL_DEFINE_YES = PSCAL_MAC_HOST_SHELL;
+				PSCAL_HOST_SHELL_LEFT_OUT_NO = "PSCALHostShell.m pscal-host-shell";
+				PSCAL_MAC_HOST_SHELL = YES;
 				PSCAL_MAC_LIB_DIR = "$(PROJECT_DIR)/../build/macos-app-debug-libs";
 				SDKROOT = macosx;
 				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) $(PSCAL_HOST_SHELL_DEFINE_$(PSCAL_MAC_HOST_SHELL))";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 			};
 			name = Debug;
@@ -1376,6 +1381,7 @@
 					"$(PROJECT_DIR)/Sources/Bridge",
 					"$(PSCAL_MAC_LIB_DIR)/generated",
 				);
+				EXCLUDED_SOURCE_FILE_NAMES = "$(PSCAL_HOST_SHELL_LEFT_OUT_$(PSCAL_MAC_HOST_SHELL))";
 				INFOPLIST_FILE = Sources/Mac/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -1456,9 +1462,13 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.pscal.PSCAL;
 				PRODUCT_NAME = PSCAL;
+				PSCAL_HOST_SHELL_DEFINE_YES = PSCAL_MAC_HOST_SHELL;
+				PSCAL_HOST_SHELL_LEFT_OUT_NO = "PSCALHostShell.m pscal-host-shell";
+				PSCAL_MAC_HOST_SHELL = YES;
 				PSCAL_MAC_LIB_DIR = "$(PROJECT_DIR)/../build/macos-app-release-libs";
 				SDKROOT = macosx;
 				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) $(PSCAL_HOST_SHELL_DEFINE_$(PSCAL_MAC_HOST_SHELL))";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 			};
 			name = Release;

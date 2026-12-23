@@ -23,6 +23,10 @@ struct PscalMacApp: App {
             CommandGroup(replacing: .newItem) {
                 Button("New Tab") { _ = TerminalTabManager.shared.openShellTab() }
                     .keyboardShortcut("t")
+#if PSCAL_MAC_HOST_SHELL
+                Button("New Mac Shell Tab") { TerminalTabManager.shared.openHostShellTab() }
+                    .keyboardShortcut("t", modifiers: [.command, .shift])
+#endif
                 Button("Close Tab") { closeTabOrWindow() }
                     .keyboardShortcut("w")
                 Divider()

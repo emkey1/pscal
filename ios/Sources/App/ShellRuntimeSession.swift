@@ -18,6 +18,8 @@ final class ShellRuntimeSession: ObservableObject {
     enum SessionProgram {
         case shell
         case ssh
+        /// The Mac's own login shell, outside the VM.
+        case host
 
         var displayName: String {
             switch self {
@@ -25,6 +27,8 @@ final class ShellRuntimeSession: ObservableObject {
                 return "Shell"
             case .ssh:
                 return "SSH"
+            case .host:
+                return "Mac Shell"
             }
         }
 
@@ -34,6 +38,8 @@ final class ShellRuntimeSession: ObservableObject {
                 return "shell"
             case .ssh:
                 return "ssh"
+            case .host:
+                return "host"
             }
         }
     }
@@ -148,6 +154,13 @@ final class ShellRuntimeSession: ObservableObject {
     private var htermAttached = false
     private var viewVisible = false
     private let metricsLogger: TerminalSessionMetricsLogger
+#if PSCAL_MAC_HOST_SHELL
+    private var hostShell: PSCALHostShell?
+    private var hostStarted = Date.distantPast
+    private var host: PSCALHostShell? { stateQueue.sync { hostShell } }
+#endif
+    var isHostShell: Bool { sessionProgram == .host }
+
     private func withRuntimeContext<T>(_ body: () -> T) -> T {
         guard let runtimeContext else {
             return body()
@@ -176,7 +189,7 @@ final class ShellRuntimeSession: ObservableObject {
         self.sessionDisplayName = program.displayName
         self.sessionLogLabel = program.launchLabel
         self.managedByTabManager = managedByTabManager
-        self.runtimeContext = PSCALRuntimeCreateRuntimeContext()
+        self.runtimeContext = program == .host ? nil : PSCALRuntimeCreateRuntimeContext()
         let metrics = PscalRuntimeBootstrap.defaultGeometryMetrics()
         self.pendingColumns = metrics.columns
         self.pendingRows = metrics.rows
@@ -224,6 +237,8 @@ final class ShellRuntimeSession: ObservableObject {
             self.reloadHtermFromTerminalStateLocked()
             self.updateSessionOutputPauseLocked()
             self.recordMetricsLocked(reason: "attach", force: true)
+            // The Mac's shell isn't a session of the runtime: its size goes by updateTerminalSize.
+            guard !self.isHostShell else { return }
             DispatchQueue.main.async {
                 controller.setResizeSessionId(self.sessionId)
             }
@@ -257,6 +272,9 @@ final class ShellRuntimeSession: ObservableObject {
         }
         guard shouldStart else { return false }
 
+        if isHostShell {
+            return startHostShell()
+        }
         withRuntimeContext {
             PSCALRuntimeRegisterSessionContext(sessionId)
         }
@@ -330,6 +348,12 @@ final class ShellRuntimeSession: ObservableObject {
     }
 
     func requestClose() {
+#if PSCAL_MAC_HOST_SHELL
+        if let host {
+            host.close()
+            return
+        }
+#endif
         let interrupted = withRuntimeContext {
             PSCALRuntimeSendSignalForSession(sessionId, SIGINT) != 0
         }
@@ -364,6 +388,12 @@ final class ShellRuntimeSession: ObservableObject {
             self?.htermController.noteRuntimeSize(columns: clampedColumns, rows: clampedRows)
             self?.htermController.forceGridSize(columns: clampedColumns, rows: clampedRows)
         }
+#if PSCAL_MAC_HOST_SHELL
+        if isHostShell {
+            host?.setColumns(Int32(clampedColumns), rows: Int32(clampedRows))
+            return
+        }
+#endif
         // When this is the page's own measurement, the controller has already passed it on.
         guard !HtermTerminalController.terminalHasSize(sessionId: sessionId, columns: clampedColumns, rows: clampedRows) else {
             return
@@ -390,8 +420,10 @@ final class ShellRuntimeSession: ObservableObject {
             Self.unregisterStandaloneSession(sessionId: sessionId)
         }
         stopOutputHandler()
-        withRuntimeContext {
-            PSCALRuntimeUnregisterSessionContext(sessionId)
+        if !isHostShell {
+            withRuntimeContext {
+                PSCALRuntimeUnregisterSessionContext(sessionId)
+            }
         }
         if let runtimeContext = runtimeContext {
             PSCALRuntimeDestroyRuntimeContext(runtimeContext)
@@ -463,6 +495,12 @@ final class ShellRuntimeSession: ObservableObject {
         guard !data.isEmpty else { return }
         inputQueue.async { [weak self] in
             guard let self else { return }
+#if PSCAL_MAC_HOST_SHELL
+            if self.isHostShell {
+                self.host?.write(data)
+                return
+            }
+#endif
             self.withRuntimeContext {
                 data.withUnsafeBytes { buffer in
                     guard let base = buffer.baseAddress else { return }
@@ -474,6 +512,10 @@ final class ShellRuntimeSession: ObservableObject {
     }
 
     private func sendControlByte(_ byte: UInt8) {
+        if isHostShell {
+            sendData(Data([byte]))
+            return
+        }
         inputQueue.async { [weak self] in
             guard let self else { return }
             self.withRuntimeContext {
@@ -499,7 +541,10 @@ final class ShellRuntimeSession: ObservableObject {
 
     private func consumeOutput(buffer: UnsafePointer<CChar>, length: Int) {
         guard length > 0 else { return }
-        let data = Data(bytes: buffer, count: length)
+        consumeOutput(Data(bytes: buffer, count: length))
+    }
+
+    private func consumeOutput(_ data: Data) {
         outputQueue.async { [weak self] in
             guard let self else { return }
             if self.htermAttached {
@@ -622,6 +667,12 @@ final class ShellRuntimeSession: ObservableObject {
         guard shouldPause != sessionOutputPaused else { return }
         sessionOutputPaused = shouldPause
         pauseTransitionCount += 1
+#if PSCAL_MAC_HOST_SHELL
+        if isHostShell {
+            host?.setPaused(shouldPause)
+            return
+        }
+#endif
         withRuntimeContext {
             PSCALRuntimeSetSessionOutputPaused(sessionId, shouldPause ? 1 : 0)
         }
@@ -643,6 +694,38 @@ final class ShellRuntimeSession: ObservableObject {
                                                      terminalBuffer: terminalBuffer.metrics(),
                                                      htermOutput: htermController.outputMetrics())
         metricsLogger.record(snapshot, reason: reason, force: force)
+    }
+
+    private func startHostShell() -> Bool {
+#if PSCAL_MAC_HOST_SHELL
+        let environment = PSCALHostShell.loginEnvironment
+        hostStarted = Date()
+        let shell = PSCALHostShell(arguments: argv,
+                                   environment: environment,
+                                   directory: environment["HOME"] ?? "/",
+                                   columns: Int32(pendingColumns),
+                                   rows: Int32(pendingRows),
+                                   output: { [weak self] in self?.consumeOutput($0) },
+                                   ended: { [weak self] status in
+            guard let self else { return }
+            // One that fails as it starts keeps its tab, or its message would go with it.
+            if status != 0 && Date().timeIntervalSince(self.hostStarted) < 2 {
+                self.markExited(status: status)
+            } else {
+                TerminalTabManager.shared.handleSessionExit(sessionId: self.sessionId, status: status)
+            }
+        })
+        guard let shell else {
+            lastStartErrno = errno
+            consumeOutput(Data("\(argv.first ?? ""): \(String(cString: strerror(lastStartErrno)))\r\n".utf8))
+            markExited(status: 255)
+            return false
+        }
+        stateQueue.sync { hostShell = shell }
+        return true
+#else
+        return false
+#endif
     }
 
     private func launchSession(readFd: inout Int32, writeFd: inout Int32) -> Bool {
@@ -673,6 +756,8 @@ final class ShellRuntimeSession: ObservableObject {
                                                         sessionId,
                                                         &readFd,
                                                         &writeFd)
+                case .host:
+                    return -1
                 }
             }
         }
