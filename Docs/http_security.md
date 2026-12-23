@@ -85,11 +85,18 @@ Prefix result with `sha256//` as above.
 
 Set with `HttpSetOption/httpsetoption` on a session:
 
-- `tls_min` / `tls_max`: integers 10/11/12/13 → TLS v1.0/1.1/1.2/1.3 (min and cap; max applied when supported by libcurl build).
-- `alpn`: 0/1 toggle for ALPN negotiation when available.
+- `tls_min` / `tls_max`: integers 10/11/12/13 → TLS v1.0/1.1/1.2/1.3 (the oldest and the newest version allowed); 0 is the default.
+- `alpn`: 0/1 toggle for ALPN negotiation (on by default).
 - `ciphers`: OpenSSL-style cipher list, applied to `CURLOPT_SSL_CIPHER_LIST`.
 - `ca_path`: path to a CA bundle to override system defaults.
 - `verify_peer` / `verify_host`: 0/1 for TLS verification checks (defaults on).
+
+If the libcurl in use cannot apply a pin, a TLS version or a cipher list, the
+request is refused with error 4 (SSL) and nothing is sent.
+
+**Before 2026-12-23 (V.1R35 and earlier) `pin_sha256` was accepted and then
+ignored**, and `HttpRequest` ignored `tls_min`, `tls_max` and `ciphers`. A program
+that relies on them needs a newer PSCAL.
 
 ## Proxies
 

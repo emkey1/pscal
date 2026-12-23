@@ -20,7 +20,9 @@ or stopped making progress; 2 the run could not be set up.
 from __future__ import annotations
 
 import argparse
+import base64
 import gzip
+import hashlib
 import http.server
 import json
 import os
@@ -120,6 +122,8 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
             self.reply(200, WEB_PLAIN)
         elif path == "/ca.pem":
             self.reply(200, (WEB_STATE["home"] / "cert.pem").read_bytes())
+        elif path == "/pin":
+            self.reply(200, WEB_STATE["pin"])
         elif path == "/long":
             if "gzip" in self.headers.get("Accept-Encoding", ""):
                 self.reply(200, gzip.compress(WEB_LONG), encoding="gzip")
@@ -169,6 +173,10 @@ def start_web() -> None:
         if done.returncode != 0:
             raise SetupError(f"no repository for the net_ rows: git {step[0]}: {done.stderr.strip()[-200:]}")
     WEB_STATE["repo"] = str(home / "r.git")
+
+    key = subprocess.run(["openssl", "x509", "-in", str(home / "cert.pem"), "-pubkey", "-noout"], capture_output=True, text=True, check=True).stdout
+    der = base64.b64decode("".join(key.strip().splitlines()[1:-1]))
+    WEB_STATE["pin"] = b"sha256//" + base64.b64encode(hashlib.sha256(der).digest())
 
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(str(home / "cert.pem"), str(home / "key.pem"))
@@ -1940,6 +1948,10 @@ TESTS: List[Tuple[str, str, Union[None, str, Callable[[Optional[str]], bool]]]] 
     ("net_https_untrusted", f"curl -s {TLS}/plain > /dev/null 2>&1; echo \"rc=$?\" {R}", "rc=60\n"),
     ("net_https_gzip", f"curl -s --compressed --cacert smoke/ca.pem {TLS}/long | cmp - smoke/nl.txt; echo \"rc=$?\" {R}", "rc=0\n"),
     ("net_https_twice", f"curl -s --cacert smoke/ca.pem {TLS}/plain {TLS}/plain {R}", "plain ok\nplain ok\n"),
+    # A program's own requests: the right pin passes, a wrong one is refused, by each of the four calls.
+    ("net_https_pin", f"p=$(curl -s {WEB}/pin); ( cd smoke; for w in request tofile async async_tofile; do pascal https.pas $w '{TLS}/plain?' pin_sha256=$p; done ) | grep . {R}", "ok plain ok\n" * 4),
+    ("net_https_wrong_pin", f"( cd smoke; for w in request tofile async async_tofile; do pascal https.pas $w '{TLS}/plain?' pin_sha256=sha256//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=; done ) | cut -d' ' -f1,2 {R}", "refused 4\nrefused 4\nrefused\nrefused\n"),
+    ("net_https_ciphers", f"( cd smoke; pascal https.pas request '{TLS}/plain?' ciphers=NO-SUCH-CIPHER ) | cut -d' ' -f1,2 {R}", "refused 4\n"),
     ("net_wget", f"rm -f smoke/nw.txt; wget -q -O smoke/nw.txt {WEB}/long; echo \"rc=$?\" {R}; cmp smoke/nw.txt smoke/nl.txt; echo \"rc=$?\" {A}", "rc=0\nrc=0\n"),
     ("net_git_ls_remote", f"git ls-remote {WEB}/r.git 2>&1 | cut -f2 | sort {R}", "HEAD\nrefs/heads/main\n"),
     ("net_git_clone", f"rm -rf smoke/nc; git clone -q {WEB}/r.git smoke/nc > smoke/nc.log 2>&1; echo \"rc=$?\" {R}; cat smoke/nc/hello.txt {A}; cmp smoke/nc/long.txt smoke/nl.txt; echo \"rc=$?\" {A}", "rc=0\nhello from the host\nrc=0\n"),
@@ -2280,6 +2292,8 @@ end.
     "psum.clike": 'int sum(int a, int b) {\n    return a + b;\n}\nint main() {\n    printf("sum %d\\n", sum(2, 4));\n    return 0;\n}\n',
     "pcat.rea": 'cat("smoke/d.txt");\nwriteln("after cat");\n',
     "psum.rea": 'int sum(int a, int b) {\n    return a + b;\n}\nwriteln("sum ", sum(2, 4));\n',
+    # The HTTP builtins' TLS options: the program of the host's own test of them.
+    "https.pas": (ROOT / "Tests/http_tls/run.py").read_text(encoding="utf-8").split('PROGRAM = """')[1].split('"""')[0],
     "guide.md": AETHER_GUIDE.read_text(encoding="utf-8"),
 }
 
