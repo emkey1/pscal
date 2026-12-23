@@ -96,6 +96,19 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(body)
 
+    def reply_slowly(self) -> None:
+        """A second's worth of pieces, each more than a stdio buffer: a reader can leave between two of them."""
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(WEB_PLAIN) + 10 * 16384))
+        self.end_headers()
+        try:
+            self.wfile.write(WEB_PLAIN)
+            for _ in range(10):
+                self.wfile.write(b"x" * 16383 + b"\n")
+                time.sleep(0.1)
+        except OSError:
+            self.close_connection = True
+
     def body(self) -> bytes:
         if "chunked" in self.headers.get("Transfer-Encoding", "").lower():
             data = b""
@@ -120,6 +133,8 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
         path, _, query = self.path.partition("?")
         if path == "/plain":
             self.reply(200, WEB_PLAIN)
+        elif path == "/slow" and self.command == "GET":
+            self.reply_slowly()
         elif path == "/ca.pem":
             self.reply(200, (WEB_STATE["home"] / "cert.pem").read_bytes())
         elif path == "/pin":
@@ -1934,6 +1949,10 @@ TESTS: List[Tuple[str, str, Union[None, str, Callable[[Optional[str]], bool]]]] 
     # git's transports, and a build whose every compressed download failed passed all the rows above.
     ("net_http", f"curl -s {WEB}/plain {R}; echo \"rc=$?\" {A}", "plain ok\nrc=0\n"),
     ("net_http_head", f"curl -sI {WEB}/plain | head -1 | tr -d '\\r' {R}", "HTTP/1.1 200 OK\n"),
+    # The reader leaves in the middle, and curl then waited for ever for a lock its resolver thread had been
+    # cancelled with. The next row's curl is killed instead, which always ended it.
+    ("net_http_reader_leaves", f"for i in 1 2 3 4 5; do curl -s {WEB}/slow | head -1; echo \"${{PIPESTATUS[*]}}\"; done {R}", "plain ok\n141 0\n" * 5),
+    ("net_http_killed", f"for i in 1 2 3; do timeout 0.4 curl -s {WEB}/slow > /dev/null; echo \"rc=$?\"; done {R}", "rc=124\n" * 3),
     ("net_http_404", f"curl -s -o /dev/null -w '%{{http_code}}\\n' {WEB}/nothing {R}; curl -sf {WEB}/nothing > /dev/null 2>&1; echo \"rc=$?\" {A}", "404\nrc=22\n"),
     ("net_http_file", f"rm -f smoke/nl.txt; curl -s -o smoke/nl.txt {WEB}/long; echo \"rc=$?\" {R}; wc -c < smoke/nl.txt {A}; tail -1 smoke/nl.txt {A}", f"rc=0\n{len(WEB_LONG)}\nline 003999 of the long reply\n"),
     ("net_http_gzip", f"curl -s --compressed {WEB}/long | cmp - smoke/nl.txt; echo \"rc=$?\" {R}", "rc=0\n"),
