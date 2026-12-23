@@ -16,10 +16,14 @@ front terminal
 type echo typ''ed
 key return
 until 5 typed
-type pascal keypoll.pas; echo en''ded
+type clear; pascal keypoll.pas; echo en''ded
 key return
 sdl 10
+# The program brings its window forward as it opens it, and says this after.
+until 10 polling
 raise Settings
+wait 0.5
+front Settings
 post d
 wait 5
 post s

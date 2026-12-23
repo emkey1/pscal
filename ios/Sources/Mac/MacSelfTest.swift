@@ -11,6 +11,7 @@
 //   type TEXT      types the characters, and logs one that did not get to the program
 //   key NAME       return, tab, escape, delete, up, down, left, right, f1 to f12;
 //                  with ctrl- or opt- or shift- before it, or a single letter
+//   dropkey        the input system drops the next key typed, as it can when a window comes forward
 //   wait SECONDS
 //   until SECONDS TEXT   waits for TEXT on the terminal's screen, and fails the run without it
 //   absent TEXT    fails the run if TEXT is on the screen
@@ -135,9 +136,12 @@ enum MacSelfTest {
         case "type":
             // A key that is lost is either lost here, before the program, or behind it.
             for (place, character) in argument.enumerated() {
-                let before = HtermMacContainerView.delivered
+                let before = HtermMacContainerView.delivered, rescued = HtermMacContainerView.rescued
                 press(String(character), keyCode: 0xFF)
                 await pause(0.01)
+                if HtermMacContainerView.rescued != rescued {
+                    log("key \(place) \(character) was dropped by the input system, and sent all the same")
+                }
                 if HtermMacContainerView.delivered == before {
                     log("key \(place) \(character) was not delivered in time: key window \(NSApp.keyWindow?.title ?? "none"), "
                         + "active \(NSApp.isActive), first responder \(window?.firstResponder.map { String(describing: type(of: $0)) } ?? "none")")
@@ -145,6 +149,8 @@ enum MacSelfTest {
             }
         case "key":
             key(argument)
+        case "dropkey":
+            HtermMacContainerView.dropsNextKey = true
         case "wait":
             await pause(Double(argument) ?? 1)
         case "until":

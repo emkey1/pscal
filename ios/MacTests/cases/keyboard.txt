@@ -9,6 +9,9 @@ key return
 until 5 ^[bb
 key shift-f5
 key ctrl-right
+# Two that a terminal has nothing for.
+key f13
+key ctrl-5
 key f1
 key return
 until 5 ^[[15;2~^[[1;5C^[OP
@@ -24,6 +27,10 @@ key return
 wait 0.3
 key ctrl-c
 until 5 ⚡
+dropkey
+type echo resc''ued
+key return
+until 5 rescued
 type clear; for i in $(seq 200); do echo line-$i; done; echo fin''ished
 key return
 until 10 finished

@@ -113,10 +113,11 @@ for name in "${cases[@]}"; do
     done
     if grep -q 'DONE failures=0' "${dir}/log" 2>/dev/null; then
         echo "PASS ${name}"
+        grep 'was dropped by' "${dir}/log"
     else
         failed=1
         echo "FAIL ${name}: ${dir}"
-        grep 'was not delivered' "${dir}/log" 2>/dev/null
+        grep -E 'was not delivered|was dropped by' "${dir}/log" 2>/dev/null
         grep -A40 -m3 FAIL "${dir}/log" 2>/dev/null | head -60
         grep -q 'DONE failures=' "${dir}/log" 2>/dev/null || echo "  the app ended or hung before the script did"
         grep Terminating "${dir}/err"

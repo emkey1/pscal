@@ -193,6 +193,10 @@ final class HtermMacContainerView: NSView, HtermTerminalDisplay {
 #if DEBUG
     /// How often input went to the program, so that the self-test sees a key that didn't.
     static var delivered = 0
+    /// How many of them the input system had dropped.
+    static var rescued = 0
+    /// The next key doesn't get to the input system, as if it had dropped it.
+    static var dropsNextKey = false
 #endif
 
     func deliverInput(_ text: String) {
@@ -313,8 +317,31 @@ final class HtermMacContainerView: NSView, HtermTerminalDisplay {
         controller.noteUserInput()
     }
 
+    /// Whether the input system did anything with the key it was last given.
+    private var inputAnswered = false
+
     private func interpret(_ event: NSEvent) {
+        inputAnswered = false
+#if DEBUG
+        if Self.dropsNextKey {
+            Self.dropsNextKey = false
+        } else {
+            interpretKeyEvents([event])
+        }
+#else
         interpretKeyEvents([event])
+#endif
+        // Just after the window becomes the key one, the input system can swallow a key without a
+        // word. A keyboard layout answers at once if it answers at all; an input method may not.
+        guard !inputAnswered, !hasMarkedText(), !event.isARepeat,
+              inputContext?.selectedKeyboardInputSource?.contains(".keylayout.") == true,
+              !event.modifierFlags.contains(.control),
+              let text = event.characters, let first = text.unicodeScalars.first,
+              first.value >= 0x20, first.value != 0x7F, !(0xF700...0xF7FF).contains(first.value) else { return }
+#if DEBUG
+        Self.rescued += 1
+#endif
+        deliverInput(text)
     }
 
     // The menu's Bigger is Command and +, which needs Shift on many keyboards. Take it without.
@@ -329,7 +356,10 @@ final class HtermMacContainerView: NSView, HtermTerminalDisplay {
     }
 
     // Otherwise AppKit beeps for each key it finds no command for.
-    override func doCommand(by selector: Selector) {}
+    override func doCommand(by selector: Selector) {
+        // This one says that there is no command for the key.
+        if selector != NSSelectorFromString("noop:") { inputAnswered = true }
+    }
 
     // MARK: Edit menu
 
@@ -403,6 +433,7 @@ extension HtermMacContainerView: NSMenuItemValidation {
 /// Dead keys, accents held down, dictation and input methods all arrive through this.
 extension HtermMacContainerView: @preconcurrency NSTextInputClient {
     func insertText(_ string: Any, replacementRange: NSRange) {
+        inputAnswered = true
         markedText = ""
         showMarkedText()
         let text = (string as? NSAttributedString)?.string ?? (string as? String) ?? ""
@@ -411,6 +442,7 @@ extension HtermMacContainerView: @preconcurrency NSTextInputClient {
     }
 
     func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        inputAnswered = true
         markedText = (string as? NSAttributedString)?.string ?? (string as? String) ?? ""
         showMarkedText()
     }
