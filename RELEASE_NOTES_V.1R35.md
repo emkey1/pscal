@@ -128,3 +128,4 @@ Run on umbrella `a875a2031`, on macOS with the iOS simulators:
 ## Known Issues
 - An SDL program makes iOS itself log `Unbalanced calls to begin/end appearance transitions` into the tab it was started from. This is UIKit noise only.
 - `scp`'s password prompt against a real server is untested.
+- **HTTPS certificate pins are not enforced.** The HTTP request calls ignore `pin_sha256`: a request with a wrong pin still succeeds. Plain `HttpRequest` also ignores the TLS version and cipher settings, setting a maximum TLS version cancels the minimum in the other calls, `HttpRequestAsyncToFile` drops the proxy login and `resolve_add`, and turning `alpn` off has no effect. Don't rely on pinning in this build. Fixed on `main` after V.1R35 (pscal-core `338147af`); the next build has the fix.
