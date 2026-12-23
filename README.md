@@ -317,6 +317,9 @@ Options and semantics:
 
 - `--dump-bytecode`: compile and disassemble bytecode, then execute.
 - `--dump-bytecode-only`: disassemble, then exit.
+- `--explore=FILE`: write every step of the compile (tokens, trees, bytecode) to
+  FILE as JSON, then exit. Pascal and Rea have it too; the format is in
+  `components/pscal-core/src/compiler/explore.h`.
 - `pscald <bytecode_file>`: standalone disassembler (output matches
   `--dump-bytecode-only`).
 - Logical `&&` / `||` short-circuit; `<<` / `>>` supported with standard

@@ -1372,7 +1372,7 @@ set(PSCAL_CORE_SOURCES
     ${PSCAL_NETWORK_IMPL_SOURCE}
     components/pscal-core/src/backend_ast/shell_runtime_stub.c
     components/pscal-core/src/backend_ast/thread_wrappers.c
-    components/pscal-core/src/compiler/bytecode.c components/pscal-core/src/compiler/bytecode_verify.c components/pscal-core/src/compiler/bytecode_link.c components/pscal-core/src/compiler/compiler.c
+    components/pscal-core/src/compiler/bytecode.c components/pscal-core/src/compiler/bytecode_verify.c components/pscal-core/src/compiler/bytecode_link.c components/pscal-core/src/compiler/explore.c components/pscal-core/src/compiler/compiler.c
     components/pscal-core/src/core/cache.c
     components/pscal-core/src/core/bundle.c
     components/pscal-core/src/common/runtime_params.c
@@ -3225,6 +3225,7 @@ if(NOT PSCAL_PLATFORM_IOS)
     add_test(NAME aether_tests COMMAND bash ${CMAKE_SOURCE_DIR}/Tests/run_aether_tests.sh)
     add_test(NAME pscalvm_frontend_tests COMMAND bash ${CMAKE_SOURCE_DIR}/Tests/run_pscalvm_frontend_tests.sh)
     set_tests_properties(rea_tests PROPERTIES ENVIRONMENT "REA_SKIP_TESTS=constructor_init field_access_assign field_access_read method_this_assign new_alloc new_assign_ptr")
+    add_test(NAME explore_tests COMMAND bash ${CMAKE_SOURCE_DIR}/Tests/run_explore_tests.sh)
     add_test(NAME json2bc_tests COMMAND bash ${CMAKE_SOURCE_DIR}/Tests/run_json2bc_tests.sh)
     add_test(NAME cache_tests COMMAND bash ${CMAKE_SOURCE_DIR}/Tests/run_cache_tests.sh)
     add_test(NAME landscape_gl_context COMMAND bash ${CMAKE_SOURCE_DIR}/Tests/run_landscape_gl_context_test.sh)
