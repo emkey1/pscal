@@ -60,7 +60,7 @@ in section 8.
 | Terminal page | `TerminalWeb/` (hterm) | **shared**, unchanged |
 | Terminal host | `HtermTerminalView.swift` (1,700 lines), `TerminalInputBridge.swift` (1,067), `TerminalRenderer.swift`, `TerminalNativeTextView.swift`, `TerminalSelection.swift` | UIKit: `UIScrollView` container, hidden `UITextView` for keys; rewritten in AppKit |
 | Workspace | `WorkspaceViewController.swift` and about 20 `Workspace*.swift` files (about 15,000 lines) | UIKit views and controllers; rewritten in AppKit, models and theme kept |
-| Extra windows | `EditorWindowManager.swift`, `SshWindowManager.swift` | `UIScene` sessions; on the Mac these become ordinary windows |
+| Extra windows | `EditorWindowManager.swift`, `SshWindowManager.swift` | the first is a `UIScene` session, off in the builds that ship; the second is the tabs, and ssh is one of them |
 | Bridge | `ios/Sources/Bridge/PSCALRuntime.mm` (3,433 lines), `PSCALInterpose.c` | the runtime half is shared; the `UIWindow`/SDL focus half (from about line 2550) is iOS-only |
 | SDL | vendored SDL 2.32.10, with PSCAL patches only in `src/video/uikit` | macOS uses SDL's Cocoa backend; the uikit patches don't apply there |
 | SDL threading | `components/pscal-core/src/backend_ast/sdl_ios_dispatch.h` | SDL builtins run on the main queue under `PSCAL_TARGET_IOS`; Cocoa needs the same, so it carries over |
@@ -140,8 +140,9 @@ file touches UIKit:
 - Main window: the same tab bar UI as iPad (`TerminalTabsRootView`'s layout,
   drawn in SwiftUI, so most of it is shared). Mac native tabs (`NSWindow`
   tabbing) are a possible later setting.
-- The editor and ssh windows (`UIScene` sessions on iOS) become ordinary
-  `NSWindow`s.
+- vi and ssh stay in the terminal window, as in the iOS app that ships: iOS's floating
+  editor window is behind a build flag that nothing sets (`EDITOR_FLOATING_WINDOW`), and
+  `ssh host` opens a tab. Settings and App Diagnostics are ordinary `NSWindow`s.
 - Menu bar: PSCAL (About, Settings…, Quit), File (New Tab, New Window, New
   Host Shell Tab, Close Tab), Edit (Copy, Paste, Select All, Find), View (font
   size, Workspace), Window. The iOS `UIKeyCommand` list (73 uses in 8 files) is
@@ -252,10 +253,12 @@ pipeline and not only its output. One window, linked panes, one program:
   `ios/MacTests/cases/containment.txt` checks it. It is a fence against
   accidents, not a security boundary: code outside the VM's file calls, such as
   a Go or C library making its own system call, isn't held by it.
-- **Still open for phase 4:** `mount` takes any folder of the Mac by its path, with
-  no picker and no `sudo` (seen: `mount -t auto -o ro /Applications ~/m`), and
-  `umount` of it then failed. In a build without a sandbox only a folder the user picked
-  should be accepted.
+- **`mount` takes a folder of the Mac only if the user has picked it.** `mount DIR` asks
+  with the open panel; the app remembers what was picked, so a line in `/etc/fstab` works
+  at the next launch. Naming any other folder by its path is refused, and so is picking the
+  whole disk. `-o ro` holds, for root too. A relative link inside a mounted folder can't
+  lead out of it. The sandboxed build will need the entitlements for user-selected files
+  and app-scoped bookmarks (phase 6).
 - The Files-app equivalent: a "Show Home in Finder" menu item. Real folders
   elsewhere come in through the existing `mount` picker (`NSOpenPanel` plus
   security-scoped bookmarks on the Mac).
@@ -394,7 +397,7 @@ beside the other phases, rather than coming last.
 | 1 | **Foundation and spikes**: `macos-app` presets, universal libs, vendored OpenSSL/curl, Go `darwin` archive for micro; `PscalMac` target with a SwiftUI shell; shared files added by membership with `Platform.swift`; bridge split; exsh running in one window in the hterm page. Spikes: SDL Cocoa under an app-owned run loop; `posix_spawn` host shell beside VM threads; `PSCALInterpose` behaviour; remove the Catalyst leftovers; CI job | a Mac window shows an exsh prompt, `pascal hello.pas` and `micro` run | 2–3 weeks |
 | 2 | **Terminal parity**: tabs, `NSTextInputClient` input, Option as Meta, selection and copy/paste, font settings, scrollback, resize, menus, Settings window, "Show Home in Finder"; `app_smoke_test.py --platform mac` | smoke test passes the iOS command list (modulo KNOWN) | 2–3 weeks |
 | 3 | **SDL and graphics**: SDL windows as Mac windows, focus back to the terminal, Metal 3D, audio | the SDL smoke list (`sdl_open_close`, `gl_quad_strip` and the rest) passes 5 of 5 runs | 1–2 weeks |
-| 4 | **Other windows**: editor window, ssh windows, `mount` picker via `NSOpenPanel` and bookmarks, and no other way to mount a Mac folder (section 3), diagnostics | ssh and editor UI tests pass | 1–2 weeks |
+| 4 | **Other windows**: vi and ssh in the running app (each in a tab, as on iOS), `mount` picker via `NSOpenPanel`, and no other way to mount a Mac folder (section 3), diagnostics | ssh and editor UI tests pass | 1–2 weeks |
 | 5 | **Host shell tab** (direct-download build only) | its UI test passes; no stray signals in the VM tabs | 1 week |
 | W | **Workspace track**, from phase 2 on: controller, window view, applet kit, then the applets one by one (smallest first, File Manager and MotePad last); `workspace_test.py` on the Mac. The browser keeps the iOS limit, which the age rating rests on: only local files and servers on the device open in it, websites go to the default browser (`WorkspaceBrowserAddress.isOnThisDevice`) | `workspace_test.py` passes on the Mac | 8–12 weeks |
 | E | **Code Explorer track** (decision 13): E1, the structured export and its command-line flag, with tests, for tokens, trees with positions, and bytecode, after phase 1; E2, the window with the linked static panes, after phase 2; E3, the VM step hook and the Execution pane | for one sample program per language, selecting a line marks its tokens, nodes and instructions; stepping it to the end gives the same output as running it; VM benchmarks unchanged with stepping off | 5–8 weeks |
@@ -537,3 +540,35 @@ app (Debug build). The rest was seen in the running app too:
 The iOS smoke test passes with these changes (1,362 of 1,362), and so do the host suites.
 
 Not checked: sound by ear, game controllers, more than one screen, and the App Store build.
+
+## 13. Phase 4
+
+Done by its own test: the `ssh`, `editor`, `mount`, `mount_restart` and `diagnostics` cases of
+`ios/MacTests` pass in the running app.
+
+- **ssh**: against a server the test starts for itself on this Mac: a session in a tab, a
+  command inline with its exit status, `scp` both ways, a pipe into ssh, a resize, Ctrl-C and
+  vi at the far end.
+- **vi**: typing, a resize between commands and in the middle of an insert, a second tab.
+- **mount**: section 3. The case answers the real open panel with its Cancel and supplies the
+  folder itself, since the panel is another process's.
+- **Diagnostics**: a window, from the tab bar and the Help menu. All 15 checks pass.
+
+What the tests found, all but the third in the iOS app's code too:
+
+- **A resize made vi run its last command again**: a pasted line was pasted twice. In the
+  middle of an insert it ended the insert, and what was typed next ran as commands.
+- **`ssh -i key host` looked for the key in the home directory**, not where it was typed.
+- **Diagnostics would have written to the user's own Documents folder** on a Mac.
+- **A session that ended right after it wrote could lose its last lines.** Diagnostics caught it
+  in one run of two.
+- **A file in a mounted folder didn't open by its whole path** (`cat ~/m/file`), `umount` of a
+  long mount point found nothing, and `-o ro` was listed but not enforced.
+
+The iOS smoke test passes with these changes (1,363 of 1,363), and so do the host suites and the
+vproc tests. The whole Mac smoke test still hasn't run (section 11).
+
+Not checked: pressing Mount in the real panel, and the sandboxed build. While the screen is
+locked WebKit doesn't draw the terminal into the window, so there the pictures of it are the
+page's own. The strip above the first line, which iOS needs for its status bar, is still there
+on the Mac.
