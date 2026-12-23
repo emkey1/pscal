@@ -11,7 +11,8 @@
 //   type TEXT      types the characters, and logs one that did not get to the program
 //   key NAME       return, tab, escape, delete, up, down, left, right, f1 to f12;
 //                  with ctrl- or opt- or shift- before it, or a single letter
-//   dropkey        the input system drops the next key typed, as it can when a window comes forward
+//   pagefocus      the page takes the keyboard, as WebKit does it when the window comes forward,
+//                  with no time to give it back before the next step
 //   wait SECONDS
 //   until SECONDS TEXT   waits for TEXT on the terminal's screen, and fails the run without it
 //   absent TEXT    fails the run if TEXT is on the screen
@@ -64,6 +65,8 @@ enum MacSelfTest {
     private static var hostText = ""
     private static var hostStatus: Int32?
 
+    static var isRunning: Bool { folder != nil }
+
     static func startIfAsked() {
         guard let path = ProcessInfo.processInfo.environment["PSCAL_MAC_SELFTEST"], !path.isEmpty else { return }
         let url = URL(fileURLWithPath: path, isDirectory: true)
@@ -72,6 +75,7 @@ enum MacSelfTest {
             log("no script")
             return
         }
+        watchOrdering()
         Task { @MainActor in
             for line in script.split(separator: "\n") where !line.hasPrefix("#") {
                 await run(String(line))
@@ -136,21 +140,19 @@ enum MacSelfTest {
         case "type":
             // A key that is lost is either lost here, before the program, or behind it.
             for (place, character) in argument.enumerated() {
-                let before = HtermMacContainerView.delivered, rescued = HtermMacContainerView.rescued
+                let before = HtermMacContainerView.delivered
                 press(String(character), keyCode: 0xFF)
                 await pause(0.01)
-                if HtermMacContainerView.rescued != rescued {
-                    log("key \(place) \(character) was dropped by the input system, and sent all the same")
-                }
                 if HtermMacContainerView.delivered == before {
                     log("key \(place) \(character) was not delivered in time: key window \(NSApp.keyWindow?.title ?? "none"), "
-                        + "active \(NSApp.isActive), first responder \(window?.firstResponder.map { String(describing: type(of: $0)) } ?? "none")")
+                        + "active \(NSApp.isActive), first responder \(window?.firstResponder.map { String(describing: type(of: $0)) } ?? "none")\n  "
+                        + HtermMacContainerView.trace.joined(separator: "\n  "))
                 }
             }
         case "key":
             key(argument)
-        case "dropkey":
-            HtermMacContainerView.dropsNextKey = true
+        case "pagefocus":
+            check(window?.makeFirstResponder(web) != nil && window?.firstResponder !== terminal, line)
         case "wait":
             await pause(Double(argument) ?? 1)
         case "until":
@@ -307,12 +309,15 @@ enum MacSelfTest {
             NSApp.mainMenu.map(list)
         case "front": // "terminal" or a window's title.
             let first = NSApp.orderedWindows.first(where: \.isVisible)
+            log(windows())
             check(argument == "terminal" ? first === terminal?.window : first?.title == argument,
                   "\(line), found \(first?.title ?? "none")")
         case "raise":
             // A click on a window makes it the key window too. Only in front of the key one, it goes
             // behind the next that AppKit makes key when that one closes.
+            log(windows())
             NSApp.windows.first { $0.title == argument }?.makeKeyAndOrderFront(nil)
+            log("after raise " + windows())
         case "pick": // Answers the open panel with a folder, or with no name its Cancel. The panel is
             // another process's, so its button can't be pressed from here.
             let end = Date().addingTimeInterval(8)
@@ -567,6 +572,53 @@ enum MacSelfTest {
         event.location = CGPoint(x: window.frame.width / 2, y: screen.frame.maxY - window.frame.height / 2)
         guard let scroll = NSEvent(cgEvent: event) else { return }
         web.scrollWheel(with: scroll)
+    }
+
+    /// The calls that led here, without the first few, which are this and what asked for it.
+    static func callers() -> String {
+        Thread.callStackSymbols.dropFirst(3).prefix(9).map { line in
+            // "3   AppKit   0x000 -[NSWindow makeKeyWindow] + 12"
+            let words = line.split(separator: " ").dropFirst().filter { !$0.hasPrefix("0x") }
+            return String(words.dropLast(2).joined(separator: " ").prefix(70))
+        }.joined(separator: " < ")
+    }
+
+    /// Logs who puts a window in front or makes it the key one, and what comes of it.
+    private static func watchOrdering() {
+        let center = NotificationCenter.default
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification,
+                     NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
+            center.addObserver(forName: name, object: nil, queue: nil) { note in
+                log("\(name.rawValue) \((note.object as? NSWindow)?.title ?? "")")
+            }
+        }
+        for name in ["orderWindow:relativeTo:", "makeKeyWindow"] {
+            let selector = NSSelectorFromString(name)
+            guard let method = class_getInstanceMethod(NSWindow.self, selector) else { continue }
+            let old = method_getImplementation(method)
+            func say(_ window: NSWindow, _ how: String) {
+                log("\(how) \(window.title)[\(type(of: window)) \(window.windowNumber)]: " + callers())
+            }
+            if name == "makeKeyWindow" {
+                let new: @convention(block) (NSWindow) -> Void = { window in
+                    say(window, "makeKey")
+                    unsafeBitCast(old, to: (@convention(c) (NSWindow, Selector) -> Void).self)(window, selector)
+                }
+                method_setImplementation(method, imp_implementationWithBlock(new))
+            } else {
+                let new: @convention(block) (NSWindow, Int, Int) -> Void = { window, place, other in
+                    say(window, "order \(place) \(other)")
+                    unsafeBitCast(old, to: (@convention(c) (NSWindow, Selector, Int, Int) -> Void).self)(window, selector, place, other)
+                }
+                method_setImplementation(method, imp_implementationWithBlock(new))
+            }
+        }
+    }
+
+    private static func windows() -> String {
+        "windows, active \(NSApp.isActive): " + NSApp.orderedWindows.map {
+            "\($0.title)[\(type(of: $0)) \($0.windowNumber) level \($0.level.rawValue)\($0.isVisible ? "" : " hidden")\($0.isKeyWindow ? " key" : "")]"
+        }.joined(separator: ", ")
     }
 
     private static func check(_ good: Bool, _ what: String) {

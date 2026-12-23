@@ -27,10 +27,12 @@ key return
 wait 0.3
 key ctrl-c
 until 5 ⚡
-dropkey
-type echo resc''ued
+# A key typed just as the page has the keyboard still goes to the program.
+pagefocus
+type echo ke''pt
+pagefocus
 key return
-until 5 rescued
+until 5 kept
 type clear; for i in $(seq 200); do echo line-$i; done; echo fin''ished
 key return
 until 10 finished
