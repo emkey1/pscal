@@ -266,7 +266,10 @@ class UIViewController: NSResponder {
         if let sheet {
             sheet.sheetParent?.endSheet(sheet)
         } else if let popover {
+            // Closed while it is still opening, it doesn't always tell its delegate.
+            popover.delegate = nil
             popover.close()
+            finished()
         } else {
             finished()
         }
