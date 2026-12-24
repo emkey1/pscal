@@ -1,0 +1,87 @@
+# Workspace's File Manager and MotePad by the mouse and the keyboard, with their menus and alerts.
+until 15 ⚡
+type mkdir mactest/desk; echo one > mactest/desk/a.txt; echo two > mactest/desk/b.txt; echo re''ady
+key return
+until 5 ready
+menu Workspace
+desk is windows 1
+desk is keyInputFocused true
+desk click workspace.menu
+desk pick Applets
+desk pick Workspace
+desk pick File Manager
+desk is front.tool filemanager
+desk click workspace.filemanager.row.mactest
+desk click workspace.filemanager.row.desk
+desk is front.applet.names 2
+desk shot files
+# A new folder, from the button's menu.
+desk click workspace.filemanager.more
+desk pick New Folder
+desk type fresh
+desk shot folder
+desk press Create
+desk is front.applet.names 3
+# The menu of a right click.
+desk right workspace.filemanager.row.a.txt
+desk pick Duplicate
+desk is front.applet.names 4
+desk right workspace.filemanager.row.fresh
+desk pick Rename…
+desk key cmd-a
+desk type renamed
+desk press Rename
+desk click workspace.filemanager.row.renamed
+desk is front.applet.names 0
+desk click workspace.filemanager.up
+desk is front.applet.names 4
+desk right workspace.filemanager.row.renamed
+desk pick Delete
+desk press Delete
+desk is front.applet.names 3
+# A text file opens in MotePad, which takes the keyboard.
+desk click workspace.filemanager.row.b.txt
+desk is front.tool motepad
+desk is front.applet.text two\n
+desk click workspace.motepad.text
+desk type three
+desk is front.applet.dirty true
+menu Undo
+desk is front.applet.text two\n
+desk key cmd-down
+desk type four
+desk is front.applet.text two\nfour
+desk key cmd-s
+desk is front.applet.dirty false
+desk click workspace.motepad.menu.edit
+wait 0.5
+desk shot editmenu
+desk click workspace.motepad.selectall
+desk key delete
+desk is front.applet.length 0
+# Close asks about text that isn't saved, whether it comes from the menu bar or the keyboard.
+menu Close Tab
+desk shot unsaved
+desk press Cancel
+desk is front.tool motepad
+desk type five
+# A window closed with such text keeps it for the next MotePad.
+desk click workspace.window.close
+desk is front.tool filemanager
+desk click workspace.filemanager.row.a.txt
+desk is front.tool motepad
+desk shot draft
+desk press Cancel
+desk is front.applet.text five
+desk key cmd-w
+desk press Don’t Save
+desk is front.tool filemanager
+menu Workspace
+desk is mode tabs
+wait 1
+type clear; cat mactest/desk/b.txt; ls mactest/desk; echo do''ne
+key return
+until 10 done
+until 1 four
+absent renamed
+quit

@@ -1,0 +1,70 @@
+# Workspace by the mouse and the keyboard: its windows, tabs and menus.
+until 15 ⚡
+menu Workspace
+desk is mode workspace
+desk is windows 1
+desk is keyInputFocused true
+wait 1
+type echo in''side
+key return
+until 10 inside
+# A second terminal, from the round button's menu.
+desk click workspace.menu
+desk pick New Terminal
+desk is windows 2
+desk is front.title Shell 2
+desk is keyInputFocused true
+desk note front.frame.0
+desk note front.frame.1
+desk drag workspace.window.2@0.3,12 -50 41
+desk changed front.frame.0 -50
+desk changed front.frame.1 41
+desk note front.frame.0
+desk note front.frame.2
+desk note front.frame.3
+desk drag workspace.window.resize 60 41
+desk changed front.frame.2 60
+desk changed front.frame.3 41
+desk changed front.frame.0 0
+desk shot two
+desk double workspace.window.2@0.3,12
+desk is front.zoomed true
+desk double workspace.window.2@0.3,12
+desk is front.zoomed false
+# A click in a terminal behind another brings it forward, and gives it the keyboard.
+desk click workspace.window.1@0.9,60
+desk is front.title Shell
+desk is keyInputFocused true
+desk key ctrl-tab
+desk is front.title Shell 2
+# Tabs in it, from the keyboard and the menu bar.
+desk key cmd-t
+desk is front.tabs 2
+wait 2
+type echo third''-tab
+key return
+until 10 third-tab
+menu Show Previous Tab
+wait 1
+absent third-tab
+menu Show Next Tab
+until 5 third-tab
+menu Close Tab
+desk is front.tabs 1
+desk click workspace.window.close
+desk is windows 1
+# Another Desktop, and back by the keyboard.
+desk click workspace.menu
+desk pick New Desktop
+desk is desktopCount 2
+desk is activeDesktop 1
+desk key cmd-left
+desk is activeDesktop 0
+desk shot one
+menu Workspace
+desk is mode tabs
+wait 1
+type echo back''again
+key return
+until 10 backagain
+quit

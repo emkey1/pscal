@@ -71,6 +71,8 @@ for name in "${cases[@]}"; do
     mkdir -p "${work}/outside" && rm -rf "${work}/outside" && mkdir -p "${work}/outside/folder/sub"
     echo from-the-mac > "${work}/outside/folder/hello.txt"
     echo secret > "${work}/outside/secret.txt"
+    # MotePad's drafts, which an app that was stopped leaves for the next.
+    rm -rf "${folder:?}/Library/Application Support"
     mkdir -p "${home}/mactest"
     rm -rf "${home}/mactest" && cp -R "${here}/files" "${home}/mactest" || exit 2
     cp "${here}"/../../Tests/explore/sample.* "${home}/mactest" || exit 2

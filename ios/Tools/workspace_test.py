@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Workspace end to end in the iOS Simulator, without touching the screen.
+"""Workspace end to end in the iOS Simulator or the Mac app, without touching the screen.
 
 Drives the app through ios/Sources/App/WorkspaceTestHooks.swift, which is inert unless
 the app is launched with PSCALI_WORKSPACE_TEST=1. This script does that. Commands typed
@@ -8,6 +8,11 @@ right shell really ran the command, not only that a view exists.
 
 Usage:
   ios/Tools/workspace_test.py --app <PSCAL.app> --device <simulator UDID> [--out DIR]
+  ios/Tools/workspace_test.py --app <PSCAL.app> --platform mac [--out DIR]
+
+On a Mac the app (a Debug build, for the pictures) runs behind whatever is on the screen, as a
+copy with a name and a folder of its own, so the user's settings and files are left alone. It
+needs a login at the screen, and no permissions. --only runs some of the parts.
 
 Exit status 0 when every check passed; each failure is printed. A simulator that is not
 booted is booted, and it is shut down again at the end.
@@ -17,6 +22,7 @@ import argparse
 import json
 import os
 import shutil
+import signal
 import struct
 import subprocess
 import sys
@@ -96,7 +102,7 @@ class App:
         with open(tmp, "w") as handle:
             handle.write(line)
         os.replace(tmp, os.path.join(self.hook_dir, "cmd.txt"))
-        self.simctl("spawn", self.udid, "notifyutil", "-p", NOTIFY)
+        self.notify()
         result = os.path.join(self.hook_dir, "result-%d.json" % self.seq)
         deadline = time.time() + timeout
         while time.time() < deadline:
@@ -106,8 +112,14 @@ class App:
             time.sleep(0.1)
         return None
 
+    def notify(self):
+        self.simctl("spawn", self.udid, "notifyutil", "-p", NOTIFY)
+
     def dump(self):
         return self.send("dump")
+
+    def clean_up(self):
+        self.terminate()
 
     def screenshot(self, name):
         if self.out_dir:
@@ -133,6 +145,85 @@ class App:
         path = os.path.join(self.home, name)
         if os.path.exists(path):
             os.remove(path)
+
+
+class MacApp(App):
+    """The Mac app, here. Its settings go by its name, so the copy has another."""
+
+    NAME = "com.pscal.PSCAL.workspacetest"
+
+    def __init__(self, app_path, out_dir):
+        super().__init__(None, app_path, out_dir)
+        self.pid = None
+        self.work = os.path.realpath(tempfile.mkdtemp(prefix="workspace-mac-"))
+
+    def boot(self):
+        pass
+
+    def shutdown(self):
+        pass
+
+    def install(self):
+        self.data = os.path.join(self.work, "folder")
+        os.makedirs(os.path.join(self.data, "tmp"))
+        copy = os.path.join(self.work, "PSCAL.app")
+        run("cp", "-R", self.app_path, copy)
+        run("/usr/libexec/PlistBuddy", "-c", "Set :CFBundleIdentifier " + self.NAME, copy + "/Contents/Info.plist")
+        # Not with the hardened runtime: signed by nobody, it won't load a Debug build's own library.
+        run("codesign", "-f", "-s", "-", copy)
+        self.app_path = copy
+        self.forget_settings()
+        # Two sessions from the start would shift every count.
+        run("defaults", "write", self.NAME, "com.pscal.terminal.initialTabCount", "-int", "1")
+
+    def forget_settings(self):
+        run("defaults", "delete", self.NAME, check=False)
+
+    def running(self):
+        listed = run("pgrep", "-f", self.app_path + "/Contents/MacOS/PSCAL", check=False)
+        return {int(pid) for pid in listed.split()}
+
+    def launch(self, hooks=True):
+        self.terminate()
+        ready = os.path.join(self.hook_dir, "ready.json")
+        if os.path.exists(ready):
+            os.remove(ready)
+        run("open", "-g", "-n", "--env", "PSCAL_MAC_FOLDER=" + self.data,
+            *(("--env", "PSCALI_WORKSPACE_TEST=1") if hooks else ()),
+            # To look into a crash, such as NSZombieEnabled=YES.
+            *(word for item in os.environ.get("WORKSPACE_TEST_ENV", "").split() for word in ("--env", item)),
+            "--stderr", os.path.join(self.out_dir, "app.err"), self.app_path)
+        deadline = time.time() + 20
+        while time.time() < deadline and not self.pid:
+            self.pid = min(self.running(), default=None)
+            time.sleep(0.1)
+        if not self.pid:
+            raise RuntimeError("the app did not start")
+
+    def terminate(self):
+        """As iOS ends an app, without notice."""
+        if self.pid is None:
+            return
+        try:
+            os.kill(self.pid, signal.SIGKILL)
+            deadline = time.time() + 10
+            while time.time() < deadline:
+                os.kill(self.pid, 0)
+                time.sleep(0.1)
+        except ProcessLookupError:
+            pass
+        self.pid = None
+
+    def notify(self):
+        run("notifyutil", "-p", NOTIFY)
+
+    def screenshot(self, name):
+        self.send("picture", os.path.join(self.out_dir, name + ".png"))
+
+    def clean_up(self):
+        self.terminate()
+        self.forget_settings()
+        shutil.rmtree(self.work, ignore_errors=True)
 
 
 class Results:
@@ -1212,28 +1303,40 @@ def run_inert_control(app, results):
     app.terminate()
 
 
+PARTS = {"windows": run_tests, "files": run_file_tests, "media": run_media_tests, "terminal": run_terminal_tests,
+         "inert": run_inert_control}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--app", required=True)
-    parser.add_argument("--device", required=True)
+    parser.add_argument("--platform", choices=("ios", "mac"), default="ios")
+    parser.add_argument("--device", help="a simulator's UDID; not for a Mac")
+    parser.add_argument("--only", choices=sorted(PARTS), nargs="+", help="these parts and no others")
     parser.add_argument("--out", default=None, help="directory for screenshots")
     parser.add_argument("--keep", action="store_true", help="leave the simulator booted")
     args = parser.parse_args()
+    if args.platform == "ios" and not args.device:
+        parser.error("--device is needed for iOS")
     out_dir = args.out or tempfile.mkdtemp(prefix="workspace-test-")
+    out_dir = os.path.abspath(out_dir)
     os.makedirs(out_dir, exist_ok=True)
 
-    app = App(args.device, args.app, out_dir)
+    app = MacApp(args.app, out_dir) if args.platform == "mac" else App(args.device, args.app, out_dir)
     results = Results()
     app.boot()
     try:
         app.install()
-        run_tests(app, results)
-        run_file_tests(app, results)
-        run_media_tests(app, results)
-        run_terminal_tests(app, results)
-        run_inert_control(app, results)
+        if args.only and "windows" not in args.only:
+            app.launch()
+            app.wait_ready()
+            wait_for(app, lambda d: d.get("mode") == "tabs" and d["tabs"])
+            app.send("workspace")
+        for name, part in PARTS.items():
+            if not args.only or name in args.only:
+                part(app, results)
     finally:
-        app.terminate()
+        app.clean_up()
         if not args.keep:
             app.shutdown()
     print("%d passed, %d failed" % (results.passed, len(results.failures)))

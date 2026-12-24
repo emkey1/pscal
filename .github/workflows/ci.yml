@@ -367,6 +367,13 @@ jobs:
       - name: Work the Mac app
         if: steps.mac-changed.outputs.any_changed == 'true'
         run: ios/MacTests/run.sh --work "$RUNNER_TEMP/mactests"
+      - name: Work the Mac app's Workspace
+        if: steps.mac-changed.outputs.any_changed == 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/mactests/workspace-test"
+          python3 ios/Tools/workspace_test.py --platform mac \
+            --app build/DerivedData-mac/Build/Products/Debug/PSCAL.app \
+            --out "$RUNNER_TEMP/mactests/workspace-test"
       # The app's folder has links to all of the disk in its proc, and the upload follows them.
       - name: Leave the app's own folder out of what is kept
         if: failure() && steps.mac-changed.outputs.any_changed == 'true'
