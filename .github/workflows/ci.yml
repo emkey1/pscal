@@ -27,6 +27,9 @@ jobs:
           submodules: recursive
       - name: Check the frontends' copies of the library units
         run: tools/sync_frontend_units.sh --check
+      - name: Check the apps' terminal page
+        # The script leaves out what needs node where there is none; here that would hide it.
+        run: node --version && bash Tests/run_ios_terminalweb_tests.sh
       - name: Compute changed files
         id: changed-files
         uses: tj-actions/changed-files@v46
