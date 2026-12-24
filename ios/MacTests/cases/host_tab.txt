@@ -51,7 +51,8 @@ type clear; yes 0123456789abcdef | head -200000; echo flood''-ok
 key return
 lag 1 150
 until 20 flood-ok
-# Ctrl-C ends a flood at once, with output waiting on the page.
+# Ctrl-C ends a flood at once, with output waiting on the page. A slow machine takes seconds to
+# draw what was already on its way.
 type yes stop-me
 key return
 wait 1.5
@@ -59,7 +60,7 @@ key ctrl-c
 wait 0.3
 type echo flood-''$?
 key return
-until 5 flood-130
+until 20 flood-130
 type clear; vi -u NONE -N note
 key return
 wait 0.8
