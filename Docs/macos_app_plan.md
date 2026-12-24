@@ -174,13 +174,9 @@ file touches UIKit:
 - Shared: theme, MotePad store, file service, audio engine and library, the
   `ws` command bridge (`WorkspaceBridge`), test hooks, the window arrangement
   format, so a saved layout means the same on both.
-- Rewritten in AppKit: `WorkspaceViewController`, `WorkspaceWindowView`,
-  `WorkspaceAppletKit` and each applet's views. Applets that are mostly a web
-  view (Browser, Markdown) or a player (Video, Music) port fastest; File
-  Manager and MotePad are the largest.
-- Ports one applet at a time, but the first Mac release waits for all of them
-  (decision 10). Work on it starts in phase 2, once the window and theme
-  plumbing from phase 1 exists, and runs beside the other phases.
+- The views are not written twice, as this plan first had it. Both apps compile
+  the same `Workspace*.swift`, and the Mac app has a layer over AppKit with the
+  UIKit names they use. Section 18 has the reasons and what it costs.
 
 ### Code Explorer: from source to running bytecode (decision 13)
 
@@ -386,7 +382,9 @@ can offer to copy one into the other.
   left out: it would put a permission question on the screen. It needs a login session
   with a display. Runs on a build Mac, not on the laptop.
 - **`PscalAppUITests`**: a `PscalMacUITests` target; XCUITest drives macOS apps
-  directly. `workspace_test.py` follows as Workspace ports applet by applet.
+  directly.
+- **`workspace_test.py --platform mac`** (exists): the iOS Workspace checks, run in a copy of
+  the Mac app with a name, folder and settings of its own.
 - **Keys**: `ios/KeyTests` extended for Mac keys (Option as Meta, function keys,
   Cmd shortcuts reaching menus, dead keys and input methods).
 - **Host shell tab**: a UI test that opens one, runs `echo $0; tty; stty size`,
@@ -709,8 +707,41 @@ Nothing of the release gate has passed as a whole yet. Each part and what it nee
 
 - **The full Mac smoke run** (`app_smoke_test.py --platform mac`, which phase 2 also waits for): a
   build Mac with somebody logged in at its screen.
-- **Workspace**: its own track, not started. It can start from the state of this branch.
+- **Workspace**: coded and tested by script (section 18). A person has to work it by hand.
 - **Keys**: the `keyboard` case of `ios/MacTests` covers what a script can send. A person has to try
   an input method and dead keys at a real keyboard.
 - **Intel**: a build Mac with Rosetta, or an Intel Mac. The app is built for it and has never run on it.
 - **TestFlight for Mac and the hands-on review**: the owner's, after their steps in section 16.
+
+## 18. Workspace on the Mac, as built
+
+View > Workspace (⌃⌘W) turns the main window into the desktop, and back.
+
+**One copy of the code.** The controller, the window view and the 20 applets are the iOS files,
+about 18,000 lines. Where they said `import UIKit` they now import AppKit on the Mac, and
+`ios/Sources/Mac/MacUIKit*.swift` (about 3,800 lines) defines the UIKit names they use on top of
+AppKit: a `UIView` is an `NSView`, a `UITextView` holds an `NSTextView`, an alert is an `NSAlert` sheet,
+an action sheet and a context menu are an `NSMenu`, a popover is an `NSPopover`. It is AppKit
+throughout, not Catalyst. A second copy in AppKit would have needed every later fix made twice. The
+cost is the layer: an applet that uses a new part of UIKit needs that part added there.
+
+What differs on purpose:
+
+- New Tab, Close Tab, Next and Previous Tab, Tab N and the text sizes in the menu bar act on the
+  Workspace window in front while it is on screen.
+- Words: click for tap, right-click for touch and hold, macOS for iOS.
+- Settings opens the app's own Settings window for the terminal. The Equalizer's sliders are
+  upright `NSSlider`s. The Monitor's memory is the whole Mac's.
+
+Changed for iOS too, in `WorkspaceWindowView.swift`: a window dragged or resized slowly fell behind
+the finger, since each step dropped what rounding to whole points left over.
+
+Tests:
+
+- `workspace_test.py --platform mac`, all five parts, on the bridge and its hooks.
+- `ios/MacTests/cases/workspace.txt` and `workspace_files.txt`, with real mouse and key events:
+  windows, tabs, Desktops, menus, alerts, the File Manager and MotePad.
+- CI runs both on every push that touches the app.
+
+Not tested: playing a video (the test makes one with `ffmpeg`, which wasn't there), Copy and Paste
+in MotePad (a test would overwrite the clipboard of whoever is at the Mac), and use by a person.
