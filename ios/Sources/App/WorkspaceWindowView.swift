@@ -322,11 +322,13 @@ final class WorkspaceWindowView: UIView, UIGestureRecognizerDelegate {
         frame.origin.x = min(max(frame.origin.x, minX), maxX)
         frame.origin.y = min(max(frame.origin.y, 0), maxY)
         self.frame = roundedOrigin(frame)
+        let rest = CGPoint(x: frame.minX - self.frame.minX, y: frame.minY - self.frame.minY)
         // The user chose this spot; forget any pre-clamp frame a smaller surface stashed,
         // or the next layout pass would yank the window back out from under them.
         frameBeforeBoundsClamp = .null
         frameDidChangeHandler?()
-        recognizer.setTranslation(.zero, in: superview)
+        // What rounding left out, or a slow drag falls behind the pointer.
+        recognizer.setTranslation(rest, in: superview)
     }
 
     @objc private func handleResizePan(_ recognizer: UIPanGestureRecognizer) {
@@ -349,7 +351,7 @@ final class WorkspaceWindowView: UIView, UIGestureRecognizerDelegate {
         self.frame = frame.roundedToPoints
         preferredSize = self.frame.size
         frameDidChangeHandler?()
-        recognizer.setTranslation(.zero, in: superview)
+        recognizer.setTranslation(CGPoint(x: frame.width - self.frame.width, y: frame.height - self.frame.height), in: superview)
     }
 
     @objc private func handleTitleBarDoubleTap(_ recognizer: UITapGestureRecognizer) {
