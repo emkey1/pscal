@@ -1,12 +1,12 @@
 # PSCAL for macOS: plan for a native Mac app with the iOS GUI
 
-Status: being built, 2026-12-23. The work is on the branch `macos-app`, pushed on
+Status: being built, 2026-12-24. The work is on the branch `macos-app`, pushed on
 that date in this repository and in pscal-core, exsh, rea, pascal, clike, aether and
 smallclue. The fixes it holds for the iOS app landed on `main` the same day; the Mac app
 itself isn't on `main` yet. Every question to the owner is answered.
-Phases 1, 3, 4 and 5 are done, phase 2 waits for its full smoke run, and phase 6 for
-the owner's steps. The results, and what they changed in this plan, are in sections 10
-to 17.
+Phases 1, 3, 4 and 5 and Workspace are done, phase 2 waits for its full smoke run, and
+phase 6 for the owner's steps. The results, and what they changed in this plan, are in
+sections 10 to 18.
 
 ## Owner's decisions (2026-12-17)
 
@@ -742,6 +742,10 @@ Tests:
 - `ios/MacTests/cases/workspace.txt` and `workspace_files.txt`, with real mouse and key events:
   windows, tabs, Desktops, menus, alerts, the File Manager and MotePad.
 - CI runs both on every push that touches the app.
+- On iOS: the smoke test three times (1,369 checks each), and `workspace_test.py` on an iPhone and an
+  iPad simulator (312 and 310 checks). Run straight after the smoke test, the Workspace script fails
+  14 or 15 checks there, all of them waiting for a web page. The app from before this work fails
+  the same ones, so it's the simulator host; the cause isn't known.
 
 Not tested: playing a video (the test makes one with `ffmpeg`, which wasn't there), Copy and Paste
 in MotePad (a test would overwrite the clipboard of whoever is at the Mac), and use by a person.
