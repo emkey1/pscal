@@ -107,6 +107,7 @@ function bringUpPage() {
     screenSize: {width: 80, height: 24},
     keyboard: {applicationCursor: false},
     accessibilityReader_: {},
+    findBar: {isVisible: false, findBar_: {contains: () => false}, close() { this.isVisible = false; }},
     scrollbackRows_: [],
     prefs_: {get: () => false},
     io: {
@@ -164,6 +165,15 @@ test('a measurement is worked out from the view, not from layout', (page) => {
   assert.deepStrictEqual(asGrid(grid), gridFor(400, 300));
   assert.deepStrictEqual(asGrid(page.sandbox.exports.getSize()), gridFor(400, 300));
   assert.deepStrictEqual(lastResize(page).columns, gridFor(400, 300)[0]);
+});
+
+test('closing the find bar closes it and gives the keyboard back', (page) => {
+  const asked = () => page.messages.filter((message) => message.name === 'focus').length;
+  page.term.findBar.isVisible = true;
+  const before = asked();
+  page.term.findBar.close();
+  assert.strictEqual(page.term.findBar.isVisible, false);
+  assert.strictEqual(asked(), before + 1);
 });
 
 test('layout catching up late changes nothing', (page) => {
