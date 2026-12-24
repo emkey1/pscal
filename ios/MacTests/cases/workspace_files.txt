@@ -44,9 +44,12 @@ desk click workspace.filemanager.row.b.txt
 desk is front.tool motepad
 desk is front.applet.text two\n
 desk click workspace.motepad.text
+desk key cmd-down
 desk type three
 desk is front.applet.dirty true
-menu Undo
+desk is front.applet.text two\nthree
+desk click workspace.motepad.menu.edit
+desk click workspace.motepad.undo
 desk is front.applet.text two\n
 desk key cmd-down
 desk type four
