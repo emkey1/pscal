@@ -743,8 +743,10 @@ Tests:
 - CI runs both on every push that touches the app.
 - On iOS: the smoke test three times (1,369 checks each), and `workspace_test.py` on an iPhone and an
   iPad simulator (312 and 310 checks). Run straight after the smoke test, the Workspace script fails
-  14 or 15 checks there, all of them waiting for a web page. The app from before this work fails
-  the same ones, so it's the simulator host; the cause isn't known.
+  14 or 15 checks there. The app from before this work fails 14 of them too, waiting for a web page.
+  The other is the terminal's height: after leaving Workspace it can stay two rows short until the
+  device turns, and its page can stop drawing. The app from before this work does that as well. The
+  cause of either isn't known, nor whether it happens on a device.
 
 Not tested: playing a video (the test makes one with `ffmpeg`, which wasn't there), Copy and Paste
 in MotePad (a test would overwrite the clipboard of whoever is at the Mac), and use by a person.
