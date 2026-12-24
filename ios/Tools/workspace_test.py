@@ -33,6 +33,7 @@ import zlib
 
 BUNDLE = "com.pscal.PSCAL"
 NOTIFY = "com.pscal.PSCAL.workspace-test"
+LAUNCH_ATTEMPTS = 5
 
 
 def run(*cmd, check=True, env=None):
@@ -49,6 +50,7 @@ class App:
         self.out_dir = out_dir
         self.seq = 0
         self.data = None
+        self.started = time.strftime("%Y-%m-%d %H:%M:%S")
 
     def simctl(self, *args, **kw):
         return run("xcrun", "simctl", *args, **kw)
@@ -72,7 +74,56 @@ class App:
         env = dict(os.environ)
         if hooks:
             env["SIMCTL_CHILD_PSCALI_WORKSPACE_TEST"] = "1"
-        self.simctl("launch", "--terminate-running-process", self.udid, BUNDLE, env=env)
+        for attempt in range(1, LAUNCH_ATTEMPTS + 1):
+            self.terminate()
+            before = {pid for pid, _, _ in self.web_helpers()}
+            ready = os.path.join(self.hook_dir, "ready.json")
+            if os.path.exists(ready):
+                os.remove(ready)
+            launched = self.simctl("launch", "--terminate-running-process", self.udid, BUNDLE, env=env)
+            missing = self.missing_web_helpers(int(launched.rsplit(":", 1)[1]), before)
+            if not missing:
+                return
+            print("  WebKit's %s did not start in the simulator (launch %d of %d)"
+                  % (" and ".join(missing), attempt, LAUNCH_ATTEMPTS), flush=True)
+        raise RuntimeError("WebKit does not start in this simulator, which says nothing about the app")
+
+    @staticmethod
+    def web_helpers():
+        """(pid, parent, name) of WebKit's helper processes in all simulators."""
+        rows = [line.split(None, 2) for line in run("ps", "-Ao", "pid=,ppid=,comm=").splitlines()]
+        return [(int(pid), int(parent), os.path.basename(path)) for pid, parent, path in rows
+                if os.path.basename(path).startswith("com.apple.WebKit.")]
+
+    def missing_web_helpers(self, app_pid, before, timeout=20):
+        """Which of the two processes behind every page never came up with the app.
+
+        On some hosts a simulator's WebKit processes die as they launch, for hours at a time, and
+        after two such launches WebKit can take a dead one for running until the app ends. Without
+        the GPU process pages stay blank, and without the Networking one an http page loads for
+        ever, though neither has to do with the app. WebKit itself notices the first after 15 s."""
+        parent = run("ps", "-o", "ppid=", "-p", str(app_pid), check=False).strip()
+        wanted = ("com.apple.WebKit.Networking", "com.apple.WebKit.GPU")
+        deadline = time.time() + timeout
+        last = set()
+        while True:
+            now = {(pid, name) for pid, its_parent, name in self.web_helpers()
+                   if str(its_parent) == parent and pid not in before}
+            # One that's dying at launch is gone by the next look.
+            up = {name for _, name in now & last}
+            missing = [name for name in wanted if name not in up]
+            if not missing or time.time() >= deadline:
+                return missing
+            last = now
+            time.sleep(0.5)
+
+    def failed_web_launches(self):
+        """How many of WebKit's processes failed to launch for the app in this run. A page that
+        needed one can hang or go blank, and WebKit doesn't always tell the app."""
+        logged = self.simctl("spawn", self.udid, "log", "show", "--style", "compact", "--start", self.started, "--predicate",
+                             'process == "PSCAL" AND subsystem == "com.apple.WebKit" '
+                             'AND eventMessage BEGINSWITH "Error launching process"', check=False)
+        return sum("Error launching process" in line for line in logged.splitlines() if "PSCAL[" in line)
 
     def terminate(self):
         self.simctl("terminate", self.udid, BUNDLE, check=False)
@@ -214,6 +265,9 @@ class MacApp(App):
             pass
         self.pid = None
 
+    def failed_web_launches(self):
+        return 0
+
     def notify(self):
         run("notifyutil", "-p", NOTIFY)
 
@@ -280,6 +334,23 @@ def size_of(app, tab, name):
         return None
     parts = text.split()
     return (int(parts[0]), int(parts[1])) if len(parts) == 2 else None
+
+
+def page_in_place(info):
+    """Whether a terminal's page is where its host shows it, and its grid is for the host's size."""
+    page = info.get("page")
+    if not page:
+        return False
+    near = lambda a, b: all(abs(x - y) < 1 for x, y in zip(a, b))
+    return near(page["offset"], (0, 0)) and near(page["size"], page["host"]) and near(page["measured"], page["host"])
+
+
+def check_page(app, results, tab, where):
+    """A page out of place shows no new output, though the shell behind it goes on running."""
+    time.sleep(1)
+    dump = wait_for(app, lambda d: page_in_place(tab_info(d, tab)), 5)
+    info = tab_info(dump, tab)
+    results.check("the page is in place and its grid fits %s" % where, page_in_place(info), info)
 
 
 def run_tests(app, results):
@@ -394,7 +465,11 @@ def run_tests(app, results):
     dump = wait_for(app, lambda d: len(d.get("windows", [])) == 1 and len(d["tabs"]) == 1)
     results.check("the window's close ends its session", dump and len(dump["tabs"]) == 1, dump)
 
-    # Back and forth: moving between tabs and Workspace must not stop a session's output.
+    # Back and forth: moving between tabs and Workspace must not stop a session's output. There is
+    # more of it than a screen holds, so that the page's host is scrolled when the page moves in.
+    text = app.wait_file("wt_filled", root_tab, "seq 1 200; echo f > ~/wt_filled")
+    results.check("the terminal has scrollback", text == "f", text)
+    check_page(app, results, root_tab, "in Workspace")
     for round_number in range(3):
         app.send("tabs")
         dump = wait_for(app, lambda d: d["mode"] == "tabs" and tab_info(d, root_tab).get("webAttached"))
@@ -402,6 +477,7 @@ def run_tests(app, results):
         name = "wt_tabs%d" % round_number
         text = app.wait_file(name, root_tab, "echo t > ~/%s" % name)
         results.check("the session runs in tabs %d" % round_number, text == "t", text)
+        check_page(app, results, root_tab, "in tabs %d" % round_number)
         app.send("workspace")
         dump = wait_for(app, lambda d: d["mode"] == "workspace" and len(d.get("windows", [])) == 1
                         and tab_info(d, root_tab).get("webAttached"))
@@ -409,6 +485,7 @@ def run_tests(app, results):
         name = "wt_ws%d" % round_number
         text = app.wait_file(name, root_tab, "echo w > ~/%s" % name)
         results.check("the session runs in Workspace %d" % round_number, text == "w", text)
+        check_page(app, results, root_tab, "in Workspace %d" % round_number)
     app.screenshot("after-round-trips")
 
     run_desktop_tests(app, results, root_tab, root_win_after_round_trips(app, root_tab))
@@ -1335,6 +1412,7 @@ def main():
         for name, part in PARTS.items():
             if not args.only or name in args.only:
                 part(app, results)
+        broken = app.failed_web_launches() if results.failures else 0
     finally:
         app.clean_up()
         if not args.keep:
@@ -1343,6 +1421,9 @@ def main():
     print("screenshots in", out_dir)
     for name in results.failures:
         print("FAILED:", name)
+    if broken:
+        print("WebKit's processes failed to launch %d times in this simulator, which can fail checks on pages by itself: "
+              "run this again once the host is healthy" % broken)
     return 1 if results.failures else 0
 
 

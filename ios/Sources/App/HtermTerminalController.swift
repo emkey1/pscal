@@ -254,7 +254,8 @@ final class HtermTerminalController: NSObject {
     private var firstOutputLogged = false
     private var firstChunkLogged = false
 
-    private var lastHostSize: CGSize?
+    /// The view size the grid comes from. Tests read it.
+    private(set) var lastHostSize: CGSize?
     private var measuredGrid: TerminalGrid?
     private var gridAwaitingSession: TerminalGrid?
     private var resizeSessionId: UInt64 = 0

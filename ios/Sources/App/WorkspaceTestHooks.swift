@@ -466,7 +466,19 @@ enum WorkspaceTestHooks {
             "root": TerminalTabManager.shared.isRootTab(tab.id),
             "webAttached": controller?.webView.window != nil,
             "loaded": controller?.isLoaded ?? false,
+            "page": controller.flatMap(pagePlace) ?? [:],
         ]
+    }
+
+    /// Where the page is within the part of its host that shows, the host's size, and the size
+    /// the grid was measured for. The page belongs at 0,0, and the sizes belong together.
+    private static func pagePlace(_ controller: HtermTerminalController) -> [String: Any]? {
+        let web = controller.webView
+        guard web.window != nil, let host = web.superview?.bounds, let measured = controller.lastHostSize else { return nil }
+        return ["offset": [web.frame.minX - host.minX, web.frame.minY - host.minY],
+                "size": [web.frame.width, web.frame.height],
+                "host": [host.width, host.height],
+                "measured": [measured.width, measured.height]]
     }
 
 #if DEBUG

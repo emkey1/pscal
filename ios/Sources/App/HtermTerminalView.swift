@@ -342,9 +342,11 @@ final class HtermTerminalContainerView: UIView, HtermTerminalDisplay, UIScrollVi
     /// Tells the controller this view's size, if it has one that counts. A real terminal keeps
     /// its size while its window is hidden, and so does this one: a view that's off screen, in
     /// no window or a hidden one, or without a size yet says nothing at all. Nor does a view in
-    /// a backgrounded app, which the system lays out at other sizes to take its snapshots.
+    /// a backgrounded app, which the system lays out at other sizes to take its snapshots. Two
+    /// views can show one terminal, and while one of them holds the page only that one counts.
     private func reportHostSize() {
         guard onScreen, let window, !window.isHidden, !scrollHost.bounds.isEmpty,
+              isHostingWebView || controller.webView.superview == nil,
               UIApplication.shared.applicationState != .background else {
             return
         }
@@ -400,7 +402,9 @@ final class HtermTerminalContainerView: UIView, HtermTerminalDisplay, UIScrollVi
         (web.superview as? PinnedContentScrollView)?.contentView = nil
         web.removeFromSuperview()
         web.translatesAutoresizingMaskIntoConstraints = true
-        web.frame = scrollHost.bounds
+        // At the origin and not at `scrollHost.bounds`, whose origin is the scroll offset: the
+        // scroll view adds the offset itself, and adding it twice puts the page out of sight.
+        web.frame = CGRect(origin: .zero, size: scrollHost.bounds.size)
         web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         controller.applyWebViewSettings()
         scrollHost.contentView = web
