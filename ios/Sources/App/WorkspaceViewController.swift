@@ -6,7 +6,11 @@
 
 import Combine
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 extension CGRect {
     /// To whole points, each value on its own. `integral` rounds outward, so a window at a
@@ -178,7 +182,7 @@ final class WorkspaceViewController: UIViewController, UIGestureRecognizerDelega
         if size.width <= 1 || size.height <= 1 {
             size = view.bounds.size
         }
-        let scale = max(view.window?.screen.scale ?? traitCollection.displayScale, 2)
+        let scale = max(traitCollection.displayScale, 2)
         return CGSize(width: max(1, (size.width * scale).rounded()), height: max(1, (size.height * scale).rounded()))
     }
 
@@ -1425,7 +1429,7 @@ final class WorkspaceViewController: UIViewController, UIGestureRecognizerDelega
 
     /// The window a menu was raised from: a window's own ☰ button is inside it.
     private func window(containing sourceView: UIView) -> WorkspaceWindowView? {
-        var view: UIView? = sourceView
+        var view: PlatformView? = sourceView
         while let current = view {
             if let window = current as? WorkspaceWindowView {
                 return window
@@ -1539,7 +1543,12 @@ final class WorkspaceViewController: UIViewController, UIGestureRecognizerDelega
 
     private func presentTerminalSettings(tabID: UInt64) {
         guard let tab = manager.tabs.first(where: { $0.id == tabID }) else { return }
+#if canImport(UIKit)
         let settings = TerminalSettingsView(appearanceSettings: tab.appearanceSettings, tabId: tabID)
         present(UIHostingController(rootView: settings), animated: true)
+#else
+        manager.selectedId = tab.id
+        MacSettingsWindow.show()
+#endif
     }
 }

@@ -78,9 +78,7 @@ final class TerminalTabManager: ObservableObject {
     private var activeSdlTabId: UInt64?
     private var selectedAppearanceObserver: AnyCancellable?
     /// Set while Workspace is on screen. It decides what the window-level keys do.
-#if canImport(UIKit)
     weak var keyRouter: TerminalKeyRouting?
-#endif
     private func scheduleFocusDance(primary: UInt64, secondary: UInt64) {
         // Avoid tab switching; just reassert focus on the selected tab a few times.
         let base: TimeInterval = 0.50
@@ -1166,7 +1164,6 @@ private struct TerminalTabBar: View {
                 .accessibilityLabel("App Diagnostics")
                 .accessibilityHint("Runs the app's own checks")
 
-#if canImport(UIKit)
                 Button(action: { TerminalRootViewController.activeInstance?.enterWorkspace() }) {
                     Image(systemName: "macwindow.on.rectangle")
                         .font(.system(size: 14, weight: .semibold))
@@ -1182,7 +1179,6 @@ private struct TerminalTabBar: View {
                 .accessibilityLabel("Workspace")
                 .accessibilityHint("Shows your sessions as movable windows on a desktop")
                 .accessibilityIdentifier("workspace.enter")
-#endif
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 6)

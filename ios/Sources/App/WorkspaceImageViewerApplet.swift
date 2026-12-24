@@ -5,7 +5,11 @@
 // licensed to PSCAL under the Apache License 2.0.
 
 import ImageIO
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 /// Decodes at a pixel budget, so a huge photo can never balloon into a full-resolution bitmap
 /// and get the app killed for its memory. That's a correctness requirement, not an

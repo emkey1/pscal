@@ -5,7 +5,11 @@
 // licensed to PSCAL under the Apache License 2.0.
 
 import QuartzCore
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 import WebKit
 
 /// The Browser's home page, bookmarks and pinned tabs, which all its windows share. An address
@@ -209,11 +213,8 @@ private enum WorkspaceBrowserAddress {
         let folder = file.deletingLastPathComponent()
         let path = comparablePath(folder.path)
         guard path != "/" else { return file }
-        var roots = [NSHomeDirectory(), WorkspaceFileService.hostPath("/")]
-        if let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
-            roots.append(documents.path)
-            roots.append(documents.appendingPathComponent("home", isDirectory: true).path)
-        }
+        let roots = [NSHomeDirectory(), WorkspaceFileService.hostPath("/"), AppPaths.containerRoot, AppPaths.documents.path,
+                     AppPaths.documents.appendingPathComponent("home", isDirectory: true).path]
         let holdsRoot = roots.map(comparablePath).contains { $0 == path || $0.hasPrefix(path + "/") }
         return holdsRoot ? file : folder
     }
@@ -399,11 +400,11 @@ final class WorkspaceBrowserAppletViewController: WorkspaceAppletViewController,
         configure(forwardButton, title: ">", phoneWidth: 30, padWidth: 34, label: "Forward",
                   hint: "Navigates forward to the next page.", identifier: "workspace.browser.forward", action: #selector(goForward))
         configure(reloadButton, title: "R", phoneWidth: 30, padWidth: 34, label: "Reload",
-                  hint: "Touch and hold to open the current page in Safari.", identifier: "workspace.browser.reload", action: #selector(reloadOrStop))
+                  hint: "\(PlatformWords.hold) to open the current page in Safari.", identifier: "workspace.browser.reload", action: #selector(reloadOrStop))
         configure(homeButton, title: "Home", phoneWidth: 52, padWidth: 60, label: "Home",
-                  hint: "Touch and hold to set the home page.", identifier: "workspace.browser.home", action: #selector(goHome))
+                  hint: "\(PlatformWords.hold) to set the home page.", identifier: "workspace.browser.home", action: #selector(goHome))
         configure(bookmarkButton, title: "☆", phoneWidth: 30, padWidth: 34, label: "Bookmark",
-                  hint: "Toggles a bookmark for the current page. Touch and hold to view bookmarks.", identifier: "workspace.browser.bookmark", action: #selector(toggleBookmark))
+                  hint: "Toggles a bookmark for the current page. \(PlatformWords.hold) to view bookmarks.", identifier: "workspace.browser.bookmark", action: #selector(toggleBookmark))
         configure(goButton, title: "Go", phoneWidth: 42, padWidth: 48, label: "Go",
                   hint: "Loads the entered address. A website opens in Safari.", identifier: "workspace.browser.go", action: #selector(commitAddress))
         configure(addTabButton, title: "+", phoneWidth: 30, padWidth: 34, label: "Add Tab",
@@ -554,19 +555,30 @@ final class WorkspaceBrowserAppletViewController: WorkspaceAppletViewController,
         webView.allowsBackForwardNavigationGestures = true
         // Holding a link would show its page in a preview, a website's too.
         webView.allowsLinkPreview = false
-        webView.layer.cornerRadius = phone ? 12 : 16
-        webView.layer.masksToBounds = true
+#if canImport(UIKit)
         webView.scrollView.keyboardDismissMode = .interactive
+#else
+        webView.wantsLayer = true
+#endif
+        let layer: CALayer? = webView.layer
+        layer?.cornerRadius = phone ? 12 : 16
+        layer?.masksToBounds = true
         // A tab opened after Cmd+= starts at its window's size, not at 100%.
         webView.pageZoom = workspaceTextScale
+#if canImport(UIKit)
         webView.accessibilityIdentifier = "workspace.browser.web"
+#else
+        webView.setAccessibilityIdentifier("workspace.browser.web")
+#endif
         if isWindowHidden {
             webView.setAllMediaPlaybackSuspended(true)
         }
 
         let tap = UITapGestureRecognizer(target: self, action: #selector(pageTapped))
         tap.cancelsTouchesInView = false
+#if canImport(UIKit)
         tap.delaysTouchesEnded = false
+#endif
         tap.delegate = self
         webView.addGestureRecognizer(tap)
 
@@ -674,11 +686,11 @@ final class WorkspaceBrowserAppletViewController: WorkspaceAppletViewController,
         if let pinned = WorkspaceBrowserStore.pinnedTab(at: index) {
             button.setTitle("\(index + 1)📌", for: .normal)
             button.accessibilityLabel = "Tab \(index + 1), pinned to \(pinned.title)"
-            button.accessibilityHint = "Touch and hold to unpin."
+            button.accessibilityHint = "\(PlatformWords.hold) to unpin."
         } else {
             button.setTitle("\(index + 1)", for: .normal)
             button.accessibilityLabel = "Tab \(index + 1)"
-            button.accessibilityHint = "Touch and hold to pin this tab's current page."
+            button.accessibilityHint = "\(PlatformWords.hold) to pin this tab's current page."
         }
     }
 
@@ -792,7 +804,11 @@ final class WorkspaceBrowserAppletViewController: WorkspaceAppletViewController,
     override var canBecomeFirstResponder: Bool { true }
 
     private static func holdsFirstResponder(_ view: UIView) -> Bool {
+#if canImport(UIKit)
         view.isFirstResponder || view.subviews.contains(where: holdsFirstResponder)
+#else
+        (view.window?.firstResponder as? NSView)?.isDescendant(of: view) == true
+#endif
     }
 
     /// The notification comes as focus moves a window, before the windows are shown or hidden,
@@ -890,7 +906,7 @@ final class WorkspaceBrowserAppletViewController: WorkspaceAppletViewController,
     /// For a website that the person didn't just ask for. Its address waits in the field.
     private func showWebsiteMessage(_ url: URL, in tab: WorkspaceBrowserTab) {
         tab.requestedAddress = WorkspaceBrowserAddress.display(url)
-        setStatus("“\(url.host ?? url.absoluteString)” is a website, and websites open in Safari. Tap Go to open it there.", in: tab)
+        setStatus("“\(url.host ?? url.absoluteString)” is a website, and websites open in Safari. \(PlatformWords.tap) Go to open it there.", in: tab)
     }
 
     /// Checks the file first: WebKit would wait for ever on a FIFO, say nothing useful about a
@@ -1188,7 +1204,7 @@ final class WorkspaceBrowserAppletViewController: WorkspaceAppletViewController,
 
     private func presentBookmarks(editing: Bool) {
         let bookmarks = WorkspaceBrowserStore.bookmarks
-        let message = bookmarks.isEmpty ? "No bookmarks yet. Tap the star to bookmark the current page." : (editing ? "Tap a bookmark to remove it." : nil)
+        let message = bookmarks.isEmpty ? "No bookmarks yet. \(PlatformWords.tap) the star to bookmark the current page." : (editing ? "\(PlatformWords.tap) a bookmark to remove it." : nil)
         let sheet = UIAlertController(title: "Bookmarks", message: message, preferredStyle: .actionSheet)
         for bookmark in bookmarks {
             guard let address = bookmark["url"] else { continue }

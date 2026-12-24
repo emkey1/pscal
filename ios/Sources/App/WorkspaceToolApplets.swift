@@ -5,7 +5,11 @@
 // 0f75fee1c) and licensed to PSCAL under the Apache License 2.0.
 
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 /// The most used tools and a new terminal, as big buttons.
 @MainActor
@@ -258,30 +262,42 @@ private struct WorkspaceSettingsPage: View {
     let terminalSettings: () -> AnyView?
 
     var body: some View {
+#if canImport(UIKit)
         NavigationView {
-            Form {
-                Section(header: Text("Workspace")) {
-                    Toggle("Open at Launch", isOn: $opensAtLaunch)
-                        .onChange(of: opensAtLaunch) { value in
-                            WorkspaceSettings.opensAtLaunch = value
-                        }
-                    Button("Themes, Density and Gauges", action: openThemes)
-                }
-                Section(header: Text("Terminal")) {
-                    if let settings = terminalSettings() {
-                        NavigationLink("Settings for the Selected Terminal") {
-                            settings
-                        }
-                    } else {
-                        Text("Select a terminal window first.")
-                            .foregroundColor(.secondary)
-                    }
-                }
-            }
-            .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.inline)
+            form
+                .navigationTitle("Settings")
+                .navigationBarTitleDisplayMode(.inline)
         }
         .navigationViewStyle(.stack)
+#else
+        form.formStyle(.grouped)
+#endif
+    }
+
+    private var form: some View {
+        Form {
+            Section(header: Text("Workspace")) {
+                Toggle("Open at Launch", isOn: $opensAtLaunch)
+                    .onChange(of: opensAtLaunch) { value in
+                        WorkspaceSettings.opensAtLaunch = value
+                    }
+                Button("Themes, Density and Gauges", action: openThemes)
+            }
+            Section(header: Text("Terminal")) {
+#if canImport(UIKit)
+                if let settings = terminalSettings() {
+                    NavigationLink("Settings for the Selected Terminal") {
+                        settings
+                    }
+                } else {
+                    Text("Select a terminal window first.")
+                        .foregroundColor(.secondary)
+                }
+#else
+                Button("Terminal Settings…") { MacSettingsWindow.show() }
+#endif
+            }
+        }
     }
 }
 

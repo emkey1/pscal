@@ -4,7 +4,11 @@
 // Ported by its author from iSH-AOK's Workspace (app/WorkspaceViewController.m at
 // 0f75fee1c) and licensed to PSCAL under the Apache License 2.0.
 
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 private enum WorkspaceMotePadBrowserMode {
     case open, save
@@ -936,7 +940,7 @@ final class WorkspaceMotePadAppletViewController: WorkspaceAppletViewController,
         let shiftCommand: UIKeyModifierFlags = [.command, .shift]
         let optionCommand: UIKeyModifierFlags = [.command, .alternate]
         let controlOption: UIKeyModifierFlags = [.control, .alternate]
-        return [
+        var keys = [
             // Undo, Redo, Cut, Copy, Paste and Select All come from the text view.
             key("n", .command, #selector(newDocument), "New"),
             key("o", .command, #selector(openDocument), "Open…"),
@@ -945,7 +949,6 @@ final class WorkspaceMotePadAppletViewController: WorkspaceAppletViewController,
             key("p", .command, #selector(printDocument), "Print…"),
             key("p", shiftCommand, #selector(pageSetup), "Page Setup…"),
             key("w", .command, #selector(closeDocument), "Close"),
-            key("q", .command, #selector(quitMotePad), "Quit MotePad"),
             key("f", .command, #selector(showFind), "Find…"),
             key("g", .command, #selector(findNextMatch), "Find Next"),
             key("f", shiftCommand, #selector(showReplace), "Replace…"),
@@ -962,6 +965,10 @@ final class WorkspaceMotePadAppletViewController: WorkspaceAppletViewController,
             key("v", controlOption, #selector(openViewMenu), "View Menu"),
             key("h", controlOption, #selector(openHelpMenu), "Help Menu"),
         ]
+#if !os(macOS)
+        keys.append(key("q", .command, #selector(quitMotePad), "Quit MotePad"))
+#endif
+        return keys
     }()
 
     override var keyCommands: [UIKeyCommand]? { motePadKeyCommands }

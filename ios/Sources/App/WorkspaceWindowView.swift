@@ -4,7 +4,11 @@
 // Ported by its author from iSH-AOK's Workspace (app/WorkspaceViewController.m at
 // 0f75fee1c) and licensed to PSCAL under the Apache License 2.0.
 
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 enum WorkspaceMetrics {
     static let windowCornerRadius: CGFloat = 22
@@ -30,7 +34,8 @@ enum WorkspaceMetrics {
 /// window. A window placed at the top of the desktop would otherwise sit with its title
 /// bar, close button included, under them.
 @MainActor
-func workspaceWindowingControlsTopInset(_ view: UIView) -> CGFloat {
+func workspaceWindowingControlsTopInset(_ view: PlatformView) -> CGFloat {
+#if canImport(UIKit)
     guard #available(iOS 26.0, *), let window = view.window else { return 0 }
     // A window covering its whole screen is full screen, where the controls are in the
     // menu bar. Decided from the geometry because the corner inset can be stale after an
@@ -52,6 +57,9 @@ func workspaceWindowingControlsTopInset(_ view: UIView) -> CGFloat {
     }
     let viewTop = view.convert(CGPoint.zero, to: window).y
     return max(0, windowTop - viewTop)
+#else
+    return 0
+#endif
 }
 
 /// A movable, resizable window on the Workspace desktop. It knows nothing about what it
@@ -228,6 +236,9 @@ final class WorkspaceWindowView: UIView, UIGestureRecognizerDelegate {
         tap.cancelsTouchesInView = false
         tap.delegate = self
         tap.require(toFail: doubleTap)
+#if os(macOS)
+        tap.firesOnPress = true
+#endif
         addGestureRecognizer(tap)
         tapRecognizer = tap
     }
@@ -282,6 +293,12 @@ final class WorkspaceWindowView: UIView, UIGestureRecognizerDelegate {
     // slightest finger movement on the small × cancels its touch and the window looks
     // unclosable.
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+#if os(macOS)
+        // A click on a control in a window brings the window forward, as well as working it.
+        if gestureRecognizer === tapRecognizer, touch.view?.isDescendant(of: contentContainerView) == true {
+            return true
+        }
+#endif
         var view = touch.view
         while let current = view, current !== self {
             if current is UIControl {

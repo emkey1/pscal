@@ -6,7 +6,11 @@
 
 import AVFoundation
 import AVKit
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 /// The app has one audio session, which everything in it shares. A video holds it while it
 /// plays, and on the last one stopping lets go and tells other apps they can have theirs back.
@@ -20,6 +24,7 @@ enum WorkspaceVideoAudioSession {
         WorkspaceAudioSessionSharing.begin()
         queue.async {
             holders += 1
+#if os(iOS)
             guard holders == 1 else { return }
             let session = AVAudioSession.sharedInstance()
             // Changing the category under something already playing would disturb it.
@@ -27,6 +32,7 @@ enum WorkspaceVideoAudioSession {
                 try? session.setCategory(.playback, mode: .moviePlayback)
             }
             try? session.setActive(true)
+#endif
         }
     }
 
@@ -34,8 +40,10 @@ enum WorkspaceVideoAudioSession {
         WorkspaceAudioSessionSharing.end()
         queue.async {
             holders -= 1
+#if os(iOS)
             guard holders == 0, !WorkspaceAudioSessionSharing.musicOrSDLIsPlaying else { return }
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+#endif
         }
     }
 }
@@ -420,6 +428,7 @@ final class WorkspaceVideoPlayerAppletViewController: WorkspaceAppletViewControl
         buildBar()
         buildPlayer()
         buildStatusLabel()
+#if os(iOS)
         interruptionObserver = NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
             let type = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init)
             let options = AVAudioSession.InterruptionOptions(rawValue: note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
@@ -427,6 +436,7 @@ final class WorkspaceVideoPlayerAppletViewController: WorkspaceAppletViewControl
                 self?.handleInterruption(type, options: options)
             }
         }
+#endif
         setStatus("Open a video from the File Manager, or a stream with Open URL.")
     }
 
@@ -779,6 +789,7 @@ final class WorkspaceVideoPlayerAppletViewController: WorkspaceAppletViewControl
         }
     }
 
+#if os(iOS)
     /// A call or another app took the audio, and the system paused the player. It goes on when
     /// the system says it may, if it was playing.
     private func handleInterruption(_ type: AVAudioSession.InterruptionType?, options: AVAudioSession.InterruptionOptions) {
@@ -796,6 +807,7 @@ final class WorkspaceVideoPlayerAppletViewController: WorkspaceAppletViewControl
             break
         }
     }
+#endif
 
     // MARK: - Streams and playlists
 

@@ -4,7 +4,11 @@
 // Ported by its author from iSH-AOK's Workspace (app/WorkspaceViewController.m at 0f75fee1c)
 // and licensed to PSCAL under the Apache License 2.0.
 
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 /// The Music player's 10-band equalizer: an on switch, a preset menu and an upright slider per
 /// band, ±12 dB. Changes apply as the sliders move, to whatever's playing. The settings are
@@ -82,15 +86,24 @@ final class WorkspaceEqualizerAppletViewController: WorkspaceAppletViewControlle
             slider.maximumValue = 12
             slider.tag = index
             slider.translatesAutoresizingMaskIntoConstraints = false
+#if canImport(UIKit)
             slider.transform = CGAffineTransform(rotationAngle: -.pi / 2)
+#else
+            slider.isVertical = true
+#endif
             slider.accessibilityLabel = "\(Self.frequencyTitle(frequency)) hertz"
             slider.accessibilityIdentifier = "workspace.equalizer.band.\(index)"
             slider.addTarget(self, action: #selector(sliderChanged(_:)), for: .valueChanged)
             track.addSubview(slider)
+#if canImport(UIKit)
+            let length = slider.widthAnchor
+#else
+            let length = slider.heightAnchor
+#endif
             NSLayoutConstraint.activate([
                 slider.centerXAnchor.constraint(equalTo: track.centerXAnchor),
                 slider.centerYAnchor.constraint(equalTo: track.centerYAnchor),
-                slider.widthAnchor.constraint(equalTo: track.heightAnchor),
+                length.constraint(equalTo: track.heightAnchor),
             ])
 
             let column = UIStackView(arrangedSubviews: [gain, track, title])

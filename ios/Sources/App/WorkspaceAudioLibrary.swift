@@ -187,8 +187,7 @@ final class WorkspaceAudioLibrary {
 
     /// The shell's home. Until the runtime has started, HOME is still the system's, the container.
     private nonisolated static func homeShownPath() -> String {
-        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?.path
-            ?? (NSHomeDirectory() as NSString).appendingPathComponent("Documents")
+        let documents = AppPaths.documents.path
         var host = (documents as NSString).appendingPathComponent("home")
         if let value = getenv("HOME") {
             let home = String(cString: value)

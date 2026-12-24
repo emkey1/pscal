@@ -4,7 +4,11 @@
 // Ported by its author from iSH-AOK's Workspace (app/WorkspaceMarkdownViewer.m and
 // app/MarkdownRenderer.m at 0f75fee1c) and licensed to PSCAL under the Apache License 2.0.
 
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 /// The fonts and colours a render bakes in. A theme or text size change renders again.
 private struct WorkspaceMarkdownStyle: @unchecked Sendable {
@@ -68,9 +72,7 @@ private enum WorkspaceMarkdownRenderer {
     private static let horizontalRules: Set<String> = ["---", "***", "___", "- - -", "* * *"]
 
     private static func font(_ font: UIFont, adding traits: UIFontDescriptor.SymbolicTraits) -> UIFont {
-        let base = font.fontDescriptor
-        guard let descriptor = base.withSymbolicTraits(base.symbolicTraits.union(traits)) else { return font }
-        return UIFont(descriptor: descriptor, size: font.pointSize)
+        font.withTraits(font.fontDescriptor.symbolicTraits.union(traits), size: font.pointSize) ?? font
     }
 
     private static func isAlphanumeric(_ unit: UInt16) -> Bool {
@@ -481,6 +483,7 @@ final class WorkspaceMarkdownAppletViewController: WorkspaceAppletViewController
         titleLabel.text = "Markdown"
         titleLabel.accessibilityIdentifier = "workspace.markdown.title"
         titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        titleLabel.setContentHuggingPriority(UILayoutPriority(1), for: .horizontal)
         configureIconButton(editButton, symbol: "pencil", label: "Edit",
                             hint: "Opens this document in the text editor", identifier: "workspace.markdown.edit",
                             action: #selector(openInEditor))

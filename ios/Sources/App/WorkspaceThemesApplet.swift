@@ -4,7 +4,11 @@
 // Ported by its author from iSH-AOK's Workspace (app/WorkspaceViewController.m at
 // 0f75fee1c) and licensed to PSCAL under the Apache License 2.0.
 
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 /// Picks the theme, edits palettes and saves them, and sets density, gauges and wallpaper.
 ///
@@ -369,7 +373,7 @@ final class WorkspaceThemesAppletViewController: WorkspaceAppletViewController, 
         let libraryTitle = themePrimaryLabel(style: .headline)
         libraryTitle.text = "Theme Library"
         let librarySubtitle = themeSecondaryLabel(style: .footnote)
-        librarySubtitle.text = "Tap any theme to apply it everywhere and load it into the editor below."
+        librarySubtitle.text = "\(PlatformWords.tap) any theme to apply it everywhere and load it into the editor below."
         themeListStack = UIStackView()
         themeListStack.axis = .vertical
         themeListStack.spacing = 6

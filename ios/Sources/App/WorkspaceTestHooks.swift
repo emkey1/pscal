@@ -5,7 +5,11 @@
 // and licensed to PSCAL under the Apache License 2.0.
 
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 /// A remote control for Workspace, so that it can be tested end to end without touching
 /// the screen. `ios/Tools/workspace_test.py` drives it.
@@ -48,6 +52,7 @@ import UIKit
 ///   motepad-insert <id> <text>     type into that MotePad
 ///   motepad-save <id>              Save
 ///   rotate <landscape|portrait>    turn the device
+///   picture <file>                 on a Mac, a picture of the app's window
 ///   interrupt <tab>                what the app's own Ctrl-C does for that session
 ///   suspend <tab>                  what the app's own Ctrl-Z does for that session
 ///   music-play                     Music's play button
@@ -66,7 +71,12 @@ enum WorkspaceTestHooks {
     private static var installed = false
 
     private static var directory: URL {
+#if os(macOS)
+        // The Mac's is the user's, not the app's.
+        URL(fileURLWithPath: AppPaths.containerRoot).appendingPathComponent("tmp/workspace-test", isDirectory: true)
+#else
         URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("workspace-test", isDirectory: true)
+#endif
     }
 
     static var isEnabled: Bool {
@@ -212,10 +222,23 @@ enum WorkspaceTestHooks {
             }
             runtime.handleTerminalTap()
         case "rotate":
+#if canImport(UIKit)
             guard #available(iOS 16.0, *), let scene = root.view.window?.windowScene else {
                 return ["ok": false, "error": "can't rotate here"]
             }
             scene.requestGeometryUpdate(.iOS(interfaceOrientations: args.first == "landscape" ? .landscapeRight : .portrait))
+#else
+            // The nearest a Mac has: its window made wider and shorter, and put back.
+            guard let window = root.mainWindow else { return ["ok": false, "error": "no window"] }
+            if args.first == "landscape" {
+                let frame = window.frame
+                uprightFrame = frame
+                window.setFrame(CGRect(x: frame.minX, y: frame.minY, width: frame.width * 1.25, height: frame.height * 0.6), display: true)
+            } else if let frame = uprightFrame {
+                uprightFrame = nil
+                window.setFrame(frame, display: true)
+            }
+#endif
         case "interrupt", "suspend":
             guard let text = args.first, let tabID = UInt64(text), manager.tabs.contains(where: { $0.id == tabID }) else {
                 return ["ok": false, "error": "no such tab"]
@@ -329,6 +352,11 @@ enum WorkspaceTestHooks {
                 return ["ok": false, "error": "no MotePad in that window"]
             }
             pad.saveDocument()
+#if os(macOS) && DEBUG
+        case "picture":
+            guard let window = root.mainWindow else { return ["ok": false, "error": "no window"] }
+            MacSelfTest.savePicture(of: window, to: URL(fileURLWithPath: rest))
+#endif
         case "music-play":
             WorkspaceAudioEngine.shared.play()
         case "music-config-change":
@@ -441,6 +469,11 @@ enum WorkspaceTestHooks {
         ]
     }
 
+#if DEBUG
+    /// For a test inside the app.
+    static var state: [String: Any] { dump() }
+#endif
+
     private static func dump() -> [String: Any] {
         let manager = TerminalTabManager.shared
         guard let root = TerminalRootViewController.activeInstance else {
@@ -449,10 +482,10 @@ enum WorkspaceTestHooks {
         var result: [String: Any] = [
             "ok": true,
             "mode": root.workspace == nil ? "tabs" : "workspace",
-            "landscape": root.view.window?.windowScene?.interfaceOrientation.isLandscape ?? false,
+            "landscape": isLandscape(root),
             "selectedId": String(manager.selectedId),
             "tabs": manager.tabs.map(tabDescriptor),
-            "keyInputFocused": root.view.window.flatMap { keyInputFirstResponder(in: $0) }.map { _ in true } ?? false,
+            "keyInputFocused": terminalHasKeyboard(root),
         ]
         guard let workspace = root.workspace else { return result }
         let front = workspace.frontmostWindow()
@@ -492,6 +525,15 @@ enum WorkspaceTestHooks {
         return result
     }
 
+#if canImport(UIKit)
+    private static func isLandscape(_ root: TerminalRootViewController) -> Bool {
+        root.view.window?.windowScene?.interfaceOrientation.isLandscape ?? false
+    }
+
+    private static func terminalHasKeyboard(_ root: TerminalRootViewController) -> Bool {
+        root.view.window.flatMap { keyInputFirstResponder(in: $0) } != nil
+    }
+
     private static func keyInputFirstResponder(in view: UIView) -> TerminalKeyInputView? {
         if let input = view as? TerminalKeyInputView, input.isFirstResponder {
             return input
@@ -503,4 +545,13 @@ enum WorkspaceTestHooks {
         }
         return nil
     }
+#else
+    private static var uprightFrame: CGRect?
+
+    private static func isLandscape(_ root: TerminalRootViewController) -> Bool { uprightFrame != nil }
+
+    private static func terminalHasKeyboard(_ root: TerminalRootViewController) -> Bool {
+        root.mainWindow?.firstResponder is HtermMacContainerView
+    }
+#endif
 }

@@ -4,7 +4,11 @@
 // Ported by its author from iSH-AOK's Workspace (app/WorkspaceViewController.m at
 // 0f75fee1c) and licensed to PSCAL under the Apache License 2.0.
 
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 /// An applet with its own keyboard-input view, which takes first responder back whenever
 /// its window comes to the front: a tap, window cycling or a Desktop switch.
@@ -435,6 +439,10 @@ class WorkspaceAppletViewController: UIViewController {
         trailingLabel.font = .systemFont(ofSize: 12, weight: .regular)
         trailingLabel.textAlignment = .right
         captionLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        captionLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        trailingLabel.numberOfLines = 1
+        trailingLabel.adjustsFontSizeToFitWidth = true
+        trailingLabel.minimumScaleFactor = 0.7
         header.addArrangedSubview(trailingLabel)
         return (header, trailingLabel)
     }

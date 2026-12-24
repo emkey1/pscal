@@ -163,13 +163,11 @@ final class WorkspaceMotePadStore: @unchecked Sendable {
     /// space, or the closest thing there is to it.
     func defaultDirectory(completion: @escaping @MainActor (String) -> Void) {
         queue.async {
-            var directory = "/"
-            if let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
-                let home = documents.appendingPathComponent("home", isDirectory: true)
-                var isDirectory: ObjCBool = false
-                let exists = FileManager.default.fileExists(atPath: home.path, isDirectory: &isDirectory)
-                directory = WorkspaceFileService.shownPath(exists && isDirectory.boolValue ? home.path : documents.path)
-            }
+            let documents = AppPaths.documents
+            let home = documents.appendingPathComponent("home", isDirectory: true)
+            var isDirectory: ObjCBool = false
+            let exists = FileManager.default.fileExists(atPath: home.path, isDirectory: &isDirectory)
+            let directory = WorkspaceFileService.shownPath(exists && isDirectory.boolValue ? home.path : documents.path)
             Self.deliver(directory, to: completion)
         }
     }
@@ -314,8 +312,7 @@ final class WorkspaceMotePadStore: @unchecked Sendable {
     }
 
     private static func draftURL(slot: String) -> URL? {
-        guard let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }
-        let directory = base.appendingPathComponent("MotePadDrafts", isDirectory: true)
+        let directory = AppPaths.applicationSupport.appendingPathComponent("MotePadDrafts", isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         return directory.appendingPathComponent(slot, isDirectory: false)
     }

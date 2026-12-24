@@ -6,7 +6,11 @@
 
 import Foundation
 import QuartzCore
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 /// The shell's side of Workspace, behind smallclue's `ws` command. Two questions a shell
 /// couldn't otherwise ask: "am I under Workspace?" and "will you open this for me?". It's

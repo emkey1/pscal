@@ -826,12 +826,6 @@ struct AppDiagnosticsView: View {
     @State private var copiedReport: Bool = false
     @State private var releasedScrollback: Bool = false
 
-#if canImport(UIKit)
-    private static let press = "Tap"
-#else
-    private static let press = "Click"
-#endif
-
     var body: some View {
 #if canImport(UIKit)
         NavigationView {
@@ -884,7 +878,7 @@ struct AppDiagnosticsView: View {
                         Text("Running diagnostics...")
                     }
                 } else if runner.checks.isEmpty {
-                    Text("\(Self.press) Run Diagnostics to execute the in-app sanity checks.")
+                    Text("\(PlatformWords.tap) Run Diagnostics to execute the in-app sanity checks.")
                         .foregroundColor(.secondary)
                 }
             }

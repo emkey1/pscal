@@ -87,6 +87,7 @@ typealias PlatformFont = NSFont
 // The shared files were written for iOS and say UIColor and UIFont throughout.
 typealias UIColor = NSColor
 typealias UIFont = NSFont
+typealias UIFontDescriptor = NSFontDescriptor
 
 enum PlatformApp {
     static let pageDrawsBackground = true
@@ -152,6 +153,19 @@ extension NSFont {
 }
 #endif
 
+/// What people do to a control, and with what.
+enum PlatformWords {
+#if canImport(UIKit)
+    static let tap = "Tap"
+    static let hold = "Touch and hold"
+    static let system = "iOS"
+#else
+    static let tap = "Click"
+    static let hold = "Right-click"
+    static let system = "macOS"
+#endif
+}
+
 /// Where the app keeps its files. Never ask FileManager for Documents in shared code: in a Mac
 /// app without the sandbox that is the user's own Documents folder.
 enum AppPaths {
@@ -159,6 +173,8 @@ enum AppPaths {
     static let containerRoot = String(cString: PSCALPlatformContainerRoot())
     static let documents = URL(fileURLWithPath: containerRoot, isDirectory: true)
         .appendingPathComponent("Documents", isDirectory: true)
+    static let applicationSupport = URL(fileURLWithPath: containerRoot, isDirectory: true)
+        .appendingPathComponent("Library/Application Support", isDirectory: true)
 }
 
 extension CLAuthorizationStatus {

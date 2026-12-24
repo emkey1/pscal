@@ -4,7 +4,11 @@
 // Ported by its author from iSH-AOK's Workspace (app/WorkspaceViewController.m at
 // 0f75fee1c) and licensed to PSCAL under the Apache License 2.0.
 
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 extension Notification.Name {
     static let workspaceThemeDidChange = Notification.Name("WorkspaceThemeDidChange")
@@ -425,6 +429,10 @@ enum WorkspaceTheme {
         let theme = colors(from: palette)
         let format = UIGraphicsImageRendererFormat.default()
         format.opaque = true
+#if os(macOS)
+        // A wallpaper's size is in pixels, and a Mac's window can have a great many.
+        if wallpaper { format.scale = 1 }
+#endif
         let renderer = UIGraphicsImageRenderer(size: size, format: format)
         return renderer.image { rendererContext in
             let context = rendererContext.cgContext

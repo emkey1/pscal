@@ -363,6 +363,7 @@ private final class WorkspaceAudioPipeline: @unchecked Sendable {
     /// outlives that program. While someone else is playing their category stays, since changing
     /// it would disturb them, and Music mixes in with what they chose.
     private func activateSession() throws {
+#if os(iOS)
         let session = AVAudioSession.sharedInstance()
         if !WorkspaceAudioSessionSharing.isSharedWithOthers {
             if session.category != .playback || session.mode != .default || !session.categoryOptions.isEmpty {
@@ -372,14 +373,17 @@ private final class WorkspaceAudioPipeline: @unchecked Sendable {
             try? session.setPreferredIOBufferDuration(0.046)
         }
         try session.setActive(true)
+#endif
         WorkspaceAudioSessionSharing.musicHoldsSession = true
     }
 
     private func releaseSession() {
         guard WorkspaceAudioSessionSharing.musicHoldsSession else { return }
         WorkspaceAudioSessionSharing.musicHoldsSession = false
+#if os(iOS)
         guard !WorkspaceAudioSessionSharing.isSharedWithOthers else { return }
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+#endif
     }
 
     // MARK: - Loading
@@ -421,7 +425,7 @@ private final class WorkspaceAudioPipeline: @unchecked Sendable {
         do {
             opened = try AVAudioFile(forReading: url, commonFormat: .pcmFormatFloat32, interleaved: false)
         } catch {
-            return refusal("this device can’t read it. It may be damaged, or in a format iOS doesn’t decode.")
+            return refusal("this device can’t read it. It may be damaged, or in a format \(PlatformWords.system) doesn’t decode.")
         }
         // Connecting a format with no rate or channels raises an exception nothing can catch.
         let format = opened.processingFormat
@@ -449,7 +453,7 @@ private final class WorkspaceAudioPipeline: @unchecked Sendable {
         guard inFlightFrames > 0 else {
             file = nil
             hostPath = nil
-            return refusal("this device can’t read it. It may be damaged, or in a format iOS doesn’t decode.")
+            return refusal("this device can’t read it. It may be damaged, or in a format \(PlatformWords.system) doesn’t decode.")
         }
         return .loaded(WorkspaceAudioLoaded(title: metadata.title, artist: metadata.artist, album: metadata.album, duration: duration))
     }
@@ -1159,6 +1163,7 @@ final class WorkspaceAudioEngine {
 
     private func observeNotifications() {
         let center = NotificationCenter.default
+#if os(iOS)
         observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
             let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
             let options = note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt
@@ -1184,6 +1189,7 @@ final class WorkspaceAudioEngine {
                 }
             }
         })
+#endif
         observers.append(center.addObserver(forName: .workspaceEqualizerDidChange, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 let equalizer = WorkspaceAudioEqualizer.shared
@@ -1192,6 +1198,7 @@ final class WorkspaceAudioEngine {
         })
     }
 
+#if os(iOS)
     private func handleInterruption(type: UInt?, options: UInt?) {
         guard let type, let kind = AVAudioSession.InterruptionType(rawValue: type) else { return }
         switch kind {
@@ -1208,6 +1215,7 @@ final class WorkspaceAudioEngine {
             break
         }
     }
+#endif
 
     // MARK: - Now Playing
 

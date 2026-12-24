@@ -4,7 +4,11 @@
 // Ported by its author from iSH-AOK's Workspace (app/WorkspaceViewController.m at
 // 0f75fee1c) and licensed to PSCAL under the Apache License 2.0.
 
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 /// What the status applets read from the system.
 enum WorkspaceSystemInfo {
@@ -116,6 +120,22 @@ enum WorkspaceSystemInfo {
     }
 
     /// What this app's using.
+#if os(macOS)
+    /// What Activity Monitor calls used: the apps' own, the system's, and what's compressed.
+    static func memoryInUse() -> UInt64? {
+        var info = vm_statistics64_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64_data_t>.size / MemoryLayout<integer_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) { pointer in
+            pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                host_statistics64(mach_host_self(), HOST_VM_INFO64, $0, &count)
+            }
+        }
+        guard result == KERN_SUCCESS else { return nil }
+        let apps = UInt64(info.internal_page_count) - min(UInt64(info.purgeable_count), UInt64(info.internal_page_count))
+        return (apps + UInt64(info.wire_count) + UInt64(info.compressor_page_count)) * UInt64(vm_kernel_page_size)
+    }
+#endif
+
     static func memoryFootprint() -> UInt64? {
         var info = task_vm_info_data_t()
         var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
@@ -401,7 +421,12 @@ final class WorkspaceMonitorAppletViewController: WorkspaceAppletViewController,
         setGauge(cpu, ratio: sampleCPURatio(), subtitle: "load")
 
         let physical = ProcessInfo.processInfo.physicalMemory
+#if os(macOS)
+        // The Mac's, as the CPU's load is. The app's own share of it rounds to nothing.
+        let footprint = WorkspaceSystemInfo.memoryInUse()
+#else
         let footprint = WorkspaceSystemInfo.memoryFootprint()
+#endif
         let memoryRatio = (footprint != nil && physical > 0) ? Double(footprint ?? 0) / Double(physical) : nil
         setGauge(memory, ratio: memoryRatio, subtitle: "in use")
 

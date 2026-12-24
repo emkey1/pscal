@@ -4,7 +4,11 @@
 // Ported by its author from iSH-AOK's Workspace (app/WorkspaceViewController.m at
 // 0f75fee1c) and licensed to PSCAL under the Apache License 2.0.
 
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 // Where the app's disk has gone, ncdu-style: every place the app keeps data, largest first,
 // and inside each the directories and files that make it up. A list that stopped at one total

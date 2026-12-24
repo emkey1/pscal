@@ -5,7 +5,11 @@
 // 0f75fee1c) and licensed to PSCAL under the Apache License 2.0.
 
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 /// What a session's view needs to know about where it is shown.
 @MainActor

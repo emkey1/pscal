@@ -356,11 +356,8 @@ final class WorkspaceFileService: @unchecked Sendable {
     /// The app's own folders and anything above them can't be removed, whatever the path says.
     private static func isProtected(host: String) -> Bool {
         let path = (host as NSString).standardizingPath
-        var protected = [NSHomeDirectory()]
-        if let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
-            protected.append(documents.path)
-            protected.append(documents.appendingPathComponent("home", isDirectory: true).path)
-        }
+        let protected = [NSHomeDirectory(), AppPaths.containerRoot, AppPaths.documents.path,
+                         AppPaths.documents.appendingPathComponent("home", isDirectory: true).path]
         return path == "/" || protected.contains { ($0 as NSString).standardizingPath.hasPrefix(path + "/") || ($0 as NSString).standardizingPath == path }
     }
 

@@ -4,7 +4,11 @@
 // Ported by its author from iSH-AOK's Workspace (app/WorkspaceFileManager.m at 0f75fee1c) and
 // licensed to PSCAL under the Apache License 2.0.
 
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 /// Which applet shows a path, going by its name. A known-binary type has no route rather than
 /// a guess, and neither has anything that isn't a file or a folder.
@@ -141,8 +145,7 @@ private enum WorkspaceFileManagerWork {
 
     /// The fixed places first, home at the front, then what's been mounted.
     static func places() -> [WorkspaceFilePlace] {
-        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?.path
-            ?? (NSHomeDirectory() as NSString).appendingPathComponent("Documents")
+        let documents = AppPaths.documents.path
         // Until the runtime has started, HOME is still the system's, the app's container.
         var hostHome = (documents as NSString).appendingPathComponent("home")
         if let value = getenv("HOME") {
