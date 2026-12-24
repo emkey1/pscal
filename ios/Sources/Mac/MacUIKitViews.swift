@@ -467,6 +467,21 @@ class UIView: NSView {
         return super.hitTest(point)
     }
 
+    /// The mouse goes to gestures and controls, as touches do. What neither took ends here: AppKit
+    /// would hand it on, and a press on a window's title bar began a selection in the terminal
+    /// behind that window.
+    override func mouseDown(with event: NSEvent) {}
+    override func mouseDragged(with event: NSEvent) {}
+    override func mouseUp(with event: NSEvent) {}
+    override func rightMouseDown(with event: NSEvent) {
+        for view in sequence(first: self as NSView, next: \.superview) {
+            guard let menu = view.menu(for: event) else { continue }
+            return NSMenu.popUpContextMenu(menu, with: event, for: view)
+        }
+    }
+    override func rightMouseUp(with event: NSEvent) {}
+    override func scrollWheel(with event: NSEvent) { superview?.scrollWheel(with: event) }
+
     var keyCommands: [UIKeyCommand]? { nil }
     var canBecomeFirstResponder: Bool { false }
     override var acceptsFirstResponder: Bool { canBecomeFirstResponder }

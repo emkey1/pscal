@@ -26,6 +26,7 @@ desk drag workspace.window.resize 60 41
 desk changed front.frame.2 60
 desk changed front.frame.3 41
 desk changed front.frame.0 0
+desk unselected
 desk shot two
 desk double workspace.window.2@0.3,12
 desk is front.zoomed true

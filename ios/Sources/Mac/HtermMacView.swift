@@ -134,6 +134,8 @@ final class HtermMacContainerView: NSView, HtermTerminalDisplay {
 
     func update(from view: HtermTerminalView) {
         layer?.backgroundColor = view.backgroundColor.cgColor
+        // Where the page hasn't drawn yet, as beside it while its window grows.
+        controller.webView.underPageBackgroundColor = view.backgroundColor
 
         inputCallback = view.onInput
         pasteCallback = view.onPaste

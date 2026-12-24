@@ -18,10 +18,12 @@
 //                                   \n in VALUE is a new line
 //   desk note KEY                   remembers a number
 //   desk changed KEY BY             it is BY more than it was then, give or take 2
+//   desk unselected                 no terminal on the screen has text selected
 //   desk shot NAME                  a picture of the window, and of a sheet or popover as NAME-over
 
 #if DEBUG
 import AppKit
+import WebKit
 
 extension MacSelfTest {
     private static var openMenu: NSMenu?
@@ -85,6 +87,18 @@ extension MacSelfTest {
             func change() -> Double { (Double(state(bits[0])) ?? .infinity) - before }
             await waitUntil { abs(change() - by) <= 2 }
             check(abs(change() - by) <= 2, "desk \(line), by \(change())")
+        case "unselected":
+            // No terminal on the screen has text selected.
+            func pages(_ view: NSView?) -> [WKWebView] {
+                guard let view else { return [] }
+                return (view as? WKWebView).map { [$0] } ?? view.subviews.flatMap(pages)
+            }
+            var found: [String] = []
+            for page in pages(deskWindow?.contentView) {
+                let text = try? await page.evaluateJavaScript("String(getSelection())") as? String
+                if let text, !text.isEmpty { found.append(text) }
+            }
+            check(found.isEmpty, "desk unselected, found \(found)")
         case "shot":
             if let window = deskWindow, let folder {
                 savePicture(of: window, to: folder.appendingPathComponent(argument + ".png"))

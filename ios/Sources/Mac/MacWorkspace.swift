@@ -29,14 +29,6 @@ final class TerminalRootViewController: UIViewController, ObservableObject {
         }
     }
 
-    /// What no view of Workspace's took ends here. SwiftUI, next in line, would hand it to a
-    /// terminal under the window that was clicked.
-    override func mouseDown(with event: NSEvent) {}
-    override func mouseDragged(with event: NSEvent) {}
-    override func mouseUp(with event: NSEvent) {}
-    override func rightMouseDown(with event: NSEvent) {}
-    override func rightMouseUp(with event: NSEvent) {}
-
     /// Workspace is another way of showing the same sessions, so moving between it and the
     /// tab bar ends nothing.
     func enterWorkspace() {
