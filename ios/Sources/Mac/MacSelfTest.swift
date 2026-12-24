@@ -48,6 +48,7 @@
 //   explorer interrupt      Ctrl-C there, which ends it
 //   explorer stop           puts the running program away; close closes the window
 //   explorer local OP NAME  an instruction OP uses the variable NAME
+//   desk ...       works Workspace, see MacSelfTestWorkspace
 //   quit
 
 #if DEBUG
@@ -56,7 +57,7 @@ import WebKit
 
 @MainActor
 enum MacSelfTest {
-    private static var folder: URL?
+    static var folder: URL?
     private static var failures = 0
     private(set) static var pickedFolder: URL?
 #if PSCAL_MAC_HOST_SHELL
@@ -210,6 +211,8 @@ enum MacSelfTest {
             await shoot(argument)
         case "menu":
             menu(argument)
+        case "desk":
+            await desk(argument)
         case "resize":
             let size = argument.split(separator: " ").compactMap { Double($0) }
             if size.count == 2 { window?.setContentSize(NSSize(width: size[0], height: size[1])) }
@@ -488,7 +491,7 @@ enum MacSelfTest {
         }
     }
 
-    private static func pause(_ seconds: Double) async {
+    static func pause(_ seconds: Double) async {
         try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
     }
 
@@ -632,7 +635,7 @@ enum MacSelfTest {
         }.joined(separator: ", ")
     }
 
-    private static func check(_ good: Bool, _ what: String) {
+    static func check(_ good: Bool, _ what: String) {
         if !good { failures += 1 }
         log((good ? "ok: " : "FAIL: ") + what)
     }
@@ -684,13 +687,18 @@ enum MacSelfTest {
     /// Behind a locked screen WebKit lets go of the terminal's page after a few seconds, and it's
     /// missing here; `shot` also takes the page's own picture, which isn't.
     private static func capture(_ window: NSWindow?, as name: String) -> CGImage? {
+        guard let folder, let window else { return nil }
+        return savePicture(of: window, to: folder.appendingPathComponent(name + ".png"))
+    }
+
+    @discardableResult
+    static func savePicture(of window: NSWindow, to file: URL) -> CGImage? {
         typealias Capture = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
-        guard let folder, let window,
-              let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"),
+        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"),
               let image = unsafeBitCast(symbol, to: Capture.self)(.null, 8, UInt32(window.windowNumber), 1)?.takeRetainedValue()
         else { return nil }
         try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?
-            .write(to: folder.appendingPathComponent(name + ".png"))
+            .write(to: file)
         return image
     }
 

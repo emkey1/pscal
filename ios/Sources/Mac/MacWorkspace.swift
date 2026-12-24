@@ -1,0 +1,111 @@
+// Copyright 2026 Mike Miller
+// SPDX-License-Identifier: Apache-2.0
+//
+// What the main window holds: the tab bar, or Workspace. The iOS app's is a file of the same
+// class, in TerminalRootViewController.
+
+import SwiftUI
+
+@MainActor
+final class TerminalRootViewController: UIViewController, ObservableObject {
+    static let shared = TerminalRootViewController()
+    static var activeInstance: TerminalRootViewController? { shared }
+
+    @Published private(set) var workspace: WorkspaceViewController?
+    /// For a turn after Workspace has gone. Its terminals are still leaving, and a session can
+    /// only be in one place.
+    @Published private(set) var isLeaving = false
+    /// The main window, whichever of the two it shows.
+    fileprivate(set) weak var mainWindow: NSWindow?
+    private var hasStarted = false
+
+    /// Once the window is there.
+    func start() {
+        guard !hasStarted else { return }
+        hasStarted = true
+        WorkspaceTestHooks.installIfEnabled()
+        if ProcessInfo.processInfo.environment["PSCALI_WORKSPACE_START"] == "1" || WorkspaceSettings.opensAtLaunch {
+            enterWorkspace()
+        }
+    }
+
+    /// What no view of Workspace's took ends here. SwiftUI, next in line, would hand it to a
+    /// terminal under the window that was clicked.
+    override func mouseDown(with event: NSEvent) {}
+    override func mouseDragged(with event: NSEvent) {}
+    override func mouseUp(with event: NSEvent) {}
+    override func rightMouseDown(with event: NSEvent) {}
+    override func rightMouseUp(with event: NSEvent) {}
+
+    /// Workspace is another way of showing the same sessions, so moving between it and the
+    /// tab bar ends nothing.
+    func enterWorkspace() {
+        guard workspace == nil, !isLeaving else { return }
+        let controller = WorkspaceViewController()
+        controller.leaveHandler = { [weak self] in
+            self?.leaveWorkspace()
+        }
+        addChild(controller)
+        view.fill(with: controller.view)
+        controller.didMove(toParent: self)
+        MacUIKitEvents.keyRouter = controller
+        TerminalTabManager.shared.keyRouter = controller
+        workspace = controller
+    }
+
+    func leaveWorkspace() {
+        guard let controller = workspace else { return }
+        MacUIKitEvents.keyRouter = nil
+        TerminalTabManager.shared.keyRouter = nil
+        controller.tearDownWindows()
+        controller.willMove(toParent: nil)
+        controller.view.removeFromSuperview()
+        controller.removeFromParent()
+        isLeaving = true
+        workspace = nil
+        DispatchQueue.main.async {
+            self.isLeaving = false
+            NotificationCenter.default.post(name: .terminalInputFocusRequested, object: nil)
+        }
+    }
+}
+
+struct MacRootView: View {
+    @ObservedObject private var root = TerminalRootViewController.shared
+
+    var body: some View {
+        Group {
+            if root.workspace != nil {
+                WorkspaceSurface()
+            } else if root.isLeaving {
+                Color.clear
+            } else {
+                TerminalTabsRootView()
+            }
+        }
+        .background(MainWindowReader())
+        .onAppear { root.start() }
+    }
+}
+
+private struct MainWindowReader: NSViewRepresentable {
+    private final class Reader: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let window { TerminalRootViewController.shared.mainWindow = window }
+        }
+    }
+
+    func makeNSView(context: Context) -> NSView { Reader() }
+    func updateNSView(_ view: NSView, context: Context) {}
+}
+
+private struct WorkspaceSurface: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        let view: UIView = TerminalRootViewController.shared.view
+        view.translatesAutoresizingMaskIntoConstraints = true
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {}
+}

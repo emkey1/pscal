@@ -103,6 +103,7 @@
 		6D0C00333FFAA00000AAA001 /* EditorMacView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D0C000C3FFAA00000AAA001 /* EditorMacView.swift */; };
 		6D0C00343FFAA00000AAA001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 6D0C000D3FFAA00000AAA001 /* Assets.xcassets */; };
 		6D0C10023FFAA00000AAA001 /* MacSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D0C10013FFAA00000AAA001 /* MacSelfTest.swift */; };
+		6D0C01713FFAA00000AAA001 /* MacSelfTestWorkspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D0C01703FFAA00000AAA001 /* MacSelfTestWorkspace.swift */; };
 		6D0C01013FFAA00000AAA001 /* main.c in Sources */ = {isa = PBXBuildFile; fileRef = 6D0C01023FFAA00000AAA001 /* main.c */; };
 		6D0C01033FFAA00000AAA001 /* pscal-host-shell in Embed Host Shell Launcher */ = {isa = PBXBuildFile; fileRef = 6D0C01043FFAA00000AAA001 /* pscal-host-shell */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		6A0D10123A00000100ABC001 /* LicencesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A0D10113A00000100ABC001 /* LicencesView.swift */; };
@@ -112,6 +113,37 @@
 		6D0C01353FFAA00000AAA001 /* CodeExplorerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D0C01343FFAA00000AAA001 /* CodeExplorerView.swift */; };
 		6D0C01373FFAA00000AAA001 /* CodeExplorerRun.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D0C01363FFAA00000AAA001 /* CodeExplorerRun.swift */; };
 		6D0C01213FFAA00000AAA001 /* MacSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D0C01203FFAA00000AAA001 /* MacSettings.swift */; };
+		6D0C01403FFAA00000AAA001 /* WorkspaceBrowserApplet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FFFD2263FFAA00000AAA001 /* WorkspaceBrowserApplet.swift */; };
+		6D0C01413FFAA00000AAA001 /* WorkspaceVideoPlayerApplet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FFFD2283FFAA00000AAA001 /* WorkspaceVideoPlayerApplet.swift */; };
+		6D0C01423FFAA00000AAA001 /* WorkspaceMusicApplet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FFFD22A3FFAA00000AAA001 /* WorkspaceMusicApplet.swift */; };
+		6D0C01433FFAA00000AAA001 /* WorkspaceAudioEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FFFD22C3FFAA00000AAA001 /* WorkspaceAudioEngine.swift */; };
+		6D0C01443FFAA00000AAA001 /* WorkspaceAudioLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FFFD22E3FFAA00000AAA001 /* WorkspaceAudioLibrary.swift */; };
+		6D0C01453FFAA00000AAA001 /* WorkspaceEqualizerApplet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FFFD2303FFAA00000AAA001 /* WorkspaceEqualizerApplet.swift */; };
+		6D0C01463FFAA00000AAA001 /* WorkspaceFileService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FFFD2183FFAA00000AAA001 /* WorkspaceFileService.swift */; };
+		6D0C01473FFAA00000AAA001 /* WorkspaceFileManagerApplet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FFFD21A3FFAA00000AAA001 /* WorkspaceFileManagerApplet.swift */; };
+		6D0C01483FFAA00000AAA001 /* WorkspaceMotePadApplet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FFFD21C3FFAA00000AAA001 /* WorkspaceMotePadApplet.swift */; };
+		6D0C01493FFAA00000AAA001 /* WorkspaceMotePadStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FFFD21E3FFAA00000AAA001 /* WorkspaceMotePadStore.swift */; };
+		6D0C014A3FFAA00000AAA001 /* WorkspaceMarkdownApplet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FFFD2203FFAA00000AAA001 /* WorkspaceMarkdownApplet.swift */; };
+		6D0C014B3FFAA00000AAA001 /* WorkspaceImageViewerApplet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FFFD2223FFAA00000AAA001 /* WorkspaceImageViewerApplet.swift */; };
+		6D0C014C3FFAA00000AAA001 /* WorkspaceStorageApplet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FFFD2243FFAA00000AAA001 /* WorkspaceStorageApplet.swift */; };
+		6D0C014D3FFAA00000AAA001 /* WorkspaceBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FFFD2163FFAA00000AAA001 /* WorkspaceBridge.swift */; };
+		6D0C014E3FFAA00000AAA001 /* WorkspaceTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FFFD20A3FFAA00000AAA001 /* WorkspaceTheme.swift */; };
+		6D0C014F3FFAA00000AAA001 /* WorkspaceAppletKit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FFFD20C3FFAA00000AAA001 /* WorkspaceAppletKit.swift */; };
+		6D0C01503FFAA00000AAA001 /* WorkspaceStatusApplets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FFFD20E3FFAA00000AAA001 /* WorkspaceStatusApplets.swift */; };
+		6D0C01513FFAA00000AAA001 /* WorkspaceToolApplets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FFFD2103FFAA00000AAA001 /* WorkspaceToolApplets.swift */; };
+		6D0C01523FFAA00000AAA001 /* WorkspaceLauncherApplet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FFFD2123FFAA00000AAA001 /* WorkspaceLauncherApplet.swift */; };
+		6D0C01533FFAA00000AAA001 /* WorkspaceThemesApplet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FFFD2143FFAA00000AAA001 /* WorkspaceThemesApplet.swift */; };
+		6D0C01543FFAA00000AAA001 /* WorkspaceApplets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FFFD2083FFAA00000AAA001 /* WorkspaceApplets.swift */; };
+		6D0C01553FFAA00000AAA001 /* WorkspaceWindowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FFFD2003FFAA00000AAA001 /* WorkspaceWindowView.swift */; };
+		6D0C01563FFAA00000AAA001 /* WorkspaceTerminalTabs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FFFD2023FFAA00000AAA001 /* WorkspaceTerminalTabs.swift */; };
+		6D0C01573FFAA00000AAA001 /* WorkspaceViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FFFD2043FFAA00000AAA001 /* WorkspaceViewController.swift */; };
+		6D0C01583FFAA00000AAA001 /* WorkspaceTestHooks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FFFD2063FFAA00000AAA001 /* WorkspaceTestHooks.swift */; };
+		6D0C015A3FFAA00000AAA001 /* MacUIKitViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D0C01593FFAA00000AAA001 /* MacUIKitViews.swift */; };
+		6D0C015C3FFAA00000AAA001 /* MacUIKitControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D0C015B3FFAA00000AAA001 /* MacUIKitControls.swift */; };
+		6D0C015E3FFAA00000AAA001 /* MacUIKitTables.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D0C015D3FFAA00000AAA001 /* MacUIKitTables.swift */; };
+		6D0C01603FFAA00000AAA001 /* MacUIKitControllers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D0C015F3FFAA00000AAA001 /* MacUIKitControllers.swift */; };
+		6D0C01623FFAA00000AAA001 /* MacUIKitEvents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D0C01613FFAA00000AAA001 /* MacUIKitEvents.swift */; };
+		6D0C01643FFAA00000AAA001 /* MacWorkspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D0C01633FFAA00000AAA001 /* MacWorkspace.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -234,6 +266,7 @@
 		6D0C000F3FFAA00000AAA001 /* PscalMac.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "PscalMac.entitlements"; sourceTree = "<group>"; };
 		6D0C00113FFAA00000AAA001 /* PSCAL.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PSCAL.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		6D0C10013FFAA00000AAA001 /* MacSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MacSelfTest.swift"; sourceTree = "<group>"; };
+		6D0C01703FFAA00000AAA001 /* MacSelfTestWorkspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacSelfTestWorkspace.swift; sourceTree = "<group>"; };
 		6D0C01023FFAA00000AAA001 /* main.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = main.c; path = HostShellLauncher/main.c; sourceTree = SOURCE_ROOT; };
 		6D0C01043FFAA00000AAA001 /* pscal-host-shell */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = "pscal-host-shell"; sourceTree = BUILT_PRODUCTS_DIR; };
 		6D0C01303FFAA00000AAA001 /* CodeExplorerWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodeExplorerWindow.swift; sourceTree = "<group>"; };
@@ -241,6 +274,12 @@
 		6D0C01343FFAA00000AAA001 /* CodeExplorerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodeExplorerView.swift; sourceTree = "<group>"; };
 		6D0C01363FFAA00000AAA001 /* CodeExplorerRun.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodeExplorerRun.swift; sourceTree = "<group>"; };
 		6D0C01203FFAA00000AAA001 /* MacSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MacSettings.swift"; sourceTree = "<group>"; };
+		6D0C01593FFAA00000AAA001 /* MacUIKitViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacUIKitViews.swift; sourceTree = "<group>"; };
+		6D0C015B3FFAA00000AAA001 /* MacUIKitControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacUIKitControls.swift; sourceTree = "<group>"; };
+		6D0C015D3FFAA00000AAA001 /* MacUIKitTables.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacUIKitTables.swift; sourceTree = "<group>"; };
+		6D0C015F3FFAA00000AAA001 /* MacUIKitControllers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacUIKitControllers.swift; sourceTree = "<group>"; };
+		6D0C01613FFAA00000AAA001 /* MacUIKitEvents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacUIKitEvents.swift; sourceTree = "<group>"; };
+		6D0C01633FFAA00000AAA001 /* MacWorkspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacWorkspace.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -411,7 +450,14 @@
 				6D0C000B3FFAA00000AAA001 /* TerminalKeyEncoder.swift */,
 				6D0C000C3FFAA00000AAA001 /* EditorMacView.swift */,
 				6D0C10013FFAA00000AAA001 /* MacSelfTest.swift */,
+				6D0C01703FFAA00000AAA001 /* MacSelfTestWorkspace.swift */,
 				6D0C01203FFAA00000AAA001 /* MacSettings.swift */,
+				6D0C01593FFAA00000AAA001 /* MacUIKitViews.swift */,
+				6D0C015B3FFAA00000AAA001 /* MacUIKitControls.swift */,
+				6D0C015D3FFAA00000AAA001 /* MacUIKitTables.swift */,
+				6D0C015F3FFAA00000AAA001 /* MacUIKitControllers.swift */,
+				6D0C01613FFAA00000AAA001 /* MacUIKitEvents.swift */,
+				6D0C01633FFAA00000AAA001 /* MacWorkspace.swift */,
 				6D0C01303FFAA00000AAA001 /* CodeExplorerWindow.swift */,
 				6D0C000D3FFAA00000AAA001 /* Assets.xcassets */,
 				6D0C000E3FFAA00000AAA001 /* Info.plist */,
@@ -739,7 +785,39 @@
 				6D0C00323FFAA00000AAA001 /* TerminalKeyEncoder.swift in Sources */,
 				6D0C00333FFAA00000AAA001 /* EditorMacView.swift in Sources */,
 				6D0C10023FFAA00000AAA001 /* MacSelfTest.swift in Sources */,
+				6D0C01713FFAA00000AAA001 /* MacSelfTestWorkspace.swift in Sources */,
 				6D0C01213FFAA00000AAA001 /* MacSettings.swift in Sources */,
+				6D0C01403FFAA00000AAA001 /* WorkspaceBrowserApplet.swift in Sources */,
+				6D0C01413FFAA00000AAA001 /* WorkspaceVideoPlayerApplet.swift in Sources */,
+				6D0C01423FFAA00000AAA001 /* WorkspaceMusicApplet.swift in Sources */,
+				6D0C01433FFAA00000AAA001 /* WorkspaceAudioEngine.swift in Sources */,
+				6D0C01443FFAA00000AAA001 /* WorkspaceAudioLibrary.swift in Sources */,
+				6D0C01453FFAA00000AAA001 /* WorkspaceEqualizerApplet.swift in Sources */,
+				6D0C01463FFAA00000AAA001 /* WorkspaceFileService.swift in Sources */,
+				6D0C01473FFAA00000AAA001 /* WorkspaceFileManagerApplet.swift in Sources */,
+				6D0C01483FFAA00000AAA001 /* WorkspaceMotePadApplet.swift in Sources */,
+				6D0C01493FFAA00000AAA001 /* WorkspaceMotePadStore.swift in Sources */,
+				6D0C014A3FFAA00000AAA001 /* WorkspaceMarkdownApplet.swift in Sources */,
+				6D0C014B3FFAA00000AAA001 /* WorkspaceImageViewerApplet.swift in Sources */,
+				6D0C014C3FFAA00000AAA001 /* WorkspaceStorageApplet.swift in Sources */,
+				6D0C014D3FFAA00000AAA001 /* WorkspaceBridge.swift in Sources */,
+				6D0C014E3FFAA00000AAA001 /* WorkspaceTheme.swift in Sources */,
+				6D0C014F3FFAA00000AAA001 /* WorkspaceAppletKit.swift in Sources */,
+				6D0C01503FFAA00000AAA001 /* WorkspaceStatusApplets.swift in Sources */,
+				6D0C01513FFAA00000AAA001 /* WorkspaceToolApplets.swift in Sources */,
+				6D0C01523FFAA00000AAA001 /* WorkspaceLauncherApplet.swift in Sources */,
+				6D0C01533FFAA00000AAA001 /* WorkspaceThemesApplet.swift in Sources */,
+				6D0C01543FFAA00000AAA001 /* WorkspaceApplets.swift in Sources */,
+				6D0C01553FFAA00000AAA001 /* WorkspaceWindowView.swift in Sources */,
+				6D0C01563FFAA00000AAA001 /* WorkspaceTerminalTabs.swift in Sources */,
+				6D0C01573FFAA00000AAA001 /* WorkspaceViewController.swift in Sources */,
+				6D0C01583FFAA00000AAA001 /* WorkspaceTestHooks.swift in Sources */,
+				6D0C015A3FFAA00000AAA001 /* MacUIKitViews.swift in Sources */,
+				6D0C015C3FFAA00000AAA001 /* MacUIKitControls.swift in Sources */,
+				6D0C015E3FFAA00000AAA001 /* MacUIKitTables.swift in Sources */,
+				6D0C01603FFAA00000AAA001 /* MacUIKitControllers.swift in Sources */,
+				6D0C01623FFAA00000AAA001 /* MacUIKitEvents.swift in Sources */,
+				6D0C01643FFAA00000AAA001 /* MacWorkspace.swift in Sources */,
 				6D0C01373FFAA00000AAA001 /* CodeExplorerRun.swift in Sources */,
 				6D0C01353FFAA00000AAA001 /* CodeExplorerView.swift in Sources */,
 				6D0C01333FFAA00000AAA001 /* CodeExplorerModel.swift in Sources */,

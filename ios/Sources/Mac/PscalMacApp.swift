@@ -7,11 +7,12 @@ import SwiftUI
 @main
 struct PscalMacApp: App {
     @NSApplicationDelegateAdaptor(PscalMacAppDelegate.self) private var appDelegate
+    @ObservedObject private var root = TerminalRootViewController.shared
 
     var body: some Scene {
         // One window: the runtime has one first tab, and a second window would show it twice.
         Window("PSCAL", id: "main") {
-            TerminalTabsRootView()
+            MacRootView()
                 .frame(minWidth: 480, minHeight: 320)
         }
         .defaultSize(width: 960, height: 640)
@@ -21,7 +22,7 @@ struct PscalMacApp: App {
                     .keyboardShortcut(",")
             }
             CommandGroup(replacing: .newItem) {
-                Button("New Tab") { _ = TerminalTabManager.shared.openShellTab() }
+                Button("New Tab") { inWorkspace("t") ?? { _ = TerminalTabManager.shared.openShellTab() }() }
                     .keyboardShortcut("t")
 #if PSCAL_MAC_HOST_SHELL
                 Button("New Mac Shell Tab") { TerminalTabManager.shared.openHostShellTab() }
@@ -39,11 +40,15 @@ struct PscalMacApp: App {
                     .keyboardShortcut("f")
             }
             CommandGroup(before: .toolbar) {
-                Button("Bigger") { changeFontSize(by: 1) }
+                Toggle("Workspace", isOn: Binding(get: { root.workspace != nil },
+                                                  set: { $0 ? root.enterWorkspace() : root.leaveWorkspace() }))
+                .keyboardShortcut("w", modifiers: [.command, .control])
+                Divider()
+                Button("Bigger") { inWorkspace("+") ?? changeFontSize(by: 1) }
                     .keyboardShortcut("+")
-                Button("Smaller") { changeFontSize(by: -1) }
+                Button("Smaller") { inWorkspace("-") ?? changeFontSize(by: -1) }
                     .keyboardShortcut("-")
-                Button("Default Size") { appearance.updatePointSize(14) }
+                Button("Default Size") { inWorkspace("0") ?? appearance.updatePointSize(14) }
                     .keyboardShortcut("0")
                 Divider()
                 Button("Scroll to Top") { page(.scrollToTop) }
@@ -75,12 +80,12 @@ struct PscalMacApp: App {
                 Link("PSCAL on GitHub", destination: URL(string: "https://github.com/emkey1/pscal")!)
             }
             CommandGroup(before: .windowList) {
-                Button("Show Next Tab") { TerminalTabManager.shared.selectTab(offset: 1) }
+                Button("Show Next Tab") { inWorkspace("]", shift: true) ?? TerminalTabManager.shared.selectTab(offset: 1) }
                     .keyboardShortcut("]", modifiers: [.command, .shift])
-                Button("Show Previous Tab") { TerminalTabManager.shared.selectTab(offset: -1) }
+                Button("Show Previous Tab") { inWorkspace("[", shift: true) ?? TerminalTabManager.shared.selectTab(offset: -1) }
                     .keyboardShortcut("[", modifiers: [.command, .shift])
                 ForEach(1..<10) { number in
-                    Button("Tab \(number)") { TerminalTabManager.shared.selectTab(number: number) }
+                    Button("Tab \(number)") { inWorkspace(String(number)) ?? TerminalTabManager.shared.selectTab(number: number) }
                         .keyboardShortcut(KeyEquivalent(Character(String(number))))
                 }
                 Divider()
@@ -94,9 +99,15 @@ struct PscalMacApp: App {
         appearance.updatePointSize(appearance.pointSize + points)
     }
 
+    /// Workspace's own meaning for a command, or nil for the tab bar's.
+    private func inWorkspace(_ key: String, shift: Bool = false) -> Void? {
+        MacUIKitEvents.sendCommand(key, shift: shift) ? () : nil
+    }
+
     /// Command-W in Settings or a program's window closes that window.
     private func closeTabOrWindow() {
-        if let front = NSApp.keyWindow, front !== PscalMacAppDelegate.terminalInFront?.window {
+        if MacUIKitEvents.sendCommand("w") { return }
+        if let front = NSApp.keyWindow, front !== TerminalRootViewController.shared.viewIfLoaded?.window, front !== PscalMacAppDelegate.terminalInFront?.window {
             front.performClose(nil)
         } else {
             TerminalTabManager.shared.closeSelectedTab()
@@ -141,6 +152,10 @@ final class PscalMacAppDelegate: NSObject, NSApplicationDelegate {
     @MainActor @objc private func programWindowClosed() {
         Self.terminalInFront?.window?.makeKeyAndOrderFront(nil)
         Self.terminalInFront?.requestKeyboardFocus()
+    }
+
+    @MainActor func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        UIApplication.shared.prepareToQuit()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }

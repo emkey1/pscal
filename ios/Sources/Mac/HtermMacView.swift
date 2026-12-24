@@ -153,6 +153,13 @@ final class HtermMacContainerView: NSView, HtermTerminalDisplay {
         if changed {
             refreshPageFocus()
             showWebView()
+            // Workspace shows several terminals, and the active one has the keyboard.
+            if isActive && onScreen {
+                requestKeyboardFocus()
+            } else {
+                focusWaiting = false
+                if window?.firstResponder === self { window?.makeFirstResponder(nil) }
+            }
         }
         markedLabel.font = view.font
         markedLabel.textColor = view.foregroundColor
@@ -168,7 +175,12 @@ final class HtermMacContainerView: NSView, HtermTerminalDisplay {
     // MARK: Showing the web view
 
     private func showWebView() {
-        guard onScreen, window != nil else { return }
+        guard window != nil else { return }
+        guard onScreen else {
+            // A page nobody sees needn't draw.
+            if controller.webView.superview === self { controller.webView.removeFromSuperview() }
+            return
+        }
         controller.bindDisplay(self)
         let web = controller.webView
         if web.superview !== self {
