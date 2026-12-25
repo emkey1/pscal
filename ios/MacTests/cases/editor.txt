@@ -24,7 +24,7 @@ wait 0.6
 shot v1grown
 type :wq
 key return
-# Not the prompt's ⚡, which is in the text too. vi drops what is typed as it ends.
+# Not the prompt's ⚡, which is in the text too.
 until 5 out-1
 wait 0.3
 type clear; wc -l < v1.txt | sed 's/^ */lines:/'; cat v1.txt

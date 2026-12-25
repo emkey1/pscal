@@ -61,6 +61,7 @@ import AppKit
 ///   theme <identifier>             choose a theme
 ///   gauge <ring|bar>               choose the gauge style
 ///   density <0..1>                 set the density
+///   mount-label <path>             the label `mount -p` writes in /etc/fstab for a folder, in "label"
 ///   run-shortcut <command>         what tapping a Launcher shortcut does
 ///   add-shortcut <name> <command>  add a Launcher shortcut at the top level (command may be empty)
 ///
@@ -296,6 +297,12 @@ enum WorkspaceTestHooks {
         case "density":
             guard let text = args.first, let value = Double(text) else { return ["ok": false, "error": "usage: density <0..1>"] }
             WorkspaceTheme.density = CGFloat(value)
+        case "mount-label":
+            guard let label = rest.withCString({ pscalRuntimeMountSourceLabel($0) }) else {
+                return ["ok": false, "error": "no label"]
+            }
+            defer { free(label) }
+            return ["ok": true, "label": String(cString: label)]
         case "run-shortcut":
             guard let workspace else { return ["ok": false, "error": "not in Workspace"] }
             workspace.runLauncherShortcut(command: decode(rest), title: nil)

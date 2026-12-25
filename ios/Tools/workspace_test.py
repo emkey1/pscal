@@ -399,8 +399,12 @@ def run_tests(app, results):
     time.sleep(1.5)
     small = size_of(app, other_tab, "wt_other.small")
     app.send("frame", "%d 0.05 0.1 0.9 0.5" % other_win)
-    time.sleep(1.5)
-    large = size_of(app, other_tab, "wt_other.large")
+    # Up to a few seconds on a busy host.
+    for _ in range(5):
+        time.sleep(1.5)
+        large = size_of(app, other_tab, "wt_other.large")
+        if small and large and large[1] > small[1]:
+            break
     results.check("resizing a window resizes its terminal", small and large and large[1] > small[1], (small, large))
     root_size2 = size_of(app, root_tab, "wt_root.size2")
     results.check("the other terminal keeps its size", root_size == root_size2, (root_size, root_size2))
@@ -1105,6 +1109,17 @@ def run_file_tests(app, results):
     app.send("save-arrangement")
     wait_for(app, lambda d: d.get("saved"))
     app.send("opens-at-launch", "1")
+    # A folder outside the app's Documents, mounted with -p: /etc/fstab has only a label for it.
+    outside = os.path.join(app.data, "Library", "wt_outside")
+    os.makedirs(outside, exist_ok=True)
+    os.makedirs(os.path.join(app.home, "wt_kept"), exist_ok=True)
+    with open(os.path.join(outside, "held.txt"), "w") as handle:
+        handle.write("held\n")
+    label = (app.send("mount-label", outside) or {}).get("label", "")
+    results.check("a folder outside gets a label", label.startswith("UUID="), label)
+    fstab = os.path.join(app.data, "Documents", "etc", "fstab")
+    with open(fstab, "a") as handle:
+        handle.write("%s /home/wt_kept bind rw 0 0\n" % label)
     app.terminate()
     time.sleep(2)
     app.launch()
@@ -1122,6 +1137,11 @@ def run_file_tests(app, results):
             state = wait_applet(app, window["id"], lambda s: not s["loading"] and s["path"] == shown)
             results.check("its folder resolves at launch", state and "plain.txt" in state["names"], state)
     app.screenshot("after-file-relaunch")
+    dump = app.dump()
+    root = [t["id"] for t in dump["tabs"] if t["root"]][0]
+    app.clear_file("wt_restored")
+    text = app.wait_file("wt_restored", root, "(cat ~/wt_kept/held.txt; sudo umount -p ~/wt_kept; echo $?) > ~/wt_restoring 2>&1; mv ~/wt_restoring ~/wt_restored")
+    results.check("a folder mounted with -p comes back in the next launch", text == "held\n0", text)
     app.send("opens-at-launch", "0")
 
 
@@ -1341,6 +1361,30 @@ def run_terminal_tests(app, results):
     text = app.wait_file("wt_ctrl_z", root, "jobs > ~/wt_ctrl_z", timeout=15)
     results.check("the suspend key stops a foreground command", bool(text) and "Stopped" in text, text)
     app.send("type", "%s kill %%1\\n" % root)
+
+    # What is typed behind the keys that end an editor is for the shell, even all at once.
+    # Each is opened once first: that can take seconds, and what is typed before it is up is not for it.
+    for editor, leave in (("vi", ":q!\\n"), ("micro", "\x11")):
+        app.clear_file("wt_warm")
+        app.send("type", "%s cd ~; %s\\n" % (root, editor))
+        time.sleep(10)
+        app.send("type", "%s %s" % (root, leave))
+        time.sleep(1)
+        app.send("type", "%s echo up > ~/wt_warm\\n" % root)
+        app.wait_file("wt_warm", timeout=8)
+    app.clear_file("wt_keep.txt")
+    for name, start, keys in (("wt_vi", "vi wt_keep.txt", "ione\x1b:wq\\n"), ("wt_vi_q", "vi wt_keep.txt", ":q!\\n"),
+                              ("wt_micro", "micro wt_keep.txt", "\x11"), ("wt_micro_n", "micro wt_keep.txt", "two\x11n")):
+        app.clear_file(name)
+        app.send("type", "%s cd ~; %s\\n" % (root, start))
+        time.sleep(3)
+        app.send("type", "%s %secho kept > ~/%s; cat wt_keep.txt >> ~/%s\\n" % (root, keys, name, name))
+        text = app.wait_file(name, timeout=8)
+        results.check("%s: what is typed as it ends reaches the shell" % name, text == "kept\none", text)
+        if text is None:
+            app.send("type", "%s \x1b:q!\\n" % root)
+            app.send("type", "%s \x11n" % root)
+            time.sleep(1)
 
     # A turn of the device settles on the size the view measures, and back again. In a tab the
     # terminal fills the screen, so its grid must change shape. A size left behind fails here.

@@ -1,0 +1,68 @@
+# What is typed as vi and micro end is for the shell, whatever ends them.
+until 15 ⚡
+type cd mactest; vi t.txt
+key return
+wait 1.5
+type ione
+key escape
+type :wq
+key return
+type echo behind''-vi; cat t.txt
+key return
+until 5 behind-vi
+until 1 one
+type clear; micro t.txt
+key return
+until 10 t.txt (1,1)
+key ctrl-q
+type echo behind''-micro
+key return
+until 5 behind-micro
+# With a question first, answered with a key of its own.
+type clear; micro t.txt
+key return
+until 10 t.txt (1,1)
+type two
+key ctrl-q
+type n
+type echo behind''-no; cat t.txt
+key return
+until 5 behind-no
+until 1 one
+# In micro itself every key still arrives, in order: letters, more than one byte each, arrows, a paste's worth.
+type clear; micro u.txt
+key return
+until 10 u.txt (1,1)
+type the quick brown fox jumps over the lazy dog, é⚡ü and back
+key left
+key left
+key left
+key left
+type <
+key return
+type x
+key escape
+wait 0.3
+type [y]
+key ctrl-s
+wait 0.3
+key ctrl-q
+type clear; cat u.txt; echo e''nd
+key return
+until 5 end
+until 1 the quick brown fox jumps over the lazy dog, é⚡ü and <
+until 1 x[y]back
+# A micro that Ctrl-Q ends at once leaves nothing behind for the next: that one's first Ctrl-Q ends it too.
+type clear; micro v.txt
+key return
+until 10 v.txt (1,1)
+key ctrl-q
+type clear; micro w.txt
+key return
+until 10 w.txt (1,1)
+key ctrl-q
+type echo sec''ond-ended
+key return
+until 5 second-ended
+absent w.txt +
+quit

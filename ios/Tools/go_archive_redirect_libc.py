@@ -28,6 +28,10 @@ RENAMES = {
     b"_stat": b"_pscal_go_stat",
     b"_lstat": b"_pscal_go_lstat",
     b"_fstatat": b"_pscal_go_fstatat",
+    # The same three on an Intel Mac.
+    b"_stat64": b"_pscal_go_stat",
+    b"_lstat64": b"_pscal_go_lstat",
+    b"_fstatat64": b"_pscal_go_fstatat",
     b"_faccessat": b"_pscal_go_faccessat",
     b"_chmod": b"_pscal_go_chmod",
     b"_chown": b"_pscal_go_chown",

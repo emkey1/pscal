@@ -691,8 +691,8 @@ The owner's steps:
 3. Open the downloaded app on a Mac that has never had it.
 
 Not checked: Mount pressed in the real panel in the sandbox, where macOS itself gives the right to
-the folder (the test is let into it another way); Intel, as neither Mac here has Rosetta. Not done:
-offering to copy the home of one build into the other's (section 6).
+the folder (the test is let into it another way). Not done: offering to copy the home of one build
+into the other's (section 6).
 
 The Mac app has the iOS app's version number now, 1.35, for the one listing.
 
@@ -717,7 +717,7 @@ Nothing of the release gate has passed as a whole yet. Each part and what it nee
 - **Workspace**: coded and tested by script (section 18). A person has to work it by hand.
 - **Keys**: the `keyboard` case of `ios/MacTests` covers what a script can send. A person has to try
   an input method and dead keys at a real keyboard.
-- **Intel**: a build Mac with Rosetta, or an Intel Mac. The app is built for it and has never run on it.
+- **Intel**: done on an Intel Mac, with build 38 itself and then with the full set of tests (section 20).
 - **TestFlight for Mac and the hands-on review**: the owner's, after their steps in section 16.
 
 ## 18. Workspace on the Mac, as built
@@ -782,3 +782,25 @@ app with `-com.pscal.welcome.seen YES`, or they would type at the sheet.
 
 `ios/MacTests/cases/welcome.txt` clicks through all of it, also while a game is open. Not tested:
 VoiceOver, and a person new to PSCAL.
+
+## 20. Intel, and the tests on release builds
+
+The first run on an Intel Mac was build 38 as released: it starts there, natively, and the shell, the
+compilers, git, curl and Workspace work. The full set of tests then found two faults only Intel has:
+
+- `mount` said "not a directory" for every folder. It looked up the system's `stat` by its plain name,
+  and on x86_64 that one fills in an older struct. The headers use `stat$INODE64`.
+- micro didn't save. Go's library calls `stat64`, `lstat64` and `fstatat64` there, which
+  `ios/Tools/go_archive_redirect_libc.py` didn't send through PSCAL's paths.
+
+And one every release build has, on iOS too: a picked folder mounted with `mount -p` didn't come back in
+the next launch. The runtime looked up the app's function by name, and a release build leaves out what
+nothing refers to. The tests had run on Debug builds, where it is there.
+
+So the tests are to be run on a release build with the self-test in it, for both processors at once:
+
+    xcodebuild -scheme PscalMac -configuration Release ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
+      'OTHER_CFLAGS=$(inherited) -DDEBUG=1' \
+      'SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG $(PSCAL_HOST_SHELL_DEFINE_$(PSCAL_MAC_HOST_SHELL))' ...
+
+Not on a build to be released: `DEBUG` lets a script drive the app.

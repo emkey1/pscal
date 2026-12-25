@@ -907,7 +907,16 @@ final class PscalRuntimeBootstrap: ObservableObject, @unchecked Sendable {
             return
         }
         echoLocallyIfNeeded(text)
-        let bytes = [UInt8](data)
+        sendToSession([UInt8](data))
+    }
+
+    /// The editor ends. What was typed after the keys that ended it is for the shell.
+    func endEditor() {
+        editorBridge.deactivate { self.sendToSession($0) }
+        setEditorModeActive(false)
+    }
+
+    private func sendToSession(_ bytes: [UInt8]) {
         inputQueue.async { [weak self] in
             guard let self else { return }
             self.withRuntimeContext {
@@ -1831,6 +1840,9 @@ final class EditorTerminalBridge {
     private var state = ScreenState()
     private let inputCondition = NSCondition()
     private var pendingInput: [UInt8] = []
+    /// Keys go here and not to the session. Read and written with `inputCondition` locked, so none
+    /// comes in once the queue has been handed on.
+    private var takesInput = false
     private var altScreenState: ScreenState?
     private static let maxColumns = 512
     private static let maxRows = 256
@@ -1845,6 +1857,7 @@ final class EditorTerminalBridge {
             rebuildState(columns: columns, rows: rows)
         }
         inputCondition.lock()
+        takesInput = true
         pendingInput.removeAll()
         inputCondition.unlock()
     }
@@ -1859,7 +1872,14 @@ final class EditorTerminalBridge {
         inputCondition.unlock()
     }
 
-    func deactivate() {
+    /// `handOn` gets the keys nobody read, before any typed later can be sent.
+    func deactivate(handOn: (([UInt8]) -> Void)? = nil) {
+        inputCondition.lock()
+        takesInput = false
+        if !pendingInput.isEmpty { handOn?(pendingInput) }
+        pendingInput.removeAll()
+        inputCondition.broadcast()
+        inputCondition.unlock()
         stateQueue.sync(flags: .barrier) {
             state.active = false
             state.grid.removeAll()
@@ -1871,10 +1891,6 @@ final class EditorTerminalBridge {
             state.cursorVisible = true
             altScreenState = nil
         }
-        inputCondition.lock()
-        pendingInput.removeAll()
-        inputCondition.broadcast()
-        inputCondition.unlock()
     }
 
     func resize(columns: Int, rows: Int) {
@@ -2280,11 +2296,11 @@ final class EditorTerminalBridge {
     }
 
     func interceptInputIfNeeded(data: Data) -> Bool {
-        guard isActive else { return false }
         inputCondition.lock()
+        defer { inputCondition.unlock() }
+        guard takesInput else { return false }
         pendingInput.append(contentsOf: data)
         inputCondition.signal()
-        inputCondition.unlock()
         return true
     }
 
@@ -2295,7 +2311,7 @@ final class EditorTerminalBridge {
         let timeoutSeconds = Double(max(timeoutMs, 0)) / 1000.0
         let deadline = timeoutMs > 0 ? Date().addingTimeInterval(timeoutSeconds) : nil
         while pendingInput.isEmpty {
-            if !isActive {
+            if !takesInput {
                 return -1
             }
             if let deadline {
@@ -2366,8 +2382,7 @@ func pscalTerminalEnd() {
         runtimeDebugLog("pscalTerminalEnd")
     }
     guard let bootstrap = runtimeBootstrapForEditorCallback("pscalTerminalEnd") else { return }
-    bootstrap.editorBridge.deactivate()
-    bootstrap.setEditorModeActive(false)
+    bootstrap.endEditor()
 #if EDITOR_FLOATING_WINDOW
     EditorWindowManager.shared.markRuntimeEditorInactive(bootstrap)
     EditorWindowManager.shared.hideWindow()
