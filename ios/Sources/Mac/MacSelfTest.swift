@@ -84,8 +84,14 @@ enum MacSelfTest {
                 await run(String(line))
             }
             log("DONE failures=\(failures)")
-            NSApp.terminate(nil)
+            quit()
         }
+    }
+
+    /// From the run loop, as a menu's Quit is. Called straight from the script's task, the main
+    /// queue stands still, and an app that saves a draft before it goes never hears that it's saved.
+    private static func quit() {
+        RunLoop.main.perform { MainActor.assumeIsolated { NSApp.terminate(nil) } }
     }
 
     private static func log(_ text: String) {
@@ -374,7 +380,7 @@ enum MacSelfTest {
             }
         case "quit": // The last step: run.sh sees whether the app goes.
             log("DONE failures=\(failures)")
-            NSApp.terminate(nil)
+            quit()
         default:
             log("unknown step: \(line)")
         }
