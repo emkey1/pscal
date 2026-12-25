@@ -713,6 +713,8 @@ enum MacSelfTest {
     private static func menu(_ title: String) {
         func search(_ menu: NSMenu) -> Bool {
             menu.update()
+            // SwiftUI brings a title up to date when the menu opens.
+            menu.delegate?.menuNeedsUpdate?(menu)
             for (index, item) in menu.items.enumerated() {
                 if item.title == title {
                     // Items like Copy go to the first responder of the key window, and an app

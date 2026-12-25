@@ -4,6 +4,7 @@
 // What the main window holds: the tab bar, or Workspace. The iOS app's is a file of the same
 // class, in TerminalRootViewController.
 
+import Combine
 import SwiftUI
 
 @MainActor
@@ -18,6 +19,11 @@ final class TerminalRootViewController: UIViewController, ObservableObject {
     /// The main window, whichever of the two it shows.
     fileprivate(set) weak var mainWindow: NSWindow?
     private var hasStarted = false
+    /// Workspace puts its windows up a turn or more after it starts, and then closes any applet
+    /// the arrangement it brings back doesn't have. So an applet asked for sooner waits here.
+    /// Nil once they are up.
+    private var waitingApplets: [String]?
+    private var windowsUp: AnyCancellable?
 
     /// Once the window is there.
     func start() {
@@ -33,6 +39,12 @@ final class TerminalRootViewController: UIViewController, ObservableObject {
     /// tab bar ends nothing.
     func enterWorkspace() {
         guard workspace == nil, !isLeaving else { return }
+        waitingApplets = []
+        windowsUp = NotificationCenter.default.publisher(for: .workspaceDesktopsDidChange).first()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated { self?.openWaitingApplets() }
+            }
         let controller = WorkspaceViewController()
         controller.leaveHandler = { [weak self] in
             self?.leaveWorkspace()
@@ -45,8 +57,27 @@ final class TerminalRootViewController: UIViewController, ObservableObject {
         workspace = controller
     }
 
+    /// For the menu bar: an applet, in Workspace, which starts if it isn't on screen.
+    func openApplet(_ identifier: String) {
+        enterWorkspace()
+        guard let workspace else { return }
+        if waitingApplets == nil {
+            workspace.openOrFocusTool(identifier)
+        } else {
+            waitingApplets?.append(identifier)
+        }
+    }
+
+    private func openWaitingApplets() {
+        let identifiers = waitingApplets ?? []
+        waitingApplets = nil
+        identifiers.forEach { workspace?.openOrFocusTool($0) }
+    }
+
     func leaveWorkspace() {
         guard let controller = workspace else { return }
+        windowsUp = nil
+        waitingApplets = nil
         MacUIKitEvents.keyRouter = nil
         TerminalTabManager.shared.keyRouter = nil
         controller.tearDownWindows()

@@ -147,7 +147,7 @@ file touches UIKit:
   `ssh host` opens a tab. Settings and App Diagnostics are ordinary `NSWindow`s.
 - Menu bar: PSCAL (About, Settings…, Quit), File (New Tab, New Mac Shell Tab,
   Close Tab), Edit (Copy, Paste, Select All, Find), View (font
-  size, Workspace), Window. The iOS `UIKeyCommand` list (73 uses in 8 files) is
+  size), Apps (Workspace and its applets), Explore, Window. The iOS `UIKeyCommand` list (73 uses in 8 files) is
   the inventory of shortcuts to carry over.
 - Settings: the SwiftUI `TerminalSettingsView` in a SwiftUI `Settings` scene.
 
@@ -717,7 +717,10 @@ Nothing of the release gate has passed as a whole yet. Each part and what it nee
 
 ## 18. Workspace on the Mac, as built
 
-View > Workspace (⌃⌘W) turns the main window into the desktop, and back.
+Apps > Start Workspace (⌃⌘W) turns the main window into the desktop, and Back to Tabs, in its
+place, turns it back. The rest of the Apps menu is the iPad's Applets list, from the same
+`WorkspaceToolRegistry.menuGroups`, and Code Explorer. An applet picked while the tabs are on screen
+starts Workspace and opens there.
 
 **One copy of the code.** The controller, the window view and the 20 applets are the iOS files,
 about 18,000 lines. Where they said `import UIKit` they now import AppKit on the Mac, and
@@ -742,7 +745,8 @@ Tests:
 
 - `workspace_test.py --platform mac`, all five parts, on the bridge and its hooks.
 - `ios/MacTests/cases/workspace.txt` and `workspace_files.txt`, with real mouse and key events:
-  windows, tabs, Desktops, menus, alerts, the File Manager and MotePad.
+  windows, tabs, Desktops, menus, alerts, the File Manager and MotePad. `apps_menu.txt` starts
+  every app from the menu bar, also with the main window in the Dock or closed.
 - CI runs both on every push that touches the app.
 - On iOS: the smoke test three times (1,369 checks each), and `workspace_test.py` on an iPhone and an
   iPad simulator (312 and 310 checks). Run straight after the smoke test, the Workspace script fails

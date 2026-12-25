@@ -1,0 +1,94 @@
+# The Apps menu: Workspace and each of its apps, from the tabs, from Workspace, and from a main
+# window that is in the Dock or closed.
+until 15 ⚡
+desk is mode tabs
+wait 0.5
+menu MotePad
+desk is mode workspace
+desk is windows 2
+desk is front.tool motepad
+menu File Manager
+desk is front.tool filemanager
+desk is windows 3
+# One that is open comes forward.
+menu MotePad
+desk is front.tool motepad
+desk is windows 3
+# Workspace started again brings back what it had, and then opens the new one.
+menu Back to Tabs
+desk is mode tabs
+wait 0.5
+menu Clock
+desk is mode workspace
+desk is front.tool clock
+desk is windows 4
+desk shot clock
+menu Desktops
+desk is front.tool workspaces
+menu Launcher
+desk is front.tool launcher
+menu Quick Actions
+desk is front.tool shortcuts
+menu Browser
+desk is front.tool browser
+menu Music
+desk is front.tool audio
+menu Equalizer
+desk is front.tool equalizer
+menu Sessions
+desk is front.tool sessions
+menu Themes
+desk is front.tool themes
+menu Markdown
+desk is front.tool markdown
+menu Image Viewer
+desk is front.tool imageviewer
+menu Video Player
+desk is front.tool videoplayer
+menu Monitor
+desk is front.tool monitor
+menu Networks
+desk is front.tool networks
+menu Logs
+desk is front.tool status
+menu Storage
+desk is front.tool storage
+menu Settings
+desk is front.tool settings
+menu Diagnostics
+desk is front.tool diagnostics
+desk is windows 21
+desk shot all
+menu Back to Tabs
+desk is mode tabs
+wait 0.5
+desk window minimize
+menu Start Workspace
+desk is mode workspace
+desk is windows 21
+menu Back to Tabs
+desk is mode tabs
+wait 0.5
+# The shortcut goes both ways.
+desk key cmd-ctrl-w
+desk is mode workspace
+desk key cmd-ctrl-w
+desk is mode tabs
+wait 0.5
+explorer open /home/mactest/sample.pas
+desk window close
+menu Clock
+desk is mode workspace
+desk is front.tool clock
+desk is windows 21
+wait 2
+desk shot reopened
+# The terminal that was there before still draws and takes keys.
+menu Back to Tabs
+desk is mode tabs
+wait 1
+type echo re''opened
+key return
+until 10 reopened
+shot reopened_tabs
+quit

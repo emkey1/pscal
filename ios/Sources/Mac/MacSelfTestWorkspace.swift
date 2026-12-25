@@ -18,6 +18,7 @@
 //                                   \n in VALUE is a new line
 //   desk note KEY                   remembers a number
 //   desk changed KEY BY             it is BY more than it was then, give or take 2
+//   desk window close|minimize      what the main window's own buttons do
 //   desk unselected                 no terminal on the screen has text selected
 //   desk shot NAME                  a picture of the window, and of a sheet or popover as NAME-over
 
@@ -87,6 +88,11 @@ extension MacSelfTest {
             func change() -> Double { (Double(state(bits[0])) ?? .infinity) - before }
             await waitUntil { abs(change() - by) <= 2 }
             check(abs(change() - by) <= 2, "desk \(line), by \(change())")
+        case "window":
+            if argument == "close" { deskWindow?.performClose(nil) } else { deskWindow?.miniaturize(nil) }
+            let gone = { deskWindow?.isVisible != true || deskWindow?.isMiniaturized == true }
+            await waitUntil(gone)
+            check(gone(), "desk \(line)")
         case "unselected":
             // No terminal on the screen has text selected.
             func pages(_ view: NSView?) -> [WKWebView] {

@@ -1,6 +1,6 @@
 # Workspace by the mouse and the keyboard: its windows, tabs and menus.
 until 15 ⚡
-menu Workspace
+menu Start Workspace
 desk is mode workspace
 desk is windows 1
 desk is keyInputFocused true
@@ -62,7 +62,7 @@ desk is activeDesktop 1
 desk key cmd-left
 desk is activeDesktop 0
 desk shot one
-menu Workspace
+menu Back to Tabs
 desk is mode tabs
 wait 1
 type echo back''again

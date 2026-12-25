@@ -3,7 +3,7 @@ until 15 ⚡
 type mkdir mactest/desk; echo one > mactest/desk/a.txt; echo two > mactest/desk/b.txt; echo re''ady
 key return
 until 5 ready
-menu Workspace
+menu Start Workspace
 desk is windows 1
 desk is keyInputFocused true
 desk click workspace.menu
@@ -79,7 +79,7 @@ desk is front.applet.text five
 desk key cmd-w
 desk press Don’t Save
 desk is front.tool filemanager
-menu Workspace
+menu Back to Tabs
 desk is mode tabs
 wait 1
 type clear; cat mactest/desk/b.txt; ls mactest/desk; echo do''ne

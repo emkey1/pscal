@@ -40,10 +40,6 @@ struct PscalMacApp: App {
                     .keyboardShortcut("f")
             }
             CommandGroup(before: .toolbar) {
-                Toggle("Workspace", isOn: Binding(get: { root.workspace != nil },
-                                                  set: { $0 ? root.enterWorkspace() : root.leaveWorkspace() }))
-                .keyboardShortcut("w", modifiers: [.command, .control])
-                Divider()
                 Button("Bigger") { inWorkspace("+") ?? changeFontSize(by: 1) }
                     .keyboardShortcut("+")
                 Button("Smaller") { inWorkspace("-") ?? changeFontSize(by: -1) }
@@ -60,6 +56,7 @@ struct PscalMacApp: App {
                 Divider()
             }
             CommandGroup(replacing: .sidebar) {}
+            CommandMenu("Apps") { AppsMenu(inWorkspace: root.workspace != nil) }
             CommandMenu("Explore") {
                 Button("Open in Code Explorer…") { CodeExplorerWindow.pick() }
                     .keyboardShortcut("o")
@@ -116,6 +113,43 @@ struct PscalMacApp: App {
 
     private func page(_ command: HtermTerminalController.PageCommand) {
         TerminalTabManager.shared.selectedController?.perform(command)
+    }
+}
+
+/// Workspace, and what runs in it: the iOS app's Applets list, group by group.
+private struct AppsMenu: View {
+    let inWorkspace: Bool
+    @Environment(\.openWindow) private var openWindow
+    private var root: TerminalRootViewController { .shared }
+
+    var body: some View {
+        Button(inWorkspace ? "Back to Tabs" : "Start Workspace") {
+            // Asked again: the shortcut may find a button from before the menu was last opened.
+            if root.workspace != nil {
+                root.leaveWorkspace()
+            } else {
+                showMainWindow()
+                root.enterWorkspace()
+            }
+        }
+        .keyboardShortcut("w", modifiers: [.command, .control])
+        ForEach(WorkspaceToolRegistry.menuGroups, id: \.title) { group in
+            Divider()
+            ForEach(group.items, id: \.self) { identifier in
+                Button(WorkspaceToolRegistry.title(for: identifier)) {
+                    showMainWindow()
+                    root.openApplet(identifier)
+                }
+            }
+        }
+        Divider()
+        Button("Code Explorer…") { CodeExplorerWindow.pick() }
+    }
+
+    /// It may be behind another, in the Dock, or closed while a Code Explorer is still open.
+    private func showMainWindow() {
+        if let window = root.mainWindow, window.isMiniaturized { window.deminiaturize(nil) }
+        openWindow(id: "main")
     }
 }
 
