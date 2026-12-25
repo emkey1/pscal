@@ -142,6 +142,8 @@ for name in "${cases[@]}"; do
     for file in "${dir}"/shell/pid*; do
         [ -f "${file}" ] || continue
         left="$(cat "${file}")"
+        # The hangup has been sent, but a shell takes a moment to go.
+        for ((i = 0; i < 20; i++)); do kill -0 "${left}" 2>/dev/null || break; sleep 0.1; done
         kill -0 "${left}" 2>/dev/null && { failed=1; echo "FAIL ${name}: ${file##*/} ${left} still runs"; kill "${left}"; }
     done
     crash="$(find "${HOME}/Library/Logs/DiagnosticReports" -name 'PSCAL-*.ips' -newer "${dir}/script" 2>/dev/null)"
