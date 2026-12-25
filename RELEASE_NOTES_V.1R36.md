@@ -2,13 +2,13 @@
 
 Base: `V.1R35`
 
-Status: released 2026-12-25 (GitHub release and TestFlight build 36); validated at umbrella `c879ea430`.
+Status: released 2026-12-25 (GitHub release and TestFlight build 37, version 0.1); validated at umbrella `c879ea430`. TestFlight build 37 is this release stamped version 0.1 so it goes to testers without a new beta review; the project says 1.35, the version the App Store submission will use. A build 36 stamped 1.35 was uploaded first and is not for testers.
 
 ## Highlights
 - **HTTPS certificate pins are enforced.** This was build 35's Known Issue. A request whose `pin_sha256` doesn't match now fails, and every TLS option is applied to every request.
 - **libgit2 2.0.0**, upstream's release, replaces 2.0.0-rc.1. It brings bounds fixes in NTLM, the smart protocol, chunk lengths and hashsig, and refuses control characters in URLs.
 - **Terminal fixes in the iOS app.** A program's output stays on a short page. A terminal is no longer blank after Workspace. A terminal question is answered once.
-- **Ready for the App Store.** The app ships its licences, with a Licences screen. It also has a privacy manifest and a privacy policy, and the Workspace browser opens only local pages. Its version is 1.35.
+- **Ready for the App Store.** The app ships its licences, with a Licences screen. It also has a privacy manifest and a privacy policy, and the Workspace browser opens only local pages. Its version for the store is 1.35.
 - **`--explore=FILE` and `--step`** in Pascal, CLike, Rea and Aether (on the Mac and Linux): what a compile did and what a run does, step by step, as JSON.
 
 ## Fixed in the iOS app
@@ -27,7 +27,7 @@ Status: released 2026-12-25 (GitHub release and TestFlight build 36); validated 
 - **Privacy**: a privacy manifest (nothing collected) and a link to the privacy policy under About.
 - **The Workspace browser opens your own pages**: files and servers on the device (`localhost`, `127.x.x.x`, `::1`). Every other web address opens in Safari. Unrestricted web access would rate the app 16+.
 - The Pascal, CLike, Rea and exsh guides are in `~/Docs`, beside Aether's. Only the user pages ship now, not the project's plans and notes.
-- The app's name on the store is PSCAL, and its version is 1.35. Builds up to 35 were 0.1.
+- The app's name on the store is PSCAL, and its version for the store is 1.35. TestFlight builds stay 0.1 until the submission.
 - A 15 MB compressed executable that nothing ran is gone from the app.
 
 ## Every language
