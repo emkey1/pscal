@@ -147,8 +147,9 @@ file touches UIKit:
   `ssh host` opens a tab. Settings and App Diagnostics are ordinary `NSWindow`s.
 - Menu bar: PSCAL (About, Settings…, Quit), File (New Tab, New Mac Shell Tab,
   Close Tab), Edit (Copy, Paste, Select All, Find), View (font
-  size), Apps (Workspace and its applets), Explore, Window. The iOS `UIKeyCommand` list (73 uses in 8 files) is
-  the inventory of shortcuts to carry over.
+  size), Apps (Workspace and its applets), Explore, Window, Help (the welcome, the tour and the
+  guides, section 19). The iOS `UIKeyCommand` list (73 uses in 8 files) is the inventory of
+  shortcuts to carry over.
 - Settings: the SwiftUI `TerminalSettingsView` in a SwiftUI `Settings` scene.
 
 ### SDL windows
@@ -757,3 +758,23 @@ Tests:
 
 Not tested: playing a video (the test makes one with `ffmpeg`, which wasn't there), Copy and Paste
 in MotePad (a test would overwrite the clipboard of whoever is at the Mac), and use by a person.
+
+## 19. The welcome screen and the tour
+
+The app opened on a bare prompt, which said neither what PSCAL is for nor what to type. The iOS
+app has nothing to reuse here. Both parts are in `ios/Sources/Mac/MacWelcome.swift`.
+
+- **The welcome**: a sheet over the main window the first time the app starts. It says that PSCAL is
+  a place to learn how programming languages work, and shows one line of Pascal as source, tokens,
+  syntax tree, bytecode and result. They are what the compiler really makes of that line.
+- **The tour**: six steps in a panel beside the terminal, five in the App Store build, which has no
+  Mac Shell. Its buttons do what they describe: they type commands in new tabs, start a game, open
+  the Code Explorer on a small program, start Workspace apps, and open the guides. The window grows
+  by the panel's width, and goes back afterwards and on quitting.
+- **Later**: Help > Welcome to PSCAL, PSCAL Tour and Guides.
+
+The setting `com.pscal.welcome.seen` says that the sheet has been closed once. Test scripts start the
+app with `-com.pscal.welcome.seen YES`, or they would type at the sheet.
+
+`ios/MacTests/cases/welcome.txt` clicks through all of it, also while a game is open. Not tested:
+VoiceOver, and a person new to PSCAL.

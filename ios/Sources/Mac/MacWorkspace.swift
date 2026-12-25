@@ -22,7 +22,7 @@ final class TerminalRootViewController: UIViewController, ObservableObject {
     /// Workspace puts its windows up a turn or more after it starts, and then closes any applet
     /// the arrangement it brings back doesn't have. So an applet asked for sooner waits here.
     /// Nil once they are up.
-    private var waitingApplets: [String]?
+    private var waitingApplets: [(identifier: String, path: String?)]?
     private var windowsUp: AnyCancellable?
 
     /// Once the window is there.
@@ -57,21 +57,22 @@ final class TerminalRootViewController: UIViewController, ObservableObject {
         workspace = controller
     }
 
-    /// For the menu bar: an applet, in Workspace, which starts if it isn't on screen.
-    func openApplet(_ identifier: String) {
+    /// For the menu bar and the tour: an applet, in Workspace, which starts if it isn't on screen.
+    /// `path` is a file for it to open, the VM's.
+    func openApplet(_ identifier: String, path: String? = nil) {
         enterWorkspace()
         guard let workspace else { return }
         if waitingApplets == nil {
-            workspace.openOrFocusTool(identifier)
+            workspace.open(tool: identifier, path: path)
         } else {
-            waitingApplets?.append(identifier)
+            waitingApplets?.append((identifier, path))
         }
     }
 
     private func openWaitingApplets() {
-        let identifiers = waitingApplets ?? []
+        let applets = waitingApplets ?? []
         waitingApplets = nil
-        identifiers.forEach { workspace?.openOrFocusTool($0) }
+        applets.forEach { workspace?.open(tool: $0.identifier, path: $0.path) }
     }
 
     func leaveWorkspace() {
@@ -95,19 +96,32 @@ final class TerminalRootViewController: UIViewController, ObservableObject {
 
 struct MacRootView: View {
     @ObservedObject private var root = TerminalRootViewController.shared
+    @ObservedObject private var welcome = MacWelcome.shared
 
     var body: some View {
-        Group {
-            if root.workspace != nil {
-                WorkspaceSurface()
-            } else if root.isLeaving {
-                Color.clear
-            } else {
-                TerminalTabsRootView()
+        HStack(spacing: 0) {
+            Group {
+                if root.workspace != nil {
+                    WorkspaceSurface()
+                } else if root.isLeaving {
+                    Color.clear
+                } else {
+                    TerminalTabsRootView()
+                }
+            }
+            .frame(minWidth: 480, minHeight: 320)
+            if let step = welcome.step {
+                Divider()
+                TourPanelHost(index: step)
+                    .frame(width: MacWelcome.panelWidth)
             }
         }
         .background(MainWindowReader())
-        .onAppear { root.start() }
+        .onAppear {
+            root.start()
+            welcome.showAtFirstLaunch()
+        }
+        .sheet(isPresented: $welcome.showsSheet, onDismiss: welcome.sheetClosed) { WelcomeSheet() }
     }
 }
 

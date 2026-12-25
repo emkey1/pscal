@@ -2711,7 +2711,7 @@ class MacSession(Session):
         others = self.running()
         # The user's settings for the app are left out where they would change the run.
         opened = subprocess.run(["open", "-g", "-n", "--env", f"PSCAL_MAC_FOLDER={self.folder}", str(self.app), "--args",
-                                 "-com.pscal.terminal.initialTabCount", "1",
+                                 "-com.pscal.terminal.initialTabCount", "1", "-com.pscal.welcome.seen", "YES",
                                  "-com.pscal.terminal.runInitAsPid1OnFirstTab", "NO"], capture_output=True, text=True)
         if opened.returncode:
             raise SetupError(f"launch failed: {opened.stderr.strip()}")

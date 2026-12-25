@@ -13,7 +13,6 @@ struct PscalMacApp: App {
         // One window: the runtime has one first tab, and a second window would show it twice.
         Window("PSCAL", id: "main") {
             MacRootView()
-                .frame(minWidth: 480, minHeight: 320)
         }
         .defaultSize(width: 960, height: 640)
         .commands {
@@ -73,6 +72,8 @@ struct PscalMacApp: App {
                     .keyboardShortcut(";", modifiers: [.command, .shift])
             }
             CommandGroup(replacing: .help) {
+                WelcomeMenu()
+                Divider()
                 Button("App Diagnostics") { MacDiagnosticsWindow.show() }
                 Link("PSCAL on GitHub", destination: URL(string: "https://github.com/emkey1/pscal")!)
             }
@@ -128,7 +129,7 @@ private struct AppsMenu: View {
             if root.workspace != nil {
                 root.leaveWorkspace()
             } else {
-                showMainWindow()
+                showMainWindow(openWindow)
                 root.enterWorkspace()
             }
         }
@@ -137,7 +138,7 @@ private struct AppsMenu: View {
             Divider()
             ForEach(group.items, id: \.self) { identifier in
                 Button(WorkspaceToolRegistry.title(for: identifier)) {
-                    showMainWindow()
+                    showMainWindow(openWindow)
                     root.openApplet(identifier)
                 }
             }
@@ -145,12 +146,32 @@ private struct AppsMenu: View {
         Divider()
         Button("Code Explorer…") { CodeExplorerWindow.pick() }
     }
+}
 
-    /// It may be behind another, in the Dock, or closed while a Code Explorer is still open.
-    private func showMainWindow() {
-        if let window = root.mainWindow, window.isMiniaturized { window.deminiaturize(nil) }
-        openWindow(id: "main")
+/// The Help menu's own items, first in it.
+private struct WelcomeMenu: View {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("Welcome to PSCAL") {
+            showMainWindow(openWindow)
+            MacWelcome.shared.showsSheet = true
+        }
+        Button("PSCAL Tour") {
+            showMainWindow(openWindow)
+            MacWelcome.shared.startTour()
+        }
+        Button("Guides") {
+            showMainWindow(openWindow)
+            MacWelcome.showGuides()
+        }
     }
+}
+
+/// It may be behind another, in the Dock, or closed while a Code Explorer is still open.
+@MainActor private func showMainWindow(_ openWindow: OpenWindowAction) {
+    if let window = TerminalRootViewController.shared.mainWindow, window.isMiniaturized { window.deminiaturize(nil) }
+    openWindow(id: "main")
 }
 
 final class PscalMacAppDelegate: NSObject, NSApplicationDelegate {
@@ -191,6 +212,8 @@ final class PscalMacAppDelegate: NSObject, NSApplicationDelegate {
     @MainActor func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         UIApplication.shared.prepareToQuit()
     }
+
+    @MainActor func applicationWillTerminate(_ notification: Notification) { MacWelcome.shared.appWillQuit() }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }

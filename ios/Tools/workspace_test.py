@@ -243,7 +243,8 @@ class MacApp(App):
             *(("--env", "PSCALI_WORKSPACE_TEST=1") if hooks else ()),
             # To look into a crash, such as NSZombieEnabled=YES.
             *(word for item in os.environ.get("WORKSPACE_TEST_ENV", "").split() for word in ("--env", item)),
-            "--stderr", os.path.join(self.out_dir, "app.err"), self.app_path)
+            "--stderr", os.path.join(self.out_dir, "app.err"), self.app_path,
+            "--args", "-com.pscal.welcome.seen", "YES")
         deadline = time.time() + 20
         while time.time() < deadline and not self.pid:
             self.pid = min(self.running(), default=None)

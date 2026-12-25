@@ -142,7 +142,3 @@ The project’s simplicity also invites collaboration. A class might divide into
 ### Notes and limits
 - The examples above use the Pascal front end; exsh, C-like, and Rea can emit the same artifacts with the same flags.
 - Some tooling is intentionally minimal (no full IDE); expect to drive dumps and bytecode inspection from the CLI.
-message.md
-8 KB
-
----

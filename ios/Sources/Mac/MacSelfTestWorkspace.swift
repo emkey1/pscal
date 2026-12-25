@@ -165,6 +165,7 @@ extension MacSelfTest {
     private static func deskView(_ identifier: String) -> NSView? {
         let root = TerminalRootViewController.shared
         let good = { (view: NSView) in view.accessibilityIdentifier() == identifier }
+        if let sheet = deskWindow?.attachedSheet { return find(in: sheet.contentView, good) }
         return find(in: root.workspace?.frontmostWindow(), good) ?? find(in: deskWindow?.contentView, good)
             ?? popovers.lazy.compactMap { find(in: $0.contentView, good) }.first
     }
@@ -200,6 +201,8 @@ extension MacSelfTest {
         default:
             for clicks in 1...(verb == "double" ? 2 : 1) {
                 send(.leftMouseDown, start, clicks: clicks)
+                // As a hand does. SwiftUI can miss a release in the same instant.
+                await pause(0.05)
                 send(.leftMouseUp, start, clicks: clicks)
             }
         }

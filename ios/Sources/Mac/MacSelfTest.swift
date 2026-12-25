@@ -48,6 +48,8 @@
 //   explorer interrupt      Ctrl-C there, which ends it
 //   explorer stop           puts the running program away; close closes the window
 //   explorer local OP NAME  an instruction OP uses the variable NAME
+//   welcome sheet|tour N|none       what of the welcome is up: the sheet, or the tour at step N from 1
+//   welcome press TITLE     clicks a button of the sheet or the panel
 //   desk ...       works Workspace, see MacSelfTestWorkspace
 //   quit
 
@@ -213,6 +215,8 @@ enum MacSelfTest {
             menu(argument)
         case "desk":
             await desk(argument)
+        case "welcome":
+            await welcome(argument)
         case "resize":
             let size = argument.split(separator: " ").compactMap { Double($0) }
             if size.count == 2 { window?.setContentSize(NSSize(width: size[0], height: size[1])) }
@@ -708,6 +712,23 @@ enum MacSelfTest {
             return
         }
         log("sdlshot \(name) \(image.width)x\(image.height) key \(window.isKeyWindow)")
+    }
+
+    private static func welcome(_ line: String) async {
+        let parts = line.split(separator: " ", maxSplits: 1).map(String.init)
+        let model = MacWelcome.shared
+        let main = TerminalRootViewController.shared.mainWindow
+        if parts.first == "press", parts.count > 1 {
+            await desk("click welcome." + parts[1].replacingOccurrences(of: " ", with: "_"))
+            return
+        }
+        let end = Date().addingTimeInterval(5)
+        func state() -> String {
+            if main?.attachedSheet != nil { return "sheet" }
+            return model.step.map { "tour \($0 + 1)" } ?? "none"
+        }
+        while Date() < end, state() != line { await pause(0.05) }
+        check(state() == line, "welcome \(line), found \(state())")
     }
 
     private static func menu(_ title: String) {

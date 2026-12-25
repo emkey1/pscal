@@ -35,7 +35,7 @@ mkdir -p "${work}"
 work="$(cd "${work}" && pwd)"
 if [ ${#cases[@]} -eq 0 ]; then
     for file in "${here}"/cases/*.txt; do
-        [ -n "${sandbox}" ] && grep -qE '^(host|menu New Mac Shell)' "${file}" && continue
+        [ -n "${sandbox}" ] && grep -qE '^(host|menu New Mac Shell|welcome press Open a Mac Shell)' "${file}" && continue
         [ -z "${sandbox}" ] && [ "${file##*/}" = container.txt ] && continue
         cases+=("$(basename "${file}" .txt)")
     done
@@ -99,8 +99,11 @@ for name in "${cases[@]}"; do
     # `container` is for the sandbox: the app has only the folder macOS gives it, as a user's has.
     own=(--env PSCAL_MAC_FOLDER="${folder}")
     [ "${name}" = container ] && own=(--env PSCAL_MAC_TEST_CONTAINER=1)
+    # Only `welcome` meets the screen a newcomer does.
+    seen=YES
+    [ "${name}" = welcome ] && seen=NO
     open -g -n --env PSCAL_MAC_SELFTEST="${dir}" --env PSCAL_MAC_SHELL_HOME="${dir}/shell" "${own[@]}" \
-        --env TEST_SECRET=hostile --stdout "${dir}/out" --stderr "${dir}/err" "${app}" || exit 2
+        --env TEST_SECRET=hostile --stdout "${dir}/out" --stderr "${dir}/err" "${app}" --args -com.pscal.welcome.seen "${seen}" || exit 2
     pid=""
     for ((i = 0; i < 480; i++)); do
         grep -q 'DONE failures=' "${dir}/log" 2>/dev/null && break

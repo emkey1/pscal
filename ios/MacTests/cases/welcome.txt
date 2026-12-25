@@ -1,0 +1,94 @@
+# The first launch: the welcome sheet, and every step and button of the tour.
+until 15 ⚡
+welcome sheet
+desk shot sheet
+welcome press Skip the Tour
+welcome none
+# The terminal has the keyboard, and Help has it all again.
+type echo skip''ped
+key return
+until 5 skipped
+menu Welcome to PSCAL
+welcome sheet
+welcome press Take the Tour
+welcome tour 1
+wait 0.5
+desk shot tour1
+type echo beside''-it
+key return
+until 5 beside-it
+welcome press Look at a program
+until 10 program HelloWorld
+welcome press Run it
+until 10 Hello, World!
+welcome press Next
+welcome tour 2
+desk shot tour2
+welcome press Pascal, the classic for learning
+until 10 Whole numbers
+welcome press CLike, with C's syntax
+until 10 enter an integer
+type 10
+key return
+until 5 10:55
+welcome press Rea, with classes and objects
+until 10 Test Complete
+welcome press Aether, made for AI models to write
+until 15 :::::
+welcome press A game in a window of its own
+sdl 15
+sdlclose
+nosdl 10
+welcome press Next
+welcome tour 3
+desk shot tour3
+welcome press Explore a small program
+wait 2
+explorer shot explorer
+explorer run
+explorer go line
+explorer close
+welcome press Next
+welcome tour 4
+desk shot tour4
+welcome press Open the File Manager
+desk is mode workspace
+desk is front.tool filemanager
+welcome press Write something in MotePad
+desk is front.tool motepad
+wait 0.5
+desk shot workspace
+welcome press Go back to tabs
+desk is mode tabs
+wait 0.5
+welcome press Next
+welcome tour 5
+desk shot tour5
+welcome press Open a Mac Shell tab
+until 10 mac>
+welcome press Next
+welcome tour 6
+desk shot tour6
+welcome press Read the guides
+desk is mode workspace
+desk is front.tool markdown
+wait 1
+desk shot guides
+menu Back to Tabs
+desk is mode tabs
+wait 0.5
+welcome press How PSCAL teaches compilers
+until 10 Educational
+welcome press Back
+welcome tour 5
+welcome press Next
+welcome press Done
+welcome none
+type echo tour''-over
+wait 0.5
+desk shot after
+menu PSCAL Tour
+welcome tour 1
+welcome press Close the tour
+welcome none
+quit

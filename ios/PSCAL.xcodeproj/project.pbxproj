@@ -144,6 +144,7 @@
 		6D0C01603FFAA00000AAA001 /* MacUIKitControllers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D0C015F3FFAA00000AAA001 /* MacUIKitControllers.swift */; };
 		6D0C01623FFAA00000AAA001 /* MacUIKitEvents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D0C01613FFAA00000AAA001 /* MacUIKitEvents.swift */; };
 		6D0C01643FFAA00000AAA001 /* MacWorkspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D0C01633FFAA00000AAA001 /* MacWorkspace.swift */; };
+		6D0C01663FFAA00000AAA001 /* MacWelcome.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D0C01653FFAA00000AAA001 /* MacWelcome.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -280,6 +281,7 @@
 		6D0C015F3FFAA00000AAA001 /* MacUIKitControllers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacUIKitControllers.swift; sourceTree = "<group>"; };
 		6D0C01613FFAA00000AAA001 /* MacUIKitEvents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacUIKitEvents.swift; sourceTree = "<group>"; };
 		6D0C01633FFAA00000AAA001 /* MacWorkspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacWorkspace.swift; sourceTree = "<group>"; };
+		6D0C01653FFAA00000AAA001 /* MacWelcome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacWelcome.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -458,6 +460,7 @@
 				6D0C015F3FFAA00000AAA001 /* MacUIKitControllers.swift */,
 				6D0C01613FFAA00000AAA001 /* MacUIKitEvents.swift */,
 				6D0C01633FFAA00000AAA001 /* MacWorkspace.swift */,
+				6D0C01653FFAA00000AAA001 /* MacWelcome.swift */,
 				6D0C01303FFAA00000AAA001 /* CodeExplorerWindow.swift */,
 				6D0C000D3FFAA00000AAA001 /* Assets.xcassets */,
 				6D0C000E3FFAA00000AAA001 /* Info.plist */,
@@ -818,6 +821,7 @@
 				6D0C01603FFAA00000AAA001 /* MacUIKitControllers.swift in Sources */,
 				6D0C01623FFAA00000AAA001 /* MacUIKitEvents.swift in Sources */,
 				6D0C01643FFAA00000AAA001 /* MacWorkspace.swift in Sources */,
+				6D0C01663FFAA00000AAA001 /* MacWelcome.swift in Sources */,
 				6D0C01373FFAA00000AAA001 /* CodeExplorerRun.swift in Sources */,
 				6D0C01353FFAA00000AAA001 /* CodeExplorerView.swift in Sources */,
 				6D0C01333FFAA00000AAA001 /* CodeExplorerModel.swift in Sources */,
