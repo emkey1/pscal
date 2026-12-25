@@ -230,6 +230,8 @@ class UIViewController: NSResponder {
 
     private var sheet: NSWindow?
     private var popover: NSPopover?
+    /// What closes the popover: see `watchForClosing`.
+    private var closers: [Any] = []
 
     fileprivate func show(from presenter: UIViewController, in window: NSWindow) {
         loadViewIfNeeded()
@@ -239,7 +241,9 @@ class UIViewController: NSResponder {
             let popover = NSPopover()
             popover.contentViewController = holder
             popover.contentSize = preferredContentSize
-            popover.behavior = .transient
+            // Not `transient`. In an app that is in front, AppKit then sometimes closed it on the
+            // click that was choosing something in it, and told nobody.
+            popover.behavior = .applicationDefined
             // It's a menu here, and what was picked waits for it to be gone.
             popover.animates = false
             popover.appearance = view.appearance ?? source.effectiveAppearance
@@ -247,6 +251,7 @@ class UIViewController: NSResponder {
             self.popover = popover
             let below = popoverPresentationController?.permittedArrowDirections.contains(.up) == true
             popover.show(relativeTo: popoverPresentationController?.sourceRect ?? source.bounds, of: source, preferredEdge: below ? .maxY : .minY)
+            watchForClosing()
             return
         }
         let wanted = preferredContentSize == .zero ? CGSize(width: 520, height: 560) : preferredContentSize
@@ -260,6 +265,33 @@ class UIViewController: NSResponder {
         sheet.setContentSize(size)
         self.sheet = sheet
         window.beginSheet(sheet) { [weak self] _ in self?.finished() }
+    }
+
+    /// A click anywhere else, Escape, or another app coming to the front puts a popover away. The
+    /// click still does what it does, so one on another menu's button opens that menu.
+    private func watchForClosing() {
+        let events = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]) { [weak self] event in
+            MainActor.assumeIsolated {
+                guard let self, let own = self.viewIfLoaded?.window else { return event }
+                if event.type == .keyDown {
+                    guard event.keyCode == 53 else { return event }
+                    self.dismiss(animated: false)
+                    return nil
+                }
+                if event.window !== own { self.dismiss(animated: false) }
+                return event
+            }
+        }
+        let away = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.dismiss(animated: false) }
+        }
+        closers = [events, away].compactMap { $0 }
+    }
+
+    private func stopWatching() {
+        if let events = closers.first { NSEvent.removeMonitor(events) }
+        closers.dropFirst().forEach(NotificationCenter.default.removeObserver)
+        closers = []
     }
 
     fileprivate func hide() {
@@ -281,6 +313,7 @@ class UIViewController: NSResponder {
         sheet?.contentView = nil
         sheet = nil
         popover = nil
+        stopWatching()
         if holder?.presented === self { holder?.presented = nil }
         holder = nil
         presenter = nil

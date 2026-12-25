@@ -19,6 +19,7 @@
 //   desk note KEY                   remembers a number
 //   desk changed KEY BY             it is BY more than it was then, give or take 2
 //   desk window close|minimize      what the main window's own buttons do
+//   desk absent ID                  nothing by that name is on screen, such as a row of a menu
 //   desk unselected                 no terminal on the screen has text selected
 //   desk shot NAME                  a picture of the window, and of a sheet or popover as NAME-over
 
@@ -93,6 +94,9 @@ extension MacSelfTest {
             let gone = { deskWindow?.isVisible != true || deskWindow?.isMiniaturized == true }
             await waitUntil(gone)
             check(gone(), "desk \(line)")
+        case "absent":
+            await waitUntil { deskView(argument) == nil }
+            check(deskView(argument) == nil, "desk \(line)")
         case "unselected":
             // No terminal on the screen has text selected.
             func pages(_ view: NSView?) -> [WKWebView] {

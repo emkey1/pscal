@@ -54,6 +54,17 @@ desk is front.applet.text two\n
 desk key cmd-down
 desk type four
 desk is front.applet.text two\nfour
+# A menu goes away for another menu's button, for Escape, and for a click in the text.
+desk click workspace.motepad.menu.edit
+desk click workspace.motepad.menu.file
+desk absent workspace.motepad.undo
+desk is front.applet.text two\nfour
+desk key escape
+desk absent workspace.motepad.saveas
+desk click workspace.motepad.menu.edit
+desk click workspace.motepad.text
+desk absent workspace.motepad.undo
+desk key cmd-down
 desk key cmd-s
 desk is front.applet.dirty false
 desk click workspace.motepad.menu.edit
