@@ -1,6 +1,12 @@
 # Translating PSCAL bytecode to C: scope
 
-Status: proposal, 2026-12-13. Phase 0 (the spike) is done; see its results below.
+Status: shipped. `--native` and `--build` came out in V.1R35 (2026-12-18) in
+every front end, with `--native` in `pscalvm` too; how to use them is in the
+README's "Speed" and "One-file executables" sections. Levels 1 and 2 are
+done and level 3 has had five landings; what is left is listed at the end
+of the last one. This page began as the proposal of 2026-12-13 and keeps
+the record of each step. The "Plan and effort" table and the "Decisions for
+the owner" at the end are the original proposal's.
 
 ## Why
 
@@ -737,6 +743,7 @@ Each item is a test the C path must pass, not a feature to drop:
 - `-O0`: the C path must have its own way off (`--build -O0` translates
   without fusion and builds the C without optimisation) so a miscompile can
   be told apart from a translator bug.
+  Not done yet: `--build -O0` is refused with a pointer to `--bundle`.
 - Builtins, extension builtins (SDL, sqlite, network) and CALL_HOST are
   ordinary calls into the runtime.
 - The bytecode cache, the opcode profiler and the verifier need no change;

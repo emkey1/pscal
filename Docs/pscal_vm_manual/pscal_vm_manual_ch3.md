@@ -305,7 +305,7 @@ SET_LOCAL            3 (slot)          ; store result
 
 The same pattern carries every other native handle domain — HTTP sessions,
 sockets, threads-by-id, mutexes — with one exception: threads and mutexes
-*do* get dedicated opcodes (§3.5) because they need interpreter-loop
+*do* get dedicated opcodes (§3.5) because they need dispatch-loop
 cooperation (frame setup, blocking semantics) that a builtin call can't
 express as cleanly.
 
@@ -326,7 +326,7 @@ express as cleanly.
 Phase 1c** alongside `CALL`'s address operand and `JUMP`/`JUMP_IF_FALSE`'s
 displacement, lifting the old 64 KiB entry-point ceiling. Cooperative
 pause/cancel/kill (§1.4) has no opcodes — it is host-API-driven
-(`vmThreadPause` etc.), with the interpreter checking the atomics at safe
+(`vmThreadPause` etc.), with the dispatch loop checking the atomics at safe
 points.
 
 ### 3.6 Reading a Real Instruction Stream

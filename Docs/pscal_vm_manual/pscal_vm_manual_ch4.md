@@ -425,7 +425,7 @@ session state on every call — URL, write callback into a PSCAL `MStream`
 (or a `DualSink` teeing to both a `FILE*` and the stream for
 request-to-file-plus-buffer), header accumulator (`headerAccumCallback`
 reallocs `last_headers` as chunks arrive), timeout, redirects, and the whole
-TLS block — then runs `curl_easy_perform` on the *calling* interpreter
+TLS block — then runs `curl_easy_perform` on the *calling* VM
 thread. Post-request, the program inspects `HttpGetLastHeaders`,
 `HttpGetHeader(name)`, and `HttpErrorCode`.
 
@@ -496,7 +496,7 @@ why forcing `TYPE_TASK` there instead broke those fixtures).
 
 ```mermaid
 sequenceDiagram
-    participant BC as Interpreter thread<br/>(bytecode)
+    participant BC as VM thread<br/>(bytecode)
     participant REG as Builtin registry
     participant SES as HttpSession[i]<br/>(slot pool)
     participant POOL as VM thread pool<br/>(threads[], §1.4/§1.4b)
@@ -515,7 +515,7 @@ sequenceDiagram
         JOB->>NET: curl_easy_perform — TLS handshake per mirrored options<br/>(CAINFO, VERIFYPEER, TLSVERSION, pinned key)
         NET-->>JOB: chunks -> result MStream, headers -> last_headers,<br/>progress -> vmTaskReportProgress
         JOB->>POOL: httpAsyncFinish -> vmThreadStoreResult({status, body})
-    and interpreter thread continues
+    and VM thread continues
         BC->>BC: ...other bytecode; optionally CALL_BUILTIN 'httpisdone'(task)
     end
     BC->>POOL: CALL_BUILTIN 'httpawait'(task, out_mstream)
@@ -530,7 +530,7 @@ here) occupies a pool slot for the duration of the transfer exactly like a
 bytecode task does. A PSCAL program can have up to `VM_MAX_THREADS`
 (env-overridable, default ceiling 4096 as of 5a-ii) tasks in flight across
 *all* kinds of work — VM threads, `TaskSpawn`, and HTTP async alike — sharing
-one pool, one ceiling, and one growth path, without any interpreter-level
+one pool, one ceiling, and one growth path, without any VM-level
 blocking.
 
 #### Sockets and DNS
@@ -619,9 +619,9 @@ The subsystem layer obeys four rules, uniformly:
    (closing a DB finalizes its statements; freeing a session releases its
    curl handle and slists).
 3. **Blocking is a choice**: every subsystem's blocking call runs on the
-   calling interpreter thread; concurrency comes from either VM threads
+   calling VM thread; concurrency comes from either VM threads
    (§1.4) or subsystem-owned native threads (HTTP async), never from hidden
-   yielding inside the interpreter.
+   yielding inside the VM.
 4. **Everything enters through `registerVmBuiltin`**, which is why every
    capability in this chapter — and any capability an embedder adds tomorrow
    — is uniformly present in Pascal, Rea, CLike, Aether, and exsh.

@@ -31,6 +31,9 @@ The Aether language docs now live in the [aether](https://github.com/emkey1/aeth
 
 ## Virtual machine
 The VM reference (overview, builtins, assembler) now lives in the [pscal-core](https://github.com/emkey1/pscal-core) repo under [`components/pscal-core/docs/`](../components/pscal-core/docs).
+- [pscal_vm_manual/pscal_vm_manual.md](pscal_vm_manual/pscal_vm_manual.md): the VM technical manual: the dispatch loop, the value model, the bytecode format, every opcode (the fused ones included) and the builtin subsystems.
+- [c_backend_scope.md](c_backend_scope.md): translating programs to C (`--native`, `--build`): design, measurements and status.
+- [bundled_executables.md](bundled_executables.md): one-file executables (`--bundle`, `--build`) and their format.
 - [extended_builtins.md](extended_builtins.md): how to add custom built-in routines.
 - [standalone_vm_frontends.md](standalone_vm_frontends.md): writing external frontends that emit Pscal bytecode.
 
@@ -55,6 +58,9 @@ The VM reference (overview, builtins, assembler) now lives in the [pscal-core](h
 - [ios_ssh_debug_race_retest.md](ios_ssh_debug_race_retest.md) and [scp_ios_challenges.md](scp_ios_challenges.md): ssh and scp in the app.
 - [notes_smallclu_ios.md](notes_smallclu_ios.md): SmallCLUE's applets in the app.
 - [ish_guest_stage0.md](ish_guest_stage0.md): PSCAL as a guest under iSH.
+
+## The Mac app
+- [macos_app_plan.md](macos_app_plan.md): the native Mac app, which shares the iOS app's interface: its plan and what is done.
 
 ## Other notes
 - [threading.md](threading.md): threads in the VM.

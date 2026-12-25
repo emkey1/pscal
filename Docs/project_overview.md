@@ -1,126 +1,139 @@
 # PSCAL Project Overview
 
-PSCAL is an extensible virtual machine and compiler suite implemented in C. The project ships with multiple frontends that all target the shared, stack-based virtual machine:
+PSCAL is a bytecode VM and compiler suite written in C. Several language front
+ends compile to one shared, stack-based virtual machine:
 
-* **Pascal compiler**: A frontend for a Pascal-like language with a hand-written lexer and parser.
-* **Clike compiler**: A compact, C-style language frontend that includes its own preprocessor and a REPL for interactive sessions.
-* **Rea compiler**: An object-oriented language with classes, inheritance, and closures.
-* **exsh shell**: A Bash-compatible shell frontend that orchestrates processes and VM builtins.
-* **Tiny compiler**: An educational frontend written in Python.
+* **Aether**: a compact, statically typed language designed to be written
+  correctly by LLMs and read by people, with explicit effects and contracts.
+* **Pascal**: a large subset of classic Pascal and Free Pascal, without
+  classes or generics.
+* **CLike**: a C-style language with native strings, its own preprocessor
+  and a REPL (`clike-repl`).
+* **Rea**: an object-oriented language with classes, inheritance and
+  modules. Aether is built on Rea's front end.
+* **exsh**: a shell meant to run bash scripts unchanged, with the whole PSCAL
+  builtin catalog on top.
+* **tiny**: an educational front end written in Python (`tools/tiny`) that
+  shows how to target the VM from outside.
 
-Detailed descriptions of the Pascal, C-like, Rea, and exsh front ends can be
-found in [`pascal_overview.md`](pascal_overview.md),
-[`clike_overview.md`](clike_overview.md), [`rea_overview.md`](rea_overview.md),
-and [`exsh_overview.md`](exsh_overview.md). The virtual machine is covered in
-[`pscal_vm_overview.md`](pscal_vm_overview.md), and instructions for building
-custom front ends or extending VM builtins are in
-[`standalone_vm_frontends.md`](standalone_vm_frontends.md) and
-[`extended_builtins.md`](extended_builtins.md).
-
-All frontends generate a compact bytecode stream that is executed by the VM. This virtual machine provides a rich set of built-in routines and offers optional integrations with **SDL2/SDL3** for graphics and audio, and **libcurl** for networking. The system is designed to be easily extensible, allowing for the addition of new built-in functions.
+Each front end has its own repository and docs: the
+[Pascal overview](https://github.com/emkey1/pascal/blob/main/docs/pascal_overview.md),
+the [CLike overview](https://github.com/emkey1/clike/blob/main/docs/clike_overview.md),
+the [Rea overview](https://github.com/emkey1/rea/blob/main/docs/rea_overview.md),
+the [Aether manual](https://github.com/emkey1/aether/blob/main/docs/aether_manual.md)
+and the [exsh overview](https://github.com/emkey1/exsh/blob/main/docs/exsh_overview.md).
+The VM is described in the [VM manual](pscal_vm_manual/pscal_vm_manual.md)
+and, in summary, in pscal-core's
+[VM overview](https://github.com/emkey1/pscal-core/blob/main/docs/pscal_vm_overview.md).
+Building your own front end is covered in
+[`standalone_vm_frontends.md`](standalone_vm_frontends.md), and adding
+builtins in [`extended_builtins.md`](extended_builtins.md).
 
 ---
 
 ## Core Architecture
 
-The project follows a classic compiler and virtual machine design:
-
-* **Frontends**: Each frontend is responsible for parsing its respective language (Pascal, C-like, Rea, exsh scripts, or Tiny) and constructing an Abstract Syntax Tree (or shell command graph).
-* **Compiler**: A compiler processes the AST, performs semantic analysis (for the C-like language), and generates bytecode. The C-like frontend also includes an optimization pass to improve the generated code.
-* **Symbol Table**: A hash table-based symbol table manages variables, functions, and types during compilation.
-* **Virtual Machine (VM)**: A stack-based VM executes the bytecode, providing a portable runtime environment.
+* **Front ends** parse their language into a shared abstract syntax tree
+  (AST). Pascal, CLike, Rea and Aether run their own semantic checks; exsh
+  builds the same AST from shell source.
+* **The compiler** (`components/pscal-core/src/compiler`) turns the AST into
+  bytecode for every front end.
+* **The VM** (`components/pscal-core/src/vm`) loads the bytecode, links and
+  verifies it, fuses common instruction runs into superinstructions, and runs
+  it. Builtins are its only way to the outside world (files, the network,
+  graphics, processes), and every front end shares them.
+* **Translation to C** (`--native`, `--build`) writes a program's bytecode as
+  C, compiles it with the system C compiler and runs that in place of the
+  dispatch loop. See the README's "Speed" section and
+  [`c_backend_scope.md`](c_backend_scope.md).
 
 ---
 
 ## Key Features and Capabilities
 
-* **Multiple Front Ends**: Pascal, CLike, Rea, exsh, and the Tiny reference compiler all target the same VM bytecode so teams can pick the syntax that fits their workflow without losing runtime parity.
-* **Rich Type System**: Signed and unsigned integers from 8 to 64 bits and floating-point types up to extended precision.
-* **Graphics and Audio**: Through SDL bindings, the language supports creating graphical applications with audio capabilities, including window creation, shape and text rendering, and sound playback.
-* **Networking**: HTTP helpers via `libcurl` plus low-level TCP/UDP sockets with DNS utilities.
-* **Rich Built-in Library**: A comprehensive set of built-in functions is provided for:
-    * File I/O (`readln`, `writeln`, `fileexists`).
-    * Math (`sin`, `cos`, `sqrt`, `factorial`, `fibonacci`, `chudnovsky`).
-    * String manipulation (`copy`, `pos`, `length`).
-    * System interaction (`getpid`, `dosExec`).
-* **Multithreading**: Lightweight threads can be created with `spawn`/`join`, the higher-level `CreateThread` helpers, or the worker-pool builtins (`ThreadSpawnBuiltin`, `ThreadPoolSubmit`, `ThreadSetName`, `ThreadLookup`, `ThreadGetResult`, `ThreadGetStatus`, `ThreadPause`, `ThreadResume`, `ThreadCancel`, `ThreadStats`) for asynchronous builtins and background jobs.
-* **Bytecode Caching**: To speed up subsequent runs, the compiler can cache bytecode for source files that have not been modified. Cached bytecode carries a version tag; programs can query `VMVersion` and `BytecodeVersion` to decide how to handle mismatches. Set `PSCAL_STRICT_VM=1` to have the VM abort when bytecode targets a newer VM.
-  Example programs demonstrating these builtins are `components/pascal/examples/base/VMVersionDemo`
-  and `components/clike/examples/base/vm_version_demo`.
-* **Optimised Runtime Dispatch**: Builtin lookups now go through a hash-indexed registry
-  and the VM caches procedure symbols by bytecode address, so call overhead stays flat
-  even as new builtins and modules are added. The cache is refreshed automatically when
-  the interpreter loads fresh bytecode.
+* **One VM for every language**: the front ends share the bytecode, the
+  builtins and the runtime, so a feature added to the VM reaches all of them.
+* **Rich type system**: signed and unsigned integers from 8 to 64 bits, Single,
+  Double and Extended reals, records, sets, pointers, dynamic arrays and long
+  strings.
+* **Graphics and audio** through SDL2 or SDL3: windows, 2D drawing, text, sound,
+  and OpenGL 3D.
+* **Networking**: HTTP and HTTPS through libcurl (sessions, TLS controls,
+  pinning, proxies, async requests) and TCP/UDP sockets with DNS.
+* **Builtin library**: files, strings, math, JSON, SQLite, time, processes,
+  `SystemInfo` (the machine's CPUs, memory and GPUs), and more; see
+  pscal-core's
+  [builtin catalog](https://github.com/emkey1/pscal-core/blob/main/docs/pscal_vm_builtins.md).
+* **Concurrency**: threads (`spawn`/`join`, `CreateThread`), a worker pool,
+  mutexes, Tasks and Channels. See [`threading.md`](threading.md).
+* **Sandboxing**: `--deny io,net,proc,...` refuses whole classes of builtins,
+  and `--fx-record`/`--fx-replay` make a run repeatable.
+* **Bytecode cache**: a compiled program is cached in `~/.pscal/bc_cache` and
+  reused while its source and imports are unchanged. Programs can read
+  `VMVersion` and `BytecodeVersion`; `PSCAL_STRICT_VM=1` makes the VM refuse
+  bytecode made for a newer VM. Examples:
+  `components/pascal/examples/base/VMVersionDemo` and
+  `components/clike/examples/base/vm_version_demo`.
+* **Speed**: fused instructions, fast paths, per-thread free lists and builtins
+  resolved at load, all on by default (`-O0` turns them off), plus
+  translation to C.
+* **One-file executables**: `--bundle` and `--build` write a program as a
+  single executable. See [`bundled_executables.md`](bundled_executables.md).
+* **Apps**: the PSCAL app for iOS and iPadOS runs every front end, with exsh
+  as its shell, on a virtual process layer (see [`ios_build.md`](ios_build.md));
+  a native Mac app shares its interface (see [`macos_app_plan.md`](macos_app_plan.md)).
+  Both live under `ios/`.
 
 ---
 
 ## How It Works
 
-1.  **Parsing**: Source code is processed by the appropriate lexer and parser to build an Abstract Syntax Tree (AST).
-2.  **Semantic Analysis**: For the C-like language, a semantic analysis pass checks the AST for correctness, such as type errors.
-3.  **Compilation**: The compiler traverses the AST to generate a portable, low-level bytecode representation of the program.
-4.  **Execution**: The virtual machine executes the bytecode. As a stack-based machine, it uses a stack for data manipulation and calculations while processing the bytecode instructions.
+1. **Parsing**: the front end's lexer and parser build the AST.
+2. **Checking**: the front end's semantic pass checks names, types and, for
+   Aether, effects and contracts.
+3. **Compilation**: the shared compiler emits bytecode, which is cached.
+4. **Loading**: the VM links globals to slots, verifies the bytecode and fuses
+   common instruction runs.
+5. **Execution**: the VM runs the bytecode on its value stack, or, with
+   `--native`, the program's C translation runs instead.
 
 ---
 
-## Requirements
+## Requirements, building and testing
 
-* C compiler with C11 support
-* [CMake](https://cmake.org/) 3.24 or newer
-* [libcurl](https://curl.se/libcurl/)
-* **Optional**: SDL2 or SDL3 (plus the matching `SDL*_image`, `SDL*_mixer`, and `SDL*_ttf` add-ons) when building with `-DSDL=ON`
-
----
-
-## Building
+See the [README](../README.md#requirements): a C11 compiler, CMake 3.18 or
+newer, Git, and optionally libcurl and SDL. In short:
 
 ```sh
-cmake -S . -B build     # add -DSDL=ON to enable SDL support, add -DRELEASE_BUILD=ON for release packaging toggles
-cmake --build build
+git clone --recurse-submodules https://github.com/emkey1/pscal.git
+cd pscal
+cmake -S . -B build          # add -DSDL=ON for graphics and audio
+cmake --build build -j
+python3 Tests/run_all_suites.py
 ```
-
-To explicitly disable SDL support:
-
-```sh
-cmake -S . -B build -DSDL=OFF
-cmake --build build
-```
-
----
-
-## Testing
-
-After compiling, run the regression suite:
-
-```sh
-./Tests/run_all_tests
-```
-
-The harness now auto-selects a writable temporary directory and honours
-`RUN_NET_TESTS=1` / `RUN_SDL=1` when you want to exercise network or graphics
-suites.
 
 ---
 
 ## Directory Layout
 
-* src/: Core compiler(s) and virtual machine sources
-    * backend_ast: Contains the backend of the compiler, focusing on the Abstract Syntax Tree (AST). It includes the code for built-in functions and interfaces
-    * clike: The complete frontend for the C-like language.
-    * compiler: Contains core components of the compiler that are shared across the different language frontends such as bytecode definition and the portion that translates the AST into bytecode.
-    * core: Houses fundamental utilities and data structures used throughout the project. This includes implementations for lists, bytecode caching, and common type definitions.
-    * ext_builtins: The source code for additional, "external" built-in functions. This modular design allows for new features to be added to the language easily.
-    * pascal: The Pascal-like language frontend, containing its lexer, parser, and AST implementation.
-    * symbol: The implementation of the symbol table, which is a critical component for the compiler to manage identifiers such as variables and functions.
-    * vm: The source code for the stack-based virtual machine that executes the bytecode produced by the front ends.
-* lib/pascal/: Standard library units written in Pscal
-* lib/clike/: Standard modules written in clike
-* lib/sounds/: Audio assets shared by front ends
-* Examples/: Sample programs for each front end
-* Docs/: Project and language documentation
-* tools/: Additional front ends and utilities (e.g. tools/tiny)
-* Tests/: Regression suite
+* `components/`: the shared core and the front ends, one git submodule each
+  (`pscal-core`, `pascal`, `clike`, `rea`, `aether`, `exsh`). The README's
+  "Repository layout" section has the table.
+* `src/`: what only the umbrella builds: `smallclue` (the iOS applets),
+  `tools` (`pscaljson2bc`), the disassembler and assembler (`pscald`,
+  `pscalasm`), and platform glue.
+* `lib/pascal/`, `lib/clike/`, `lib/rea/`: the library units, copied into each
+  front end's own repository by `tools/sync_frontend_units.sh`.
+* `lib/sounds/`, `fonts/`: shared assets.
+* `Examples/`: example programs for each front end.
+* `Docs/`: project documentation, including the VM manual.
+* `Tests/`: the cross-component regression suites.
+* `tools/`: build, release and maintenance scripts, and `tools/tiny`.
+* `ios/`: the iOS, iPadOS and Mac apps.
+* `third-party/`: vendored and submodule dependencies.
 
 ## License
-Pscal is released under the Apache License 2.0. Earlier releases were distributed under
-the MIT License, and releases prior to 2.22 under the Unlicense.
+
+PSCAL is released under the Apache License 2.0. Earlier releases were
+distributed under the MIT License, and releases prior to 2.22 under the
+Unlicense.

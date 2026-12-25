@@ -352,7 +352,7 @@ populate `chunk->builtin_resolved_ids` on a fingerprint match, skipping
 per-call-site name resolution — but calling that resolver from
 `saveBytecodeToCache()`, which runs before `interpretBytecode()` has
 finished bringing up VM/extension-builtin state, was observed to corrupt
-unrelated interpreter state (it surfaced as nil-valued upvalues in a Pascal
+unrelated VM state (it surfaced as nil-valued upvalues in a Pascal
 closure regression test). `chunk->builtin_resolved_ids` is therefore left
 `NULL` after loading, exactly as PSB2 always left it, and vm.c's existing
 per-call-site lazy resolve-by-name path runs unchanged for every loaded

@@ -194,14 +194,14 @@ ceiling (`VM_STACK_MAX`, default 1,048,576 Values, overridable via the
 `PSCAL_VM_MAX_STACK_VALUES` environment variable) — exceeding the ceiling
 is a clean `"VM Error: Stack overflow."`, never a native crash or unbounded
 growth. Because the base address never moves, every pointer-difference
-computation elsewhere in the interpreter (`vm->stackTop - vm->stack`,
+computation elsewhere in the VM (`vm->stackTop - vm->stack`,
 loops like `for (Value* slot = vm->stack; slot < vm->stackTop; slot++)`)
 keeps working completely unmodified — the growable design is deliberately
 *not* a linked list of fixed-size segments (which would make every one of
 those computations undefined behavior across separate allocations); see
 the plan's §5.9 writeup for the full rationale. There is no separate
 typed-stack optimization; every push/pop moves a full `Value`. The
-interpreter's stack primitives are `push`/`pop` plus a `peek` and
+VM's stack primitives are `push`/`pop` plus a `peek` and
 `FAST_POP`/fast-path variants used on hot paths (opcodes like
 `DUP`/`SWAP`/`POP` are thin wrappers over stack-top arithmetic) — see
 §1.2a immediately below for what a `Value` actually is, since **that
@@ -461,7 +461,7 @@ instead. The dual-path design the original Phase 2b proposal anticipated
 ### 1.3 Builtins, Extensibility, and Side Effects
 
 There is no `fx` block construct or static purity checking in the bytecode
-or the interpreter, and VM 2.0 Phase 6 (below) doesn't add one — but the VM
+or the VM, and VM 2.0 Phase 6 (below) doesn't add one — but the VM
 does now carry a *dynamic* effect classification for every builtin, used to
 sandbox untrusted programs and to record/replay effectful calls
 deterministically (§4.0a has the full mechanism). Side effects themselves
@@ -505,7 +505,7 @@ Practically, this means:
   *enforce* (`--deny`) or *replay* (`--fx-replay`) dynamically at the
   dispatch point, per program run, without any frontend involvement.
 - A builtin that blocks (synchronous `HttpRequest`) blocks the calling
-  thread's interpreter loop outright; there is no automatic yielding.
+  thread's dispatch loop outright; there is no automatic yielding.
 - Async variants (`HttpRequestAsync` + `HttpAwait`/`HttpIsDone`) are a
   *library-level* convention layered on top of the plain call mechanism and
   the thread pool below — not a separate VM-level effect system.
@@ -630,7 +630,7 @@ result hand-off, not this opcode). Supporting host-level API: `vmJoinThreadById`
 `vmThreadPause`, `vmThreadResume`, `vmThreadCancel`, `vmThreadKill`,
 `vmThreadAssignName`/`vmThreadFindIdByName` — cooperative pause/cancel/kill
 are implemented via the `atomic_bool` flags on `Thread`, checked by the
-interpreter loop at safe points, not via signal-based preemption.
+dispatch loop at safe points, not via signal-based preemption.
 
 Mutual exclusion is a first-class VM resource, not just a builtin-library
 wrapper: `mutexes[]` (growable, default ceiling 65536, `PSCAL_VM_MAX_MUTEXES`
@@ -726,8 +726,8 @@ worker's own* `threadStart` job-pickup code resetting the slot on its first
 loop iteration — two unsynchronized writes on different threads with no
 ordering between them, confirmed by an actual failing cancel-demo run (the
 cancel call reported success, but the transfer completed anyway). Native
-work has no interpreter safe points to cooperatively observe
-`Thread.cancelRequested` at the way the bytecode interpreter loop already
+work has no dispatch-loop safe points to cooperatively observe
+`Thread.cancelRequested` at the way the bytecode dispatch loop already
 does, but a native `work_fn` can poll the flag directly at its own natural
 safe points with zero new plumbing — every native worker already has its own
 `Thread*` via `VM.owningThread`. HTTP async's curl progress callbacks and its

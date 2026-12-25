@@ -127,8 +127,8 @@ under `bench/`, `training/`, `tools/` and `docs/benchmarks/`.
 ## Community
 
 - Discord server: <https://discord.gg/jZV6UHUyBS>
-- iOS/iPadOS TestFlight info: see the Discord `#testflight` channel
-  [VERIFY: keep or restore the original deep link]
+- iOS/iPadOS TestFlight info: in the Discord server's
+  [TestFlight post](https://discord.com/channels/1412663740419280928/1412664012193271940/1449783416076632218)
 
 ## Requirements
 
@@ -291,11 +291,20 @@ running SDL tests in some environments.
 
 ### Rea
 
-Rea is PSCAL's object-oriented front end. The install step publishes the Rea
-import library to `${CMAKE_INSTALL_PREFIX}/lib/rea`.
-[VERIFY: the original README never gave Rea its own usage section — worth a
-short one here with a binary invocation and an Examples path, since Aether
-lowers through it]
+Rea is PSCAL's object-oriented front end: classes with single inheritance,
+constructors, virtual methods, `super`, `my` for the current object, and
+modules. Aether is built on Rea's front end.
+
+```
+build/bin/rea components/rea/examples/base/hello
+build/bin/rea --dump-bytecode-only components/rea/examples/base/hello
+```
+
+Example programs live in `components/rea/examples/base` (console) and
+`components/rea/examples/sdl` (graphics). The tutorial is
+`components/rea/docs/rea_tutorial.md` and the reference is
+`components/rea/docs/rea_language_reference.md`. The install step publishes
+the Rea import library to `${CMAKE_INSTALL_PREFIX}/lib/rea`.
 
 ### CLike
 
@@ -317,13 +326,8 @@ Options and semantics:
 
 - `--dump-bytecode`: compile and disassemble bytecode, then execute.
 - `--dump-bytecode-only`: disassemble, then exit.
-- `--explore=FILE`: write every step of the compile (tokens, trees, bytecode) to
-  FILE as JSON, then exit. Pascal, Rea and Aether have it too; the format is in
-  `components/pscal-core/src/compiler/explore.h`.
-- `--step=FILE`: run the program writing the VM's state to FILE as JSON before
-  each instruction. `--step-from=FILE` reads how far to go next (`step`, `line`,
-  `over`, `out`, `to N`, `until N`, `run`), so both can be pipes. Pascal, Rea and Aether
-  have them too; see `components/pscal-core/src/vm/step.h`.
+- `--explore`, `--step` and the other options every front end shares are
+  under [Running programs](#running-programs-options-every-front-end-shares).
 - `pscald <bytecode_file>`: standalone disassembler (output matches
   `--dump-bytecode-only`).
 - Logical `&&` / `||` short-circuit; `<<` / `>>` supported with standard
@@ -360,34 +364,28 @@ make -C Examples threads-procptr-demo
 
 ### exsh
 
-`build/bin/exsh` compiles shell-style orchestration scripts to PSCAL
-bytecode. Pipelines, background jobs, and conditionals map to dedicated VM
-builtins (`backend_ast/shell.c`), and the full PSCAL builtin catalog is
-available via the `builtin` command. Prefix arguments with `int:`,
-`float:`/`double:`/`real:`, `bool:`, `str:` or `nil` to coerce shell tokens.
+`build/bin/exsh` is a bash-compatible shell, interactive or for scripts. It
+parses a script into the shared AST and compiles it to PSCAL bytecode, so a
+script runs on the same VM as the other languages. Bash scripts are meant to
+run unchanged: `BASH_VERSION` reports the bash release exsh matches
+(`5.2.0(1)-exsh`), and `EXSH_VERSION` gives exsh's own version. On top of
+bash, the `builtin` command reaches the whole PSCAL builtin catalog; prefix
+arguments with `int:`, `float:`/`double:`/`real:`, `bool:`, `str:` or `nil`
+to give them a type.
 
 ```
 build/bin/exsh components/exsh/examples/exsh/pipeline
+build/bin/exsh -c 'echo "$BASH_VERSION"'
 build/bin/exsh --dump-bytecode components/exsh/examples/exsh/functions
-build/bin/exsh components/exsh/examples/exsh/builtins
 ```
-
-Bytecode is cached in `~/.pscal/bc_cache` (`--no-cache` compiles fresh
-and neither reads nor writes the cache; `--prune-cache` removes the entries
-whose source file no longer exists). The runtime exports `EXSH_LAST_STATUS` after every builtin
-invocation. `export`/`unset` mutate the process environment for subsequent
-commands. Direct parameter interpolation (`$NAME`, `${NAME}`) is parsed but
-not yet expanded. **Known limitation**: control-flow helpers (`if`, loop
-syntax) are currently placeholders that execute both branches — gate behavior
-with `EXSH_LAST_STATUS` until the VM gains jump support for exsh.
 
 Threading demos: `components/exsh/examples/exsh/threading_demo` and
 `components/exsh/examples/exsh/parallel-check` show `ThreadSpawnBuiltin` / `WaitForThread` /
-`ThreadGetResult` / `ThreadSetName`.
+`ThreadGetResult` / `ThreadSetName`. The known differences from bash are listed in
+`components/exsh/docs/exsh_overview.md`.
 
 For iOS/vproc parity testing on macOS and the release sanity sweep, see
-`Tests/run_exsh_ios_host_tests.sh`, `Tests/run_ios_release_sanity.sh`, and
-`components/exsh/docs/exsh_overview.md`.
+`Tests/run_exsh_ios_host_tests.sh` and `Tests/run_ios_release_sanity.sh`.
 
 ### tiny
 
@@ -403,7 +401,68 @@ python tools/tiny program.tiny out.pbc
 
 Example programs live in `Examples/tiny`.
 
-## One-file executables (--bundle)
+## Running programs: options every front end shares
+
+Pascal, CLike, Rea and Aether take the same run options; exsh takes the ones
+marked. `pscalvm` runs a compiled bytecode file and takes `--native` and the
+`--deny` family.
+
+| Option | What it does |
+|---|---|
+| `--no-cache` | Compile fresh, and neither read nor write the bytecode cache (`~/.pscal/bc_cache`). exsh too. |
+| `--prune-cache` | Remove cache entries whose source file is gone, then exit. exsh too. |
+| `--native` | Translate the program to C, compile it with the system C compiler and run that. See [Speed](#speed). exsh and `pscalvm` too. |
+| `-O0` | Turn off the compiler's and the VM's optimizations, for debugging or A/B timing. Implies `--no-cache`. |
+| `--bundle [-o out]` | Write the program as one executable instead of running it. exsh too. See below. |
+| `--build [-o out]` | As `--bundle`, with the program translated to C and compiled inside. exsh too. |
+| `--deny LIST` | Refuse builtins of these effect classes: `io`, `net`, `proc`, `clock`, `random`, `ext`, `sys`, `all`. A refused call stops the program with one line naming it. exsh and `pscalvm` too. |
+| `--fx-record FILE`, `--fx-replay FILE` | Record the results of effectful builtins, or replay a recording, for a deterministic rerun. exsh and `pscalvm` too. |
+| `--explore=FILE` | Write every step of the compile (tokens, trees, bytecode) to FILE as JSON, then exit. `-` is standard output. Format: `components/pscal-core/src/compiler/explore.h`. |
+| `--step=FILE`, `--step-from=FILE` | Run the program, writing the VM's state as JSON before each instruction it stops at. `--step-from` reads how far to go next (`step`, `line`, `over`, `out`, `to N`, `until N`, `run`), so both can be pipes. See `components/pscal-core/src/vm/step.h`. |
+| `--dump-ast-json`, `--dump-bytecode`, `--dump-bytecode-only` | Show the tree or the bytecode. exsh too. |
+| `--vm-trace-head=N` | Trace the first N VM instructions. exsh too. |
+
+In exsh, `--deny proc` gives a builtins-only shell: its own commands,
+functions, control flow and `$(...)` still run, and starting a program ends
+with status 126.
+
+## Speed
+
+The VM's optimizations are on by default; `-O0` turns them all off.
+
+- **Fused instructions.** When a program loads, the VM replaces common runs
+  of instructions (a local plus a constant, a compare and a jump, an array
+  element load or store, a record field in an array element, and others) with
+  one of 43 fused instructions. A fused instruction that meets a case it does
+  not handle runs the original instructions instead, so results and errors
+  do not change. They are never written to disk; `--dump-bytecode` shows the
+  original instructions. Reference: chapter 3, section 3.7 of the
+  [VM manual](Docs/pscal_vm_manual/pscal_vm_manual.md).
+- **Fast paths** for loops, integer arithmetic and element access, scalars
+  stored in the value itself rather than on the heap, and global variables
+  addressed by slot, resolved once when the program loads.
+- **Memory.** A record is one block with its fields, and records of up to
+  eight fields, like pointer targets, come from a per-thread free list.
+- **Cached runs are as fast as a fresh compile.** Builtins are resolved once
+  when the bytecode loads, not looked up by name at each call. This also
+  holds for bytecode files and bundles.
+
+Measured against the VM before this work, on the same machine: loops 1.4 to
+1.5 times faster, matrix work 2 times, a prime sieve 1.65 times and Pascal
+n-body 1.9 times.
+
+**Translation to C.** `--native` writes the program as C, compiles it with the
+system C compiler (`$PSCAL_CC`, else `$CC`, else `cc`, at `-O2`) and runs
+that. The result is cached in `~/.pscal/native_cache`, so only the first run
+pays for the compile. If any step fails, the program runs in the VM with a
+notice on stderr. Most of the 12 programs in the benchmark suite
+(`Tests/vm_bench/fpc`) run faster than in the VM, some about twice as fast. A
+translated program calls the same builtins and prints the same results. It
+works on macOS and Linux, not in the iOS app, which may not load code it made.
+An installed copy finds the headers it compiles against in
+`<prefix>/lib/pscal-native`. Design and status: `Docs/c_backend_scope.md`.
+
+## One-file executables (--bundle, --build)
 
 Every front end can write a program as a single executable instead of
 running it: a copy of the front end with the compiled program appended. It
@@ -413,7 +472,12 @@ program's arguments.
 ```
 build/bin/pascal --bundle hello.pas -o hello && ./hello
 build/bin/exsh --bundle deploy.sh -o deploy && ./deploy --dry-run
+build/bin/pascal --build nbody.pas -o nbody && ./nbody
 ```
+
+`--build` also puts in the program translated to C and compiled, and the
+executable runs that, with no compiler needed where it runs. It needs a C
+compiler where it is built, and does not take `-O0` yet.
 
 This is for distribution, not source protection: strings and names stay
 readable, and an exsh bundle carries the script's text. Not available in the

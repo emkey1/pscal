@@ -18,7 +18,7 @@ extension (`hello.pas` gives `hello`), written in the working directory.
 shape a run (`--deny`, `--fx-record`, `--vm-trace-head`, `-O0`'s VM side)
 are not stored: a bundle always runs with the defaults.
 
-No C compiler is involved. The output is a byte-for-byte copy of the
+`--bundle` involves no C compiler. The output is a byte-for-byte copy of the
 frontend that wrote it, followed by the program's compiled bytecode and a
 short trailer. When a frontend starts, it looks for that trailer at the end
 of its own executable. If it is there, the frontend runs the bundled program
@@ -35,6 +35,26 @@ shell again with another script (the shell found through
 A run-time error from a Rea or Aether bundle starts with the source's file
 name and line (`prog.aether:3: ...`), as a run from source does. The bundle
 keeps only the name, not the directories it was built in.
+
+## `--build`: the program translated to C inside
+
+`--build` writes the same kind of file, with one more part: the program
+translated to C and compiled into a shared library, as `--native` does
+(see "Speed" in the README). The executable runs that library instead of
+the bytecode, with no C compiler needed where it runs.
+
+```sh
+pascal --build nbody.pas -o nbody
+./nbody 1000000
+```
+
+- A C compiler is needed where it is built (`$PSCAL_CC`, else `$CC`, else
+  `cc`). Desktop only, like `--native`.
+- The library is built against the frontend that writes the file, so the
+  two always match. At its first run the library is written to
+  `~/.pscal/native_cache` under the hash of its bytes and loaded from
+  there.
+- `-O0` is not supported yet; use `--bundle` for an unoptimized program.
 
 ## Distribution, not protection
 
@@ -98,17 +118,29 @@ the reference reader and writer):
 [ frontend executable ]
 [ PSB3 container: the program's bytecode, pre-link, no META section ]
 [ program text (exsh only) ]
+[ the source's file name, no directory ]
 [ trailer, 64 bytes, little-endian ]
     u64 chunk_offset      from the start of the file
     u64 chunk_length
     u64 source_offset     0, with source_length 0, when there is no text
     u64 source_length
-    u64 payload_hash      FNV-1a 64 over the bytecode, then the text
+    u64 payload_hash      FNV-1a 64 over the bytecode, the text, the name
     u32 frontend_kind     1 pascal, 2 rea, 3 aether, 4 clike, 5 exsh
     u32 trailer_version   1
     u32 trailer_size      64
-    u32 reserved          0
+    u32 name_length       the file name's (0 in bundles from before 2026-12-14)
     u8  magic[8]          "PSCALBDL"
+```
+
+A `--build` file has the shared library after the file name, and a 96-byte
+trailer, version 2: these 32 bytes, then the 64 above with
+`trailer_version` 2 and `trailer_size` 96, and `payload_hash` also covering
+the library.
+
+```
+    u64 native_offset
+    u64 native_length
+    u64 reserved[2]       0
 ```
 
 The PSB3 container is the same one `clike --emit-bytecode` writes for
