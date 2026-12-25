@@ -1,11 +1,10 @@
 # PSCAL for macOS: plan for a native Mac app with the iOS GUI
 
-Status: being built, 2026-12-24. The work landed on `main` on
-that date, in this repository and in pscal-core, exsh, rea, pascal, clike, aether and
+Status: being built, 2026-12-25. The work landed on `main` on
+2026-12-24, in this repository and in pscal-core, exsh, rea, pascal, clike, aether and
 smallclue. Every question to the owner is answered.
-Phases 1, 3, 4 and 5 and Workspace are done, phase 2 waits for its full smoke run, and
-phase 6 for the owner's steps. The results, and what they changed in this plan, are in
-sections 10 to 18.
+Phases 1 to 5 and Workspace are done, and phase 6 waits for the owner's steps. The
+results, and what they changed in this plan, are in sections 10 to 18.
 
 ## Owner's decisions (2026-12-17)
 
@@ -379,7 +378,7 @@ can offer to copy one into the other.
   starts the app with `open -g -n` in a folder made for the run (`PSCAL_MAC_FOLDER`), so
   a user's own home is left alone, and stops only the copy it started. `dev_location` is
   left out: it would put a permission question on the screen. It needs a login session
-  with a display. Runs on a build Mac, not on the laptop.
+  with a display, which may be locked. Not on the laptop: it takes six minutes.
 - **`PscalAppUITests`**: a `PscalMacUITests` target; XCUITest drives macOS apps
   directly.
 - **`workspace_test.py --platform mac`** (exists): the iOS Workspace checks, run in a copy of
@@ -497,13 +496,17 @@ app; macOS honours it, for libc's own calls too. The effect: `echo hi > file`
 in a VM tab wrote to the terminal and left the file empty. It isn't compiled into
 the Mac app now, and the built app has no such section.
 
-## 11. Phase 2, so far
+## 11. Phase 2
 
-**Not signed off.** Its test is the whole of `app_smoke_test.py --platform mac`, and that
-hasn't run: it needs a build Mac with someone logged in at the screen, and there is none
-for now. The owner has the work go on without it (2026-12-22). About 180 of its
-1,361 rows have run and pass. Nothing shared with iOS lands on the strength of the Mac
-smoke test before then.
+**Signed off, 2026-12-25.** Its test is the whole of `app_smoke_test.py --platform mac`, on a Mac
+with someone logged in at the screen. Three runs of the Release build of `e23bcc775`, Apple silicon,
+macOS 26.7, screen locked: 1,368 of 1,368 rows each time, about 340 s a run, no crash reports. The
+second and third ran side by side from two copies of the app. One row, `dev_location`, isn't asked
+of the Mac app (section 7).
+
+The `diagnostics` case ran five times on the same Mac. The terminal answered a quarter of a second
+after the diagnostics window closed, each time. On CI's hosted Macs that takes 3.5 to 5 seconds. Why
+isn't known; it has been seen nowhere else.
 
 In place, each with a case in `ios/MacTests/cases` that passes in the running app:
 
@@ -575,7 +578,7 @@ What the tests found, all but the third in the iOS app's code too:
   long mount point found nothing, and `-o ro` was listed but not enforced.
 
 The iOS smoke test passes with these changes (1,363 of 1,363), and so do the host suites and the
-vproc tests. The whole Mac smoke test still hasn't run (section 11).
+vproc tests. The whole Mac smoke test ran later (section 11).
 
 Not checked: pressing Mount in the real panel, and the sandboxed build. While the screen is
 locked WebKit doesn't draw the terminal into the window, so there the pictures of it are the
@@ -606,7 +609,7 @@ The strip above the first line is gone.
 
 The iOS smoke test passed after these changes (1363 of 1363), and the universal Mac Release build
 is good. The host suites were not run again, since no runtime C changed. The full Mac smoke test
-is still not run, so phase 2 isn't signed off.
+ran later (section 11).
 
 Not checked: a user's own login shell with their own settings (the test gives it a home of
 its own).
@@ -704,8 +707,8 @@ Both now do as hterm does, and the snapshot takes in output still waiting in its
 
 Nothing of the release gate has passed as a whole yet. Each part and what it needs:
 
-- **The full Mac smoke run** (`app_smoke_test.py --platform mac`, which phase 2 also waits for): a
-  build Mac with somebody logged in at its screen.
+- **The full Mac smoke run**: passed on Apple silicon (section 11). To be run again on the build that
+  is released.
 - **Workspace**: coded and tested by script (section 18). A person has to work it by hand.
 - **Keys**: the `keyboard` case of `ios/MacTests` covers what a script can send. A person has to try
   an input method and dead keys at a real keyboard.
@@ -745,8 +748,8 @@ Tests:
   iPad simulator (312 and 310 checks). Run straight after the smoke test, the Workspace script fails
   14 or 15 checks there. The app from before this work fails 14 of them too, waiting for a web page.
   The other is the terminal's height: after leaving Workspace it can stay two rows short until the
-  device turns, and its page can stop drawing. The app from before this work does that as well. The
-  cause of either isn't known, nor whether it happens on a device.
+  device turns, and its page can stop drawing. The app from before this work does that as well. That
+  one was a fault in the app, fixed in `e23bcc775`; the script now checks the page after each move.
 
 Not tested: playing a video (the test makes one with `ffmpeg`, which wasn't there), Copy and Paste
 in MotePad (a test would overwrite the clipboard of whoever is at the Mac), and use by a person.
