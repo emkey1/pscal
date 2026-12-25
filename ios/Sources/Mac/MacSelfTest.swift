@@ -30,6 +30,7 @@
 //   host NAME PATH ARGS...   starts a program of the Mac on a terminal of its own
 //   hosttype TEXT  types at it; \r and \u{3} as in Swift are written <cr> and <c-LETTER>
 //   hostuntil SECONDS TEXT   waits for it to print TEXT
+//   hostslow MICROSECONDS    from here each piece of its output takes this long, as on a busy Mac
 //   hostsize W H
 //   hostclose
 //   hostended SECONDS STATUS
@@ -66,6 +67,7 @@ enum MacSelfTest {
     private static var host: PSCALHostShell?
 #endif
     private static var hostText = ""
+    nonisolated(unsafe) private static var hostSlow: UInt32 = 0
     private static var hostStatus: Int32?
 
     static var isRunning: Bool { folder != nil }
@@ -259,12 +261,16 @@ enum MacSelfTest {
         case "host":
             let words = argument.split(separator: " ").map(String.init)
             hostText = ""
+            hostSlow = 0
             hostStatus = nil
             host = PSCALHostShell(arguments: words,
                                   environment: ProcessInfo.processInfo.environment.filter { ["HOME", "PATH", "USER"].contains($0.key) }
                                       .merging(["TERM": "xterm-256color"]) { $1 },
                                   directory: NSTemporaryDirectory(), columns: 100, rows: 30,
-                                  output: { data in DispatchQueue.main.async { hostText += String(decoding: data, as: UTF8.self) } },
+                                  output: { data in
+                                      if hostSlow > 0 { usleep(hostSlow) }
+                                      DispatchQueue.main.async { hostText += String(decoding: data, as: UTF8.self) }
+                                  },
                                   ended: { hostStatus = $0 })
             check(host != nil, "host pid \(host?.pid ?? -1)")
         case "hosttype":
@@ -273,6 +279,8 @@ enum MacSelfTest {
                 text = text.replacingOccurrences(of: "<c-\(letter)>", with: String(UnicodeScalar(letter.asciiValue! - 96)))
             }
             host?.write(Data(text.utf8))
+        case "hostslow":
+            hostSlow = UInt32(argument) ?? 0
         case "hostsize":
             let size = argument.split(separator: " ").compactMap { Int32($0) }
             if size.count == 2 { host?.setColumns(size[0], rows: size[1]) }

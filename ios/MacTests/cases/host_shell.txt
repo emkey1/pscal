@@ -37,6 +37,19 @@ host /bin/zsh -f -c exit
 hostended 5 0
 host /usr/bin/true
 hostended 5 0
+# Ctrl-C gets through to a program that writes faster than it is read.
+host /bin/zsh -f
+hosttype PS1='R> '; echo re''ady<cr>
+hostuntil 5 ready
+hostslow 500
+hosttype yes stop-me<cr>
+wait 1
+hosttype <c-c>
+wait 0.3
+hosttype echo flood-$?<cr>
+hostuntil 5 flood-130
+hostclose
+hostended 5 1
 until 15 vm-loop-0
 type sleep 20
 key return

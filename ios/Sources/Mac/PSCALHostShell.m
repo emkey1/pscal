@@ -207,24 +207,27 @@ static int PSCALOpenTerminal(int columns, int rows, int *slaveOut) {
 
     _reader = dispatch_source_create(DISPATCH_SOURCE_TYPE_READ, (uintptr_t)master, 0, _queue);
     dispatch_source_t reader = _reader;
+    /* One buffer at a time, though there may be more: the source fires again. A terminal hands over
+     * little at a read, and a program that writes as fast as it is read would keep this here for
+     * ever, with a Ctrl-C and the page's request to wait behind it on this queue. */
     void (^drain)(void) = ^{
         char buffer[65536];
-        for (;;) {
-            ssize_t count = read(master, buffer, sizeof buffer);
+        size_t held = 0;
+        BOOL gone = NO;
+        while (held < sizeof buffer) {
+            ssize_t count = read(master, buffer + held, sizeof buffer - held);
             if (count > 0) {
-                NSData *data = [NSData dataWithBytes:buffer length:(NSUInteger)count];
-                output(data);
-                if ((size_t)count == sizeof buffer) {
-                    return; /* The source fires again; a flood lets a write in between. */
-                }
-            } else if (count < 0 && errno == EINTR) {
-                continue;
-            } else {
-                if (count == 0 || errno != EAGAIN) {
-                    dispatch_source_cancel(reader); /* Nothing has the terminal open. */
-                }
-                return;
+                held += (size_t)count;
+            } else if (count == 0 || errno != EINTR) {
+                gone = count == 0 || errno != EAGAIN; /* Nothing has the terminal open. */
+                break;
             }
+        }
+        if (held > 0) {
+            output([NSData dataWithBytes:buffer length:held]);
+        }
+        if (gone) {
+            dispatch_source_cancel(reader);
         }
     };
     dispatch_source_set_event_handler(_reader, drain);
