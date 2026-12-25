@@ -37,6 +37,11 @@ welcome press Aether, made for AI models to write
 until 15 :::::
 welcome press A game in a window of its own
 sdl 15
+# The app's own buttons work while a program's window is open, and after it.
+welcome press Next
+welcome tour 3
+welcome press Back
+welcome tour 2
 sdlclose
 nosdl 10
 welcome press Next

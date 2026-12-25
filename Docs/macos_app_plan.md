@@ -545,6 +545,10 @@ app (Debug build). The rest was seen in the running app too:
   Settings or whatever else lay behind. If the user has turned to another window, that one stays.
   SDL hides its window before it closes it, so the app asks beforehand
   (`pscalMacSdlWillClose`).
+- **Clicks**: while a program's window was open, clicks on SwiftUI buttons in the app's other
+  windows did nothing, and nor did the first one after it had closed. AppKit cancels a gesture when
+  anything but its own loop has taken an event, and SDL's pump does that all the time. The app turns
+  that check off (`NSGestureRecognizerCancelOnDetectedTrackingLoop`). Found with the tour, section 19.
 - **Sound**: a second of silence takes about a second, so the device does take the samples.
 - **Endings**: closing the tab closes the program's window, the app quits with one open, and a
   second graphics program in another tab does no harm. As on iPad there is one SDL window

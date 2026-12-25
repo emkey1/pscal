@@ -181,6 +181,10 @@ final class PscalMacAppDelegate: NSObject, NSApplicationDelegate {
                                                name: Notification.Name("PSCALProgramWindowClosed"), object: nil)
         // A key held down repeats, as an editor in a terminal needs, and doesn't offer accents.
         UserDefaults.standard.register(defaults: ["ApplePressAndHoldEnabled": false])
+        // AppKit cancels a click on a SwiftUI button when anything but its own loop has taken an
+        // event, and SDL does that all the time a program's window is open. Every click in the
+        // app's other windows was lost then, and one more after the program had ended.
+        UserDefaults.standard.register(defaults: ["NSGestureRecognizerCancelOnDetectedTrackingLoop": false])
         openInitialTabs()
 #if DEBUG
         MacSelfTest.startIfAsked()
