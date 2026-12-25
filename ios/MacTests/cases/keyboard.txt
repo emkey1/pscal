@@ -26,6 +26,8 @@ insert 日本
 key return
 wait 0.3
 key ctrl-c
+# The prompt before it is on the screen too.
+wait 0.4
 until 5 ⚡
 # A key typed just as the page has the keyboard still goes to the program.
 pagefocus
@@ -66,4 +68,6 @@ wheel -200
 wait 0.5
 shot less
 type q
+# The prompt before it is on the screen too.
+wait 0.4
 until 5 ⚡

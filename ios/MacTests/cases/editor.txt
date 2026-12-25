@@ -1,6 +1,6 @@
 # vi: keys, a resize between commands and in the middle of an insert, and a second tab.
 until 15 ⚡
-type cd mactest; vi v1.txt
+type cd mactest; vi v1.txt; echo out''-1
 key return
 wait 1.5
 type ione two
@@ -24,7 +24,9 @@ wait 0.6
 shot v1grown
 type :wq
 key return
-until 5 ⚡
+# Not the prompt's ⚡, which is in the text too. vi drops what is typed as it ends.
+until 5 out-1
+wait 0.3
 type clear; wc -l < v1.txt | sed 's/^ */lines:/'; cat v1.txt
 key return
 until 5 lines:4
@@ -32,7 +34,7 @@ until 1 one two
 until 1 four, ddp five
 menu New Tab
 wait 2
-type cd mactest; vi v1.txt
+type cd mactest; vi v1.txt; echo out''-2
 key return
 until 8 one two
 key down
@@ -42,7 +44,8 @@ wait 0.4
 shot v2
 type :wq
 key return
-wait 0.6
+until 5 out-2
+wait 0.3
 type clear; grep -c more v1.txt | sed 's/^/more:/'
 key return
 until 5 more:1

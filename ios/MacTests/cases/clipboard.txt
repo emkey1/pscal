@@ -40,6 +40,8 @@ menu Paste
 key return
 until 5 x
 key ctrl-c
+# The prompt before it is on the screen too.
+wait 0.4
 until 5 ⚡
 type seq 50
 key return
