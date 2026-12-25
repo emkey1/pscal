@@ -56,7 +56,7 @@ Run on umbrella `c879ea430` on macOS (Xcode 27.2), with the iOS 27.2 simulators:
 - Host build and the core, library and scope suites pass. The only core failures are the reference bash 5.3 crashing on scripts with no `#!` on that Mac (bash_parity_export_big, exec_program, call_stack, export_script); each passes when run alone.
 - The iOS host tests pass, statics and vproc checks included. bash_parity_own_group failed once under load and passed 6 of 6 alone.
 - The iOS static libraries and the simulator app build.
-- `app_smoke_test.py` on a Release simulator build: 19 iPad passes, 1369 of 1369 each, no crash reports. More iPad and iPhone passes were still running at release.
+- `app_smoke_test.py` on a Release simulator build: 20 iPad and 10 iPhone passes, 1369 of 1369 each, no crash reports.
 - libgit2 2.0.0 against the old copy: the git test suites give the same results on both (one remote case fails on both because of the system git).
 - The archive is built on the release Mac with Xcode 27.3.
 - The Mac menu fix (`facc82bc2`, `6c93a3fc0`) landed after validation. It changes only the Mac app, nothing in the iOS app.
