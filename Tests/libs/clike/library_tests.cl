@@ -127,6 +127,11 @@ void testFilesystem(str tmpDir) {
     assertEqualInt("filesystem.readFirstLine error", 0, firstErr);
     assertEqualStr("filesystem.readFirstLine", "line1", first);
 
+    // A line keeps the blanks it starts with.
+    filesystem_writeAllText(path, "if x:\n    y = 1\n\tz = 2", &writeErr);
+    filesystem_readAllText(path, &contents, &readErr);
+    assertEqualStr("filesystem.readAllText indentation", "if x:\n    y = 1\n\tz = 2", contents);
+
     str home = getenv("HOME");
     if (length(home) > 0) {
         str expanded = filesystem_expandUser("~/documents");

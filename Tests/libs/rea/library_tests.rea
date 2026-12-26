@@ -306,6 +306,10 @@ void testFilesystem() {
         markFail("Filesystem.lastReadErrorCode readFirstLine", "expected zero error code");
     }
 
+    // A line keeps the blanks it starts with.
+    Filesystem.writeAllText(filePath, "if x:\n    y = 1\n\tz = 2");
+    assertEqualStr("Filesystem.readAllText indentation", "if x:\n    y = 1\n\tz = 2", Filesystem.readAllText(filePath));
+
     str nestedDir = Filesystem.joinPath(tmpDir, "missing_dir");
     str nestedPath = Filesystem.joinPath(nestedDir, "file.txt");
     bool writeFail = Filesystem.writeAllText(nestedPath, "data");

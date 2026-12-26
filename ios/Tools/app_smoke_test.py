@@ -216,6 +216,7 @@ PRIMES = "Find all prime numbers up to: Prime numbers found up to 10:\n2 3 5 7 \
 
 AETHER = ROOT / "components/aether"
 AETHER_GUIDE = AETHER / "docs/aether_for_llms_and_others.md"
+EXSH_VERSION = (ROOT / "components/exsh/VERSION").read_text(encoding="utf-8").strip()
 
 
 def git_out(*args: str) -> Optional[str]:
@@ -656,6 +657,8 @@ TESTS: List[Tuple[str, str, Union[None, str, Callable[[Optional[str]], bool]]]] 
     ("clike_own_sum", f"clike --no-cache smoke/psum.clike {R}", "sum 6\n"),
     ("rea_no_shell_cat", f"rea --no-cache smoke/pcat.rea > smoke/pcat.rout 2>&1; echo $? {R}; grep -c \"identifier 'cat' not in scope\" smoke/pcat.rout {A}", "1\n1\n"),
     ("rea_own_sum", f"rea --no-cache smoke/psum.rea {R}", "sum 6\n"),
+    # eof() is about standard input, and readln keeps a line's leading blanks.
+    ("clike_rea_read_lines", f"for p in clike rea; do $p --no-cache smoke/lines.$p < smoke/lines.txt; cat smoke/lines.txt | $p --no-cache smoke/lines.$p; done {R}", "[one][  two][][last]\n" * 4),
     ("pascal_fail_or", f"pascal smoke/nope.pas 2>/dev/null || echo failed {R}", "failed\n"),
     ("pascal_halt_rc", f"pascal smoke/halt.pas > /dev/null 2>&1; echo $? {R}", "3\n"),
     # An SDL window gone as soon as it is up. It used to come back after the close, and released
@@ -1795,7 +1798,7 @@ TESTS: List[Tuple[str, str, Union[None, str, Callable[[Optional[str]], bool]]]] 
     ("history_options", f"sh -c 'history -s one; history -s two; history -s three; history -d 2; history; history -c; history; echo end' {R}", "    1  one\n    2  three\nend\n"),
     ("stray_rparen", f"eval 'echo )' 2> /dev/null; echo \"rc=$?\" {R}", "rc=2\n"),
     # exsh's release: --version and -v print `exsh X.Y.Z`, which $EXSH_VERSION and EXSH_VERSINFO hold.
-    ("exsh_version", f"echo \"$EXSH_VERSION ${{EXSH_VERSINFO[0]}}\" {R}; exsh --version | head -1 {A}; exsh -v | head -1 {A}", "2.1.0 2\nexsh 2.1.0\nexsh 2.1.0\n"),
+    ("exsh_version", f"echo \"$EXSH_VERSION ${{EXSH_VERSINFO[0]}}\" {R}; exsh --version | head -1 {A}; exsh -v | head -1 {A}", f"{EXSH_VERSION} {EXSH_VERSION.split('.')[0]}\nexsh {EXSH_VERSION}\nexsh {EXSH_VERSION}\n"),
     # The app is not root, so chroot stops before it could run anything.
     ("chroot_refused", f"chroot smoke id -u 2> /dev/null; echo \"rc=$?\" {R}", "rc=1\n"),
     ("chroot_no_command", f"chroot smoke 2> /dev/null; echo \"rc=$?\" {R}", "rc=1\n"),
@@ -2331,6 +2334,9 @@ end.
     "psum.clike": 'int sum(int a, int b) {\n    return a + b;\n}\nint main() {\n    printf("sum %d\\n", sum(2, 4));\n    return 0;\n}\n',
     "pcat.rea": 'cat("smoke/d.txt");\nwriteln("after cat");\n',
     "psum.rea": 'int sum(int a, int b) {\n    return a + b;\n}\nwriteln("sum ", sum(2, 4));\n',
+    "lines.txt": "one\n  two\n\nlast",
+    "lines.clike": 'int main() {\n    str s;\n    while (!eof()) { readln(s); printf("[%s]", s); }\n    printf("\\n");\n    return 0;\n}\n',
+    "lines.rea": 'str s;\nwhile (!eof()) { readln(s); write("[", s, "]"); }\nwriteln("");\n',
     # The HTTP builtins' TLS options: the program of the host's own test of them.
     "https.pas": (ROOT / "Tests/http_tls/run.py").read_text(encoding="utf-8").split('PROGRAM = """')[1].split('"""')[0],
     "guide.md": AETHER_GUIDE.read_text(encoding="utf-8"),
