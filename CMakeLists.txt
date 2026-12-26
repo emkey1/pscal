@@ -190,6 +190,13 @@ add_custom_target(pscal_build_commits
         "-DOUT_DIR=${PSCAL_BUILD_COMMIT_DIR}"
         "-DCOMPONENTS=pascal,clike,rea,aether,exsh"
         -P "${CMAKE_SOURCE_DIR}/cmake/PscalBuildCommit.cmake"
+    # Undeclared, Ninja would recompile the files that include them one build late.
+    BYPRODUCTS
+        "${PSCAL_BUILD_COMMIT_DIR}/pascal/pscal_build_commit.h"
+        "${PSCAL_BUILD_COMMIT_DIR}/clike/pscal_build_commit.h"
+        "${PSCAL_BUILD_COMMIT_DIR}/rea/pscal_build_commit.h"
+        "${PSCAL_BUILD_COMMIT_DIR}/aether/pscal_build_commit.h"
+        "${PSCAL_BUILD_COMMIT_DIR}/exsh/pscal_build_commit.h"
     COMMENT "Recording frontend build commits"
     VERBATIM)
 
