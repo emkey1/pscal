@@ -7,7 +7,7 @@ OUT="${BUILD_DIR}/exsh_env_snapshot_restore_test"
 
 mkdir -p "${BUILD_DIR}"
 
-cc -std=c11 -pthread \
+cc -std=gnu11 -pthread \
   -I"${ROOT}/components/pscal-core/src" \
   -I"${ROOT}" \
   "${ROOT}/components/exsh/tests/test_env_snapshot_restore.c" \

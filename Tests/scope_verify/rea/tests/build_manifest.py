@@ -1317,23 +1317,45 @@ add({
     "description": "Exception handler variables must not leak outside the catch block.",
     "expect": "runtime_ok",
     "code": """
+        int main() {
+            int err = 5;
+            try {
+                writeln("in try");
+            } catch (int err) {
+                writeln("caught=", err);
+            }
+            writeln("after try ", err);
+            return 0;
+        }
+    """,
+    "expected_stdout": """
+        in try
+        after try 5
+    """,
+})
+
+add({
+    "id": "exception_throw_error",
+    "name": "Throw rejected",
+    "category": "pattern_scope",
+    "description": "A throw would not leave its try block, so it does not compile.",
+    "expect": "compile_error",
+    "code": """
         void fail() {
             throw 7;
         }
         int main() {
             try {
                 fail();
+                writeln("after fail");
             } catch (int err) {
                 writeln("caught=", err);
             }
-            writeln("after try");
             return 0;
         }
     """,
-    "expected_stdout": """
-        caught=7
-        after try
-    """,
+    "expected_stderr_substring": "'throw' is not supported",
+    "failure_reason": "The rest of the try block would run before its handler.",
 })
 
 add({
@@ -1364,7 +1386,7 @@ add({
     "code": """
         int main() {
             try {
-                throw 1;
+                writeln("in try");
             } catch (int err) {
                 writeln("caught");
             }
@@ -1427,7 +1449,7 @@ add({
     "code": """
         int main() {
             try {
-                throw 2;
+                writeln("in try");
             } catch (int {{catch_name}}) {
                 writeln("handled");
             }

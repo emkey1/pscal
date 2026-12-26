@@ -1,0 +1,48 @@
+# Core builtins that --deny never refuses, because they do nothing outside the program.
+# check_builtin_classes.py fails for a name of vmBuiltinDispatchTable (pscal-core,
+# src/backend_ast/builtin.c) that is neither here nor in kEffectClassifiedNames there.
+# A routine that opens, reads, writes or removes a file, starts something, or reads the
+# clock, the environment or the network belongs in that table, not here.
+
+# Arithmetic, bits and conversions.
+__pas_qarith __pas_range __pas_shift __pascal_to_ordinal abs arccos arcsin arctan atan2 bool
+bsfbyte bsfdword bsfqword bsfword bsrbyte bsrdword bsrqword bsrword byte ceil char chr clamp
+cos cosh cotan dec double exp float floor frac hi ifthen inc int ln lo log10 max min odd ord
+popcnt pow power pred real rolbyte roldword rolqword rolword rorbyte rordword rorqword
+rorword round sarint64 sarlongint sarshortint sarsmallint sin sinh sqr sqrt succ swapendian
+tan tanh trunc
+
+# Text. SysErrorMessage is a fixed table from a number to its text; JsonGet reads the
+# text it is given.
+__pas_ansi_index __pas_float_to_str_f __pas_fmt_settings __pas_format_field
+__pas_pchar_to_string ansicomparestr ansicomparetext binstr comparestr comparetext concat
+copy delete format formatfloat hexstr insert inttostr jsonget length pos realtostr str
+strcat strcomp strcopy strdelete strend stricomp stringofchar strinsert strlcomp strlcopy
+strlen strlicomp strlower strpas strpcopy strplcopy strpos strscan strupper syserrormessage
+toupper trim upcase val valreal
+
+# The program's own memory: its heap, arrays, pointers and memory streams.
+__pas_addr_one_past __pas_element_pointer __pas_interior_refs __pas_open_array_value
+__pas_pointer_value __pas_to_pchar __pas_to_pointer __pas_value_array __pas_view_pointer
+allocmem assigned dispose fillchar freemem getmem move mstreamappendbyte mstreambuffer
+mstreamcreate mstreamfree new newobj setlength sizeof stralloc strdispose strnew
+
+# What Pascal's try, {$I+}, {$Q+} and SysUtils compile to: control flow.
+__pas_exc_errorcode __pas_iocheck __pas_overflow_checks __pas_raise_check __pas_raise_unwind
+__pas_sysutils_on __pas_try_enter __pas_try_leave
+
+# Channels between the program's own tasks. Starting a task is class proc.
+channelclose channelcreate channelisclosed channelreceive channelsend channeltryreceive
+channeltrysend
+
+# The versions of the VM and its bytecode.
+bytecodeversion vmversion
+
+# The terminal's colours, cursor and screen, and whether the window was closed. They
+# reach no file, and Aether programs may call them outside fx { }: giving them class io
+# would stop those programs from compiling.
+biblinktext biboldtext biclrscr bilowvideo binormvideo biunderlinetext biwherex biwherey
+blinktext boldtext clreol clrscr cursoroff cursoron deline gotoxy hidecursor high highvideo
+insline invertcolors low lowvideo normalcolors normvideo popscreen pushscreen quitrequested
+restorecursor savecursor screencols screenrows showcursor textbackground textbackgrounde
+textcolor textcolore underlinetext wherex wherey window

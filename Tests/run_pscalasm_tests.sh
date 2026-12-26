@@ -86,7 +86,7 @@ EOF
         return
     fi
 
-    if ! rg -q '^inst 0 HALT$' "$tmpd/min.emit.asm"; then
+    if ! grep -Eq '^inst 0 HALT$' "$tmpd/min.emit.asm"; then
         fail_with_details "pscalasm_minimal" "assemble minimal program" "expected emitted HALT instruction not found"
         trap - RETURN
         rm -rf "$tmpd"
@@ -167,7 +167,7 @@ EOF
         return
     fi
 
-    if ! rg -q '^label L[0-9]{4}$' "$tmpd/proc.emit.asm"; then
+    if ! grep -Eq '^label L[0-9]{4}$' "$tmpd/proc.emit.asm"; then
         fail_with_details "pscalasm_labels_proc" "label+procedure round-trip" "no symbolic labels emitted"
         trap - RETURN
         rm -rf "$tmpd"
@@ -215,7 +215,7 @@ EOF
         return
     fi
 
-    if ! rg -q 'const_symbol "answer" 2 42' "$tmpd/constants.emit.asm"; then
+    if ! grep -Eq 'const_symbol "answer" 2 42' "$tmpd/constants.emit.asm"; then
         fail_with_details "pscalasm_constants" "extended constants and const symbols" "const_symbol metadata missing from emit output"
         trap - RETURN
         rm -rf "$tmpd"
@@ -292,13 +292,13 @@ EOF
         return
     fi
 
-    if ! rg -q '^types 1$' "$tmpd/types.emit.asm"; then
+    if ! grep -Eq '^types 1$' "$tmpd/types.emit.asm"; then
         fail_with_details "pscalasm_types" "types metadata round-trip" "types section missing from emit output"
         trap - RETURN
         rm -rf "$tmpd"
         return
     fi
-    if ! rg -q '^type "AliasInt" "' "$tmpd/types.emit.asm"; then
+    if ! grep -Eq '^type "AliasInt" "' "$tmpd/types.emit.asm"; then
         fail_with_details "pscalasm_types" "types metadata round-trip" "type entry missing from emit output"
         trap - RETURN
         rm -rf "$tmpd"
@@ -375,7 +375,7 @@ EOF
         return
     fi
 
-    if ! rg -q 'shellfn_asm "' "$tmpd/pointer.emit.asm"; then
+    if ! grep -Eq 'shellfn_asm "' "$tmpd/pointer.emit.asm"; then
         fail_with_details "pscalasm_shellfn_pointer" "shell function pointer constant round-trip" "shellfn_asm payload missing from emit output"
         trap - RETURN
         rm -rf "$tmpd"
@@ -452,7 +452,7 @@ EOF
         return
     fi
 
-    if ! rg -q 'charptr "hello-pointer"' "$tmpd/charptr.emit.asm"; then
+    if ! grep -Eq 'charptr "hello-pointer"' "$tmpd/charptr.emit.asm"; then
         fail_with_details "pscalasm_charptr_pointer" "char pointer constant round-trip" "charptr payload missing from emit output"
         trap - RETURN
         rm -rf "$tmpd"
@@ -529,7 +529,7 @@ EOF
         return
     fi
 
-    if ! rg -q 'opaque_addr' "$tmpd/opaque.emit.asm"; then
+    if ! grep -Eq 'opaque_addr' "$tmpd/opaque.emit.asm"; then
         fail_with_details "pscalasm_opaque_pointer" "opaque pointer constant round-trip" "opaque pointer payload missing from emit output"
         trap - RETURN
         rm -rf "$tmpd"
@@ -607,14 +607,14 @@ EOF
         return
     fi
 
-    if ! rg -q 'const_symbol "char_ptr_symbol" 15 charptr "hello-const-symbol"' "$tmpd/pointer_const_symbol.emit.asm"; then
+    if ! grep -Eq 'const_symbol "char_ptr_symbol" 15 charptr "hello-const-symbol"' "$tmpd/pointer_const_symbol.emit.asm"; then
         fail_with_details "pscalasm_pointer_const_symbol" "pointer const_symbol round-trip" "charptr const_symbol missing from emit output"
         trap - RETURN
         rm -rf "$tmpd"
         return
     fi
 
-    if ! rg -q 'const_symbol "opaque_ptr_symbol" 15 opaque_addr ' "$tmpd/pointer_const_symbol.emit.asm"; then
+    if ! grep -Eq 'const_symbol "opaque_ptr_symbol" 15 opaque_addr ' "$tmpd/pointer_const_symbol.emit.asm"; then
         fail_with_details "pscalasm_pointer_const_symbol" "pointer const_symbol round-trip" "opaque const_symbol missing from emit output"
         trap - RETURN
         rm -rf "$tmpd"
@@ -693,13 +693,13 @@ EOF
         return
     fi
 
-    if ! rg -q '^builtin_map 1$' "$tmpd/builtin_map.emit.asm"; then
+    if ! grep -Eq '^builtin_map 1$' "$tmpd/builtin_map.emit.asm"; then
         fail_with_details "pscalasm_builtin_map" "builtin map round-trip" "builtin_map header missing from emit output"
         trap - RETURN
         rm -rf "$tmpd"
         return
     fi
-    if ! rg -q '^builtin 0 1$' "$tmpd/builtin_map.emit.asm"; then
+    if ! grep -Eq '^builtin 0 1$' "$tmpd/builtin_map.emit.asm"; then
         fail_with_details "pscalasm_builtin_map" "builtin map round-trip" "builtin entry missing from emit output"
         trap - RETURN
         rm -rf "$tmpd"
@@ -778,13 +778,13 @@ EOF
         return
     fi
 
-    if ! rg -q '^procedures 2$' "$tmpd/proc_upvalue.emit.asm"; then
+    if ! grep -Eq '^procedures 2$' "$tmpd/proc_upvalue.emit.asm"; then
         fail_with_details "pscalasm_proc_upvalue" "procedure upvalue metadata round-trip" "procedures header missing from emit output"
         trap - RETURN
         rm -rf "$tmpd"
         return
     fi
-    if ! rg -q '^upvalue [0-9]+ 0 0 1 0$' "$tmpd/proc_upvalue.emit.asm"; then
+    if ! grep -Eq '^upvalue [0-9]+ 0 0 1 0$' "$tmpd/proc_upvalue.emit.asm"; then
         fail_with_details "pscalasm_proc_upvalue" "procedure upvalue metadata round-trip" "upvalue metadata missing from emit output"
         trap - RETURN
         rm -rf "$tmpd"

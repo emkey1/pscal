@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # VM 2.0 Phase 6 (Docs/pscal_vm2_plan.md §6.3) regression suite: the --deny
 # sandbox and the --fx-record/--fx-replay journal. Requires build/bin/pascal
-# to already be built. Not previously wired into any automated runner --
-# Tests/vm_fx_policy/replay_http_file.p existed but nothing ran it.
+# and the other frontends to be built. ctest runs it as vm_fx_policy.
 set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(dirname "$(dirname "$SCRIPT_DIR")")"
@@ -226,6 +225,76 @@ if [ "${shell_out#"$shell_want"}" = "$shell_out" ] \
     harness_report FAIL "exsh_deny_proc" "exsh --deny proc runs builtins and refuses programs" "$shell_out"
 else
     harness_report PASS "exsh_deny_proc" "exsh --deny proc runs builtins and refuses programs"
+fi
+
+# --- Case 6: every core builtin has a class, or is listed as having none -----
+if class_out=$(python3 "$SCRIPT_DIR/check_builtin_classes.py" 2>&1); then
+    harness_report PASS "vm_fx_builtin_classes" "every core builtin has an effect class or is listed as having none"
+else
+    harness_report FAIL "vm_fx_builtin_classes" "every core builtin has an effect class or is listed as having none" "$class_out"
+fi
+
+# --- Case 7: under --deny io no file appears, changes or is read ------------
+# assign, reset, rewrite, append and close had no class, so opening a file for
+# writing emptied it and only the write that followed was refused.
+FILES="$WORK_DIR/files"
+mkdir "$FILES"
+printf '%s\n' "program p; var f: text; begin assign(f, 'victim'); rewrite(f) end." > "$FILES/rewrite.pas"
+printf '%s\n' "program p; var f: text; begin assign(f, 'victim'); append(f); close(f) end." > "$FILES/append.pas"
+printf '%s\n' "program p; var f: file; begin assign(f, 'victim'); rewrite(f, 1); close(f) end." > "$FILES/untyped.pas"
+printf '%s\n' "program p; var f: text; begin {\$I-} assign(f, 'victim'); reset(f); halt(ioresult) end." > "$FILES/reset.pas"
+printf '%s\n' 'int main() { text f; assign(f, "victim"); rewrite(f); close(f); return 0; }' > "$FILES/rewrite.cl"
+printf '%s\n' 'int main() { text f = fopen("victim", "w"); fclose(f); return 0; }' > "$FILES/fopen.cl"
+printf '%s\n' 'text f; assign(f, "victim"); rewrite(f); close(f);' > "$FILES/rewrite.rea"
+printf '%s\n' 'fn main() -> Void { fx { write_file("victim", "x"); } }' > "$FILES/write.aether"
+printf '%s\n' 'echo x > victim' > "$FILES/redirect.exsh"
+deny_io_wrong=""
+for program in "$FILES"/*.*; do
+    case "$program" in
+        *.pas) frontend=pascal ;;
+        *.cl) frontend=clike ;;
+        *) frontend="${program##*.}" ;;
+    esac
+    for class in io all; do
+        for before in absent present; do
+            rm -f "$FILES/victim"
+            [ "$before" = present ] && echo "keep this" > "$FILES/victim"
+            (cd "$FILES" && "$ROOT_DIR/build/bin/$frontend" --no-cache --deny "$class" "$program") > "$WORK_DIR/io.out" 2>&1
+            io_status=$?
+            after=$(cat "$FILES/victim" 2>/dev/null || echo "(no file)")
+            [ "$before" = present ] && want="keep this" || want="(no file)"
+            if [ "$io_status" -eq 0 ] || [ "$after" != "$want" ] || ! grep -q "denied by --deny" "$WORK_DIR/io.out"; then
+                deny_io_wrong+="$(basename "$program") --deny $class, file $before: status $io_status, then '$after'; $(head -1 "$WORK_DIR/io.out")"$'\n'
+            fi
+        done
+    done
+done
+if [ -n "$deny_io_wrong" ]; then
+    harness_report FAIL "vm_fx_deny_io_files" "--deny io leaves every file as it was" "$deny_io_wrong"
+else
+    harness_report PASS "vm_fx_deny_io_files" "--deny io leaves every file as it was"
+fi
+
+# --- Case 8: the generator a program that names RandSeed gets ---------------
+# Its three routines had no class: --deny random let them through, and a replay
+# drew new numbers after Randomize.
+cat > "$WORK_DIR/seed.pas" <<'PAS'
+program Seed;
+begin
+  randomize;
+  writeln(random(1000000), ' ', random(1000000), ' ', random:0:6, ' ', randseed);
+end.
+PAS
+"$PASCAL_BIN" --no-cache --fx-record "$WORK_DIR/seed.fx" "$WORK_DIR/seed.pas" > "$WORK_DIR/seed.first" 2>&1
+sleep 1
+"$PASCAL_BIN" --no-cache --fx-replay "$WORK_DIR/seed.fx" "$WORK_DIR/seed.pas" > "$WORK_DIR/seed.second" 2>&1
+if ! cmp -s "$WORK_DIR/seed.first" "$WORK_DIR/seed.second"; then
+    harness_report FAIL "vm_fx_randseed_replay" "a replay repeats the numbers of a program that names RandSeed" \
+        "$(cat "$WORK_DIR/seed.first" "$WORK_DIR/seed.second")"
+elif "$PASCAL_BIN" --no-cache --deny random "$WORK_DIR/seed.pas" > /dev/null 2>&1; then
+    harness_report FAIL "vm_fx_randseed_replay" "--deny random refuses a program that names RandSeed" "it ran"
+else
+    harness_report PASS "vm_fx_randseed_replay" "a replay repeats the numbers of a program that names RandSeed"
 fi
 
 harness_summary "vm_fx_policy"

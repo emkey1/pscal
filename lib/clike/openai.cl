@@ -49,12 +49,12 @@ str openai_hexByte(int value) {
     return result;
 }
 
-str openai_jsonEscape(str text) {
+str openai_jsonEscape(str source) {
     str result = "";
-    int len = length(text);
+    int len = length(source);
     int i = 1;
     while (i <= len) {
-        str ch = copy(text, i, 1);
+        str ch = copy(source, i, 1);
         int code = ord(ch[1]);
         if (ch == "\"") {
             result = result + "\\\"";
@@ -87,10 +87,10 @@ int openai_isWhitespace(str ch) {
     return 0;
 }
 
-int openai_skipWhitespace(str text, int index) {
-    int len = length(text);
+int openai_skipWhitespace(str source, int index) {
+    int len = length(source);
     while (index <= len) {
-        str ch = copy(text, index, 1);
+        str ch = copy(source, index, 1);
         if (!openai_isWhitespace(ch)) {
             break;
         }
@@ -116,13 +116,13 @@ int openai_findSubstring(str haystack, str needle, int startIndex) {
     return 0;
 }
 
-str openai_parseJsonString(str text, int startIndex, int* outIndex, int* ok) {
-    int len = length(text);
+str openai_parseJsonString(str source, int startIndex, int* outIndex, int* ok) {
+    int len = length(source);
     int index = startIndex;
     str result = "";
     int success = 0;
     while (index <= len) {
-        str ch = copy(text, index, 1);
+        str ch = copy(source, index, 1);
         if (ch == "\"") {
             index = index + 1;
             success = 1;
@@ -132,7 +132,7 @@ str openai_parseJsonString(str text, int startIndex, int* outIndex, int* ok) {
             if (index > len) {
                 break;
             }
-            str esc = copy(text, index, 1);
+            str esc = copy(source, index, 1);
             if (esc == "\"" || esc == "\\" || esc == "/") {
                 result = result + esc;
             } else if (esc == "b") {
@@ -149,7 +149,7 @@ str openai_parseJsonString(str text, int startIndex, int* outIndex, int* ok) {
                 if (index + 4 > len) {
                     break;
                 }
-                str hex = copy(text, index + 1, 4);
+                str hex = copy(source, index + 1, 4);
                 int code = openai_parseHex(hex);
                 if (code < 0) {
                     break;

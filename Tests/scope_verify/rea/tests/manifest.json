@@ -746,8 +746,18 @@
       "category": "pattern_scope",
       "description": "Exception handler variables must not leak outside the catch block.",
       "expect": "runtime_ok",
-      "code": "void fail() {\n    throw 7;\n}\nint main() {\n    try {\n        fail();\n    } catch (int err) {\n        writeln(\"caught=\", err);\n    }\n    writeln(\"after try\");\n    return 0;\n}",
-      "expected_stdout": "caught=7\nafter try"
+      "code": "int main() {\n    int err = 5;\n    try {\n        writeln(\"in try\");\n    } catch (int err) {\n        writeln(\"caught=\", err);\n    }\n    writeln(\"after try \", err);\n    return 0;\n}",
+      "expected_stdout": "in try\nafter try 5"
+    },
+    {
+      "id": "exception_throw_error",
+      "name": "Throw rejected",
+      "category": "pattern_scope",
+      "description": "A throw would not leave its try block, so it does not compile.",
+      "expect": "compile_error",
+      "code": "void fail() {\n    throw 7;\n}\nint main() {\n    try {\n        fail();\n        writeln(\"after fail\");\n    } catch (int err) {\n        writeln(\"caught=\", err);\n    }\n    return 0;\n}",
+      "expected_stderr_substring": "'throw' is not supported",
+      "failure_reason": "The rest of the try block would run before its handler."
     },
     {
       "id": "pattern_variable_leak_error",
@@ -765,7 +775,7 @@
       "category": "pattern_scope",
       "description": "Exception handler identifiers should not be visible after the catch block.",
       "expect": "compile_error",
-      "code": "int main() {\n    try {\n        throw 1;\n    } catch (int err) {\n        writeln(\"caught\");\n    }\n    return err;\n}",
+      "code": "int main() {\n    try {\n        writeln(\"in try\");\n    } catch (int err) {\n        writeln(\"caught\");\n    }\n    return err;\n}",
       "expected_stderr_substring": "not in scope",
       "failure_reason": "Catch variables must be scoped to the handler."
     },
@@ -800,7 +810,7 @@
       "category": "pattern_scope",
       "description": "Random identifier names in catch blocks must not leak.",
       "expect": "compile_error",
-      "code": "int main() {\n    try {\n        throw 2;\n    } catch (int {{catch_name}}) {\n        writeln(\"handled\");\n    }\n    return {{catch_name}};\n}",
+      "code": "int main() {\n    try {\n        writeln(\"in try\");\n    } catch (int {{catch_name}}) {\n        writeln(\"handled\");\n    }\n    return {{catch_name}};\n}",
       "expected_stderr_substring": "not in scope",
       "failure_reason": "Catch scope cannot depend on identifier spelling.",
       "placeholders": {
