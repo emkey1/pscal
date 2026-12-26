@@ -354,6 +354,9 @@ jobs:
           curl -fsSL -o /tmp/curl-8.24.0.tar.xz https://curl.se/download/curl-8.24.0.tar.xz
           echo "${expected}  /tmp/curl-8.24.0.tar.xz" | shasum -a 256 -c -
           tar -xJf /tmp/curl-8.24.0.tar.xz -C third-party/
+      - name: An app update keeps its owner's files
+        if: steps.mac-changed.outputs.any_changed == 'true'
+        run: python3 ios/Tools/asset_upgrade_check.py
       - name: Build the Mac app
         if: steps.mac-changed.outputs.any_changed == 'true'
         run: |

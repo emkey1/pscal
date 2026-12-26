@@ -136,9 +136,13 @@ This file will grow as each of the steps above lands; contributions welcome.
   Xcode project (folder reference). Xcode bundles it into the application so the
   simulator/device binary always ships with the stock demos.
 - On launch the Swift side runs `RuntimeAssetInstaller`, which copies the
-  bundled `Examples` directory into the sandbox at `~/Documents/Examples`,
-  writes a `.examples.version` marker based on `CFBundleVersion`, and skips the
-  copy on subsequent runs unless the bundle version changes.
+  bundled `Examples` directory to `~/Documents/home/Examples` (`~/Examples` in the
+  app) and writes the build's `CFBundleVersion` to `.examples.version` beside it.
+- A launch of another build updates that folder and `~/Docs`, and `/etc` the same
+  way. `.examples.shipped` holds the SHA-256 of each file the app put there: one that
+  is still as shipped gets the new build's copy (or goes, if the build dropped it),
+  and one its owner changed or added stays. `ios/Tools/asset_upgrade_check.py`
+  checks this without a simulator.
 - The installer also sets the process working directory to `~/Documents` so
   running `ls` immediately shows `Examples`, and exports `PSCAL_EXAMPLES_ROOT`
   (plus `PSCALI_WORKSPACE_ROOT`) so native code can locate the staged tree.

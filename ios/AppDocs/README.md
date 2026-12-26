@@ -29,6 +29,9 @@ they mention are in `~/Examples`.
 
 ## Examples
 
+Change the programs in `~/Examples` as you like, and add your own. An update of the
+app replaces only the ones you have not changed.
+
 - [A Turing machine](turing_machine_example.md)
 - [A simple web server](simple_web_server.md)
 - [Terrain explorer](demos/terrain_explorer.md): 3D graphics

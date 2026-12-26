@@ -81,6 +81,7 @@ def main() -> int:
         if with_record and manifest.exists():
             shipped = json.loads(manifest.read_text())
             shipped["termcap"] = hashlib.sha256(old_termcap).hexdigest()
+            shipped["/build"] = "0"
             manifest.write_text(json.dumps(shipped))
         elif manifest.exists():
             manifest.unlink()

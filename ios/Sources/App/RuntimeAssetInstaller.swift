@@ -23,12 +23,20 @@ private enum RuntimePaths {
         homeDirectory.appendingPathComponent(".examples.version", isDirectory: false)
     }
 
+    static var workspaceExamplesRecord: URL {
+        homeDirectory.appendingPathComponent(".examples.shipped", isDirectory: false)
+    }
+
     static var workspaceExamplesModesMarker: URL {
         homeDirectory.appendingPathComponent(".examples.modes", isDirectory: false)
     }
 
     static var workspaceDocsVersionMarker: URL {
         homeDirectory.appendingPathComponent(".docs.version", isDirectory: false)
+    }
+
+    static var workspaceDocsRecord: URL {
+        homeDirectory.appendingPathComponent(".docs.shipped", isDirectory: false)
     }
 
     static var tmpDirectory: URL {
@@ -45,6 +53,10 @@ private enum RuntimePaths {
 
     static var workspaceEtcVersionMarker: URL {
         documentsDirectory.appendingPathComponent(".etc.version", isDirectory: false)
+    }
+
+    static var workspaceEtcRecord: URL {
+        documentsDirectory.appendingPathComponent(".etc.shipped", isDirectory: false)
     }
 
     // Workspace root == documentsDirectory; keep bin/src there (not under home/)
@@ -159,15 +171,19 @@ final class RuntimeAssetInstaller {
         }
 
         let workspaceExamples = RuntimePaths.examplesWorkspaceDirectory
-        if needsWorkspaceExamplesRefresh() {
+        if needsWorkspaceExamplesRefresh(installRoot: bundleRoot.path) {
             do {
-                if fileManager.fileExists(atPath: workspaceExamples.path) || isSymbolicLink(at: workspaceExamples) {
+                if isSymbolicLink(at: workspaceExamples) {
                     try fileManager.removeItem(at: workspaceExamples)
                 }
                 try ensureWorkspaceDirectoriesExist()
-                try fileManager.copyItem(at: bundledExamples, to: workspaceExamples)
+                try mergeShipped(from: bundledExamples, into: workspaceExamples,
+                                 record: RuntimePaths.workspaceExamplesRecord,
+                                 marker: RuntimePaths.workspaceExamplesVersionMarker,
+                                 installRoot: bundleRoot.path, removesDropped: true) { _, file in
+                    self.isUnchanged(file, since: RuntimePaths.workspaceExamplesVersionMarker)
+                }
                 try writeWorkspaceExamplesVersionMarker()
-                rewritePlaceholders(in: workspaceExamples, installRoot: bundleRoot.path)
                 restoreExampleExecuteBits(in: workspaceExamples)
                 NSLog("PSCAL iOS: refreshed Examples workspace at %@", workspaceExamples.path)
             } catch {
@@ -178,6 +194,7 @@ final class RuntimeAssetInstaller {
             do {
                 copiedCount = try copyMissingItemsWithCount(from: bundledExamples, to: workspaceExamples)
                 if copiedCount > 0 {
+                    rewritePlaceholders(in: workspaceExamples, installRoot: bundleRoot.path)
                     NSLog("PSCAL iOS: ensured Examples workspace at %@ (installed %d missing file(s))",
                           workspaceExamples.path, copiedCount)
                 }
@@ -185,7 +202,6 @@ final class RuntimeAssetInstaller {
                 NSLog("PSCAL iOS: failed to sync missing Examples files at %@: %@",
                       workspaceExamples.path, error.localizedDescription)
             }
-            rewritePlaceholders(in: workspaceExamples, installRoot: bundleRoot.path)
             // Once for a tree copied by a build that left the bits off, and again whenever
             // files arrive; not every launch, so a bit the user cleared stays cleared.
             if copiedCount > 0 || !fileManager.fileExists(atPath: RuntimePaths.workspaceExamplesModesMarker.path) {
@@ -238,19 +254,21 @@ final class RuntimeAssetInstaller {
         let workspaceDocs = RuntimePaths.docsWorkspaceDirectory
         if needsWorkspaceDocsRefresh() {
             do {
-                if fileManager.fileExists(atPath: workspaceDocs.path) || isSymbolicLink(at: workspaceDocs) {
+                if isSymbolicLink(at: workspaceDocs) {
                     try fileManager.removeItem(at: workspaceDocs)
                 }
                 try ensureWorkspaceDirectoriesExist()
-                try fileManager.copyItem(at: bundledDocs, to: workspaceDocs)
+                try mergeShipped(from: bundledDocs, into: workspaceDocs,
+                                 record: RuntimePaths.workspaceDocsRecord,
+                                 marker: RuntimePaths.workspaceDocsVersionMarker,
+                                 installRoot: bundleRoot.path, removesDropped: true) { _, file in
+                    self.isUnchanged(file, since: RuntimePaths.workspaceDocsVersionMarker)
+                }
                 try writeWorkspaceDocsVersionMarker()
-                rewritePlaceholders(in: workspaceDocs, installRoot: bundleRoot.path)
                 NSLog("PSCAL iOS: refreshed Docs workspace at %@", workspaceDocs.path)
             } catch {
                 NSLog("PSCAL iOS: failed to install Docs directory: %@", error.localizedDescription)
             }
-        } else {
-            rewritePlaceholders(in: workspaceDocs, installRoot: bundleRoot.path)
         }
 
         ensureLicensesFromBundle(bundleRoot: bundleRoot, workspaceDocs: workspaceDocs)
@@ -307,7 +325,15 @@ final class RuntimeAssetInstaller {
                     try fileManager.removeItem(at: workspaceEtc)
                 }
                 try ensureWorkspaceDirectoriesExist()
-                try mergeBundledEtc(from: bundledEtc, into: workspaceEtc)
+                // Those people edit. With no record, one of these that differs is theirs.
+                let userEdited: Set<String> = ["hosts", "passwd", "group", "fstab", "shadow", "sudoers", "hostname",
+                                               "rc.local", "profile", "exshrc"]
+                try mergeShipped(from: bundledEtc, into: workspaceEtc,
+                                 record: RuntimePaths.workspaceEtcRecord,
+                                 marker: RuntimePaths.workspaceEtcVersionMarker,
+                                 installRoot: bundleRoot.path, removesDropped: false) { path, _ in
+                    !userEdited.contains(path)
+                }
                 try writeWorkspaceEtcVersionMarker()
                 NSLog("PSCAL iOS: installed etc assets to %@", workspaceEtc.path)
             } catch {
@@ -464,8 +490,12 @@ final class RuntimeAssetInstaller {
         }
     }
 
-    private func needsWorkspaceExamplesRefresh() -> Bool {
+    private func needsWorkspaceExamplesRefresh(installRoot: String) -> Bool {
         let workspaceExamples = RuntimePaths.examplesWorkspaceDirectory
+        let record = shippedRecord(RuntimePaths.workspaceExamplesRecord, marker: RuntimePaths.workspaceExamplesVersionMarker)
+        if record?[recordedRoot] != installRoot {
+            return true  // no record yet, or the app is in another folder than the examples name
+        }
         var isDirectory: ObjCBool = false
         let exists = fileManager.fileExists(atPath: workspaceExamples.path, isDirectory: &isDirectory)
         if !exists {
@@ -544,65 +574,135 @@ final class RuntimeAssetInstaller {
         }
     }
 
-    /// A new build's etc, without losing what the owner changed. Each file the app ships has its
-    /// SHA-256 recorded in Documents/.etc.shipped. A file still as shipped takes the new build's
-    /// copy, a missing one is copied, and one that differs from what was shipped is the owner's
-    /// and stays. With no record yet (the first update to this scheme), a differing file stays if
-    /// it is one people edit; the rest take the new copy, as every file did before.
-    private func mergeBundledEtc(from bundledEtc: URL, into workspaceEtc: URL) throws {
-        let manifestURL = RuntimePaths.documentsDirectory.appendingPathComponent(".etc.shipped", isDirectory: false)
-        let previous: [String: String]? = (try? Data(contentsOf: manifestURL)).flatMap {
-            try? JSONSerialization.jsonObject(with: $0) as? [String: String]
+    // In a record of what was shipped, beside the files: the build that put them there, and the
+    // app's folder then. No file's path in it starts with a slash.
+    private let recordedBuild = "/build"
+    private let recordedRoot = "/root"
+
+    /// The app's folder, as a file it ships names it until that is installed. An update changes it.
+    private let installRootTokens = ["@PSCAL_INSTALL_ROOT_RESOLVED@", "@PSCAL_INSTALL_ROOT@"]
+
+    /// Puts a new build's files in a folder its owner uses too, and loses nothing of theirs. The
+    /// SHA-256 of each file the app ships is recorded. A file still as shipped takes the new
+    /// build's copy, or goes if the build dropped it. A missing one is copied. One that differs
+    /// from what was shipped is the owner's and stays, as does any the app never had. With no
+    /// record (the first update that keeps one), `isAsShipped` speaks for a file that differs.
+    private func mergeShipped(from bundled: URL,
+                              into folder: URL,
+                              record recordURL: URL,
+                              marker: URL,
+                              installRoot: String,
+                              removesDropped: Bool,
+                              isAsShipped: (_ path: String, _ file: URL) -> Bool) throws {
+        let previous = shippedRecord(recordURL, marker: marker)
+        let previousRoot = previous?[recordedRoot]
+        // Whichever folder of the app a file names, it is the same file.
+        let roots = (installRootTokens + [installRoot, previousRoot ?? ""]).filter { !$0.isEmpty }.map { Data($0.utf8) }
+        func hash(_ contents: Data) -> String {
+            var contents = contents
+            for root in roots {
+                while let found = contents.range(of: root) {
+                    contents.removeSubrange(found)
+                }
+            }
+            return sha256Hex(contents)
         }
-        let userEdited: Set<String> = ["hosts", "passwd", "group", "fstab", "shadow", "sudoers", "hostname",
-                                       "rc.local", "profile", "exshrc"]
-        try fileManager.createDirectory(at: workspaceEtc, withIntermediateDirectories: true)
-        var shipped: [String: String] = [:]
-        guard let walker = fileManager.enumerator(at: bundledEtc, includingPropertiesForKeys: [.isDirectoryKey]) else {
+        func kind(_ url: URL) -> FileAttributeType? {
+            (try? fileManager.attributesOfItem(atPath: url.path))?[.type] as? FileAttributeType
+        }
+
+        try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+        guard let walker = fileManager.enumerator(atPath: bundled.path) else {
             return
         }
-        let basePath = bundledEtc.standardizedFileURL.path
-        for case let source as URL in walker {
-            let sourcePath = source.standardizedFileURL.path
-            guard sourcePath.hasPrefix(basePath + "/") else { continue }
-            let relative = String(sourcePath.dropFirst(basePath.count + 1))
-            let target = workspaceEtc.appendingPathComponent(relative)
-            if (try? source.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
-                if !fileManager.fileExists(atPath: target.path) {
-                    try fileManager.createDirectory(at: target, withIntermediateDirectories: true)
+        var shipped: [String: String] = [:]
+        var failure: Error?
+        for case let path as String in walker where (path as NSString).lastPathComponent != ".DS_Store" {
+            let source = bundled.appendingPathComponent(path)
+            let target = folder.appendingPathComponent(path)
+            let there = kind(target)
+            do {
+                if kind(source) == .typeDirectory {
+                    if there == nil {
+                        try fileManager.createDirectory(at: target, withIntermediateDirectories: true)
+                    } else if there != .typeDirectory {
+                        walker.skipDescendants()  // the owner has something else by that name
+                    }
+                    continue
                 }
-                continue
-            }
-            guard let bundledData = try? Data(contentsOf: source) else { continue }
-            let bundledHash = sha256Hex(bundledData)
-            shipped[relative] = bundledHash
-            if isSymbolicLink(at: target) {
-                continue  // the owner's
-            }
-            guard let current = try? Data(contentsOf: target) else {
-                try fileManager.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+                let bundledHash = hash(try Data(contentsOf: source))
+                shipped[path] = bundledHash
+                if there != nil {
+                    guard there == .typeRegular, let current = try? Data(contentsOf: target) else {
+                        continue
+                    }
+                    let currentHash = hash(current)
+                    if currentHash == bundledHash {
+                        continue
+                    }
+                    guard previous.map({ $0[path] == currentHash }) ?? isAsShipped(path, target) else {
+                        NSLog("PSCAL iOS: keeping the owner's %@/%@", folder.lastPathComponent, path)
+                        continue
+                    }
+                    try fileManager.removeItem(at: target)
+                }
                 try fileManager.copyItem(at: source, to: target)
-                continue
-            }
-            let currentHash = sha256Hex(current)
-            if currentHash == bundledHash {
-                continue
-            }
-            let asShipped: Bool
-            if let previous = previous {
-                asShipped = previous[relative] == currentHash
-            } else {
-                asShipped = !userEdited.contains(relative)
-            }
-            if asShipped {
-                try fileManager.removeItem(at: target)
-                try fileManager.copyItem(at: source, to: target)
-            } else {
-                NSLog("PSCAL iOS: keeping the owner's etc/%@", relative)
+            } catch {
+                NSLog("PSCAL iOS: failed to install %@/%@: %@", folder.lastPathComponent, path, error.localizedDescription)
+                failure = error  // The rest still go in. With no version marker, the next launch tries again.
             }
         }
+        if removesDropped && failure == nil && !shipped.isEmpty {
+            for (path, old) in previous ?? [:] where shipped[path] == nil && !path.hasPrefix("/") {
+                let target = folder.appendingPathComponent(path)
+                guard kind(target) == .typeRegular, let current = try? Data(contentsOf: target), hash(current) == old else {
+                    continue
+                }
+                try? fileManager.removeItem(at: target)
+                var parent = target.deletingLastPathComponent()
+                while parent.path.count > folder.path.count && rmdir(parent.path) == 0 {  // only if it is empty
+                    parent.deleteLastPathComponent()
+                }
+            }
+        }
+        shipped[recordedBuild] = assetsVersion
+        shipped[recordedRoot] = installRoot
         let data = try JSONSerialization.data(withJSONObject: shipped, options: [.sortedKeys])
-        try data.write(to: manifestURL, options: [.atomic])
+        try data.write(to: recordURL, options: [.atomic])
+        rewritePlaceholders(in: folder, installRoot: installRoot, previousRoot: previousRoot)
+        if let failure = failure {
+            throw failure
+        }
+    }
+
+    /// What the last update put in the folder. Nil with no record, or when `marker` names another
+    /// build than the record: one that keeps no record has replaced the folder since.
+    private func shippedRecord(_ recordURL: URL, marker: URL) -> [String: String]? {
+        guard let data = try? Data(contentsOf: recordURL),
+              let record = try? JSONSerialization.jsonObject(with: data) as? [String: String] else {
+            return nil
+        }
+        // etc's had no build in it before build 39.
+        if let build = record[recordedBuild], build != recordedVersion(marker) {
+            return nil
+        }
+        return record
+    }
+
+    private func recordedVersion(_ marker: URL) -> String? {
+        (try? String(contentsOf: marker, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Whether a file is as an update left it, by the clock. An update wrote its marker after
+    /// the files, and filled in the app's folder in some of them right after that.
+    private func isUnchanged(_ file: URL, since marker: URL) -> Bool {
+        func modified(_ url: URL) -> Date? {
+            (try? fileManager.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+        }
+        guard let updated = modified(marker), let changed = modified(file) else {
+            return false
+        }
+        return changed <= updated.addingTimeInterval(30)
     }
 
     private func sha256Hex(_ data: Data) -> String {
@@ -1087,15 +1187,16 @@ final class RuntimeAssetInstaller {
         return true
     }
 
-    private func rewritePlaceholders(in directory: URL, installRoot: String) {
+    /// Fills in the app's folder in the files that name it, and corrects it where they name the one
+    /// an earlier build was in: a file its owner changed keeps working after an update.
+    private func rewritePlaceholders(in directory: URL, installRoot: String, previousRoot: String? = nil) {
         guard let enumerator = fileManager.enumerator(at: directory, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles]) else {
             return
         }
 
-        let replacements: [(String, String)] = [
-            ("@PSCAL_INSTALL_ROOT@", installRoot),
-            ("@PSCAL_INSTALL_ROOT_RESOLVED@", installRoot)
-        ]
+        let named = installRootTokens + [previousRoot ?? ""].filter { !$0.isEmpty && $0 != installRoot }
+        // With no record to say where it was: an app's folder on iOS.
+        let earlierRoot = #"[^\s"'`]*/Bundle/Application/[0-9A-Fa-f-]{36}/[^/\s"'`]+\.app"#
 
         for case let fileURL as URL in enumerator {
             do {
@@ -1105,10 +1206,12 @@ final class RuntimeAssetInstaller {
                 }
                 let original = try String(contentsOf: fileURL, encoding: .utf8)
                 var updated = original
-                for (token, value) in replacements {
-                    if updated.contains(token) {
-                        updated = updated.replacingOccurrences(of: token, with: value)
-                    }
+                for name in named where updated.contains(name) {
+                    updated = updated.replacingOccurrences(of: name, with: installRoot)
+                }
+                if previousRoot == nil && updated.contains("/Bundle/Application/") {
+                    updated = updated.replacingOccurrences(of: earlierRoot, with: NSRegularExpression.escapedTemplate(for: installRoot),
+                                                           options: .regularExpression)
                 }
                 if updated != original {
                     try updated.write(to: fileURL, atomically: true, encoding: .utf8)
