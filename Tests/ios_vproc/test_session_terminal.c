@@ -342,6 +342,8 @@ static void case_line_too_long_for_the_buffer(void) {
 
 static void terminal_run_command(terminal *t);
 static void terminal_end_command(void);
+/* The command terminal_run_command started, if it is still running. */
+static VProc *gCommand = NULL;
 
 /* SIG has ended the command. On Linux it would be gone; here it runs on the shell's thread and goes on as
  * far as its next call. Every one of them fails, so that no command takes a broken-off input for all there
@@ -353,6 +355,7 @@ static void expect_command_ended_by(int sig) {
         assert(read_terminal(&c, 1, KEY_WAIT_MS) == -1 && errno == EIO);
     }
     assert(vprocCurrentDyingSignal() == sig);
+    assert(vprocTaskDyingSignal(vprocPid(gCommand)) == sig);
     assert(!vprocTakeTerminalInterrupted());
 }
 
@@ -392,9 +395,6 @@ static void case_control_keys_stay_data_without_session_reader(void) {
 
 /* A command as the app runs it. exsh_main blocks SIGINT, so on every vproc the
  * signal only waits; nothing in it can wake or end a read. */
-/* The command terminal_run_command started, if it is still running. */
-static VProc *gCommand = NULL;
-
 static void terminal_run_command(terminal *t) {
     terminal_set_line(t);
     /* t->vp is the shell: it blocks SIGINT for its own catcher, as exsh does. */

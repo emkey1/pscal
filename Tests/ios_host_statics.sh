@@ -95,7 +95,6 @@ utils.c _g_type_tables_generation
 builtin_network_api.c _g_http_session_gen
 builtin_network_api.c _g_http_session_run
 obj_header.c _g_obj_canary_claimed
-micro_app.c _gMicroGoFileMask
 # Changed only with their lock held.
 ast.c _gShellWordRegistryEnabled
 ast.c _gShellWordRegistryHead
@@ -139,7 +138,8 @@ vm.c _s_integerAddressTable
 micro_app.c _gMicroBridgeStateCapacity
 micro_app.c _gMicroBridgeStateCount
 micro_app.c _gMicroBridgeStates
-micro_app.c _gMicroGoCwd
+micro_app.c _gMicroEditorAtWork
+micro_app.c _gMicroEditors
 micro_app.c _gMicroInputGates
 nextvi_app.c _s_nextvi_session_cap
 nextvi_app.c _s_nextvi_session_count
@@ -173,8 +173,6 @@ path_truncate.c _pathTruncateFetchPrefix.memo_env
 builtins.c _gShellBuiltinEntries
 builtins.c _gShellBuiltinTable
 shell.c _gShellUtf8Locale
-shell.c _shellResolveBashPath.initialised
-shell.c _shellResolveBashPath.resolved
 builtin.c _builtinRegistryHash
 builtin.c _builtinTypeHash
 builtin.c _builtin_registry

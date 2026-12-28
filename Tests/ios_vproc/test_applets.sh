@@ -189,6 +189,160 @@ exit 0' '1 2 3 4 5 6 7 8
 1 2 3 4 5 6 7 8 none
 1 '
 
+# A command that had to be killed gives 137, one that went when it was asked 124. Options as GNU's timeout takes them.
+check timeout_status '
+timeout -s KILL 0.3 sleep 5; echo "KILL $?"
+timeout -k 0.3 0.3 sh -c "trap \"\" TERM; sleep 5; sleep 5"; echo "-k $?"
+timeout 0.3 sleep 5; echo "TERM $?"
+timeout -p 0.3 sleep 5; echo "-p $?"
+timeout -ps INT 0.3 sleep 5; echo "-ps INT $?"
+timeout --foreground --sig=sigterm --pres 0.3 sleep 5; echo "long $?"
+timeout -v 0.3 sleep 5 2>&1; echo "-v $?"
+timeout -vk0.2 0.2 sh -c "trap \"\" TERM; sleep 5; sleep 5" 2>&1; echo "-vk $?"
+timeout -k 1 5 sh -c "exit 7"; echo "own $?"
+timeout 5 sh -c "kill -9 \$\$"; echo "killed $?"
+timeout -- 5 echo said; echo "-- $?"
+timeout -x 1 true 2>&1; echo "-x $?"
+timeout --verbose=1 1 true 2>&1; echo "--verbose=1 $?"
+timeout -s 2>&1; echo "-s $?"
+timeout 1 nosuchcommand 2> err; echo "missing $?"
+exit 0' "KILL 137
+-k 137
+TERM 124
+-p 143
+-ps INT 130
+long 143
+timeout: sending signal TERM to command 'sleep'
+-v 124
+timeout: sending signal TERM to command 'sh'
+timeout: sending signal KILL to command 'sh'
+-vk 137
+own 7
+killed 137
+said
+-- 0
+timeout: unknown option '-x'
+-x 125
+timeout: unknown option '--verbose=1'
+--verbose=1 125
+timeout: option '-s' needs a value
+-s 125
+missing 127"
+
+# A stopped command takes the signal once it goes on, so timeout lets it. A shell that a tool had started went on in spite
+# of the stop: only the first shell of a thread looked at its task.
+check timeout_of_a_stopped_command '
+timeout 0.5 sh -c "kill -STOP \$\$; echo went on"; echo "status $?"
+env sh -c "kill -STOP \$\$; echo went on" > said &
+sleep 0.4; [ -s said ] || echo "it stands still"
+kill -CONT $!; wait $!; echo "status $? $(cat said)"
+exit 0' 'status 124
+it stands still
+status 0 went on'
+
+# A signal for the program that a tool runs reaches its trap. The program had a task of its own below the one that took
+# the signal, and ended with that. timeout and nohup start a program as env does.
+check a_signal_for_what_a_tool_runs '
+cat > cleans.sh <<"END"
+#!/bin/sh
+trap "sleep 0.1; echo cleaned >> said; exit 3" TERM HUP
+echo up > up
+i=0; while [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+echo went on >> said
+END
+chmod +x cleans.sh
+try() {
+    rm -f up said
+    "$@" > /dev/null 2>&1 &
+    until [ -s up ]; do sleep 0.05; done
+    kill -$signal $!; wait $!; echo "$1 $signal: $? $(cat said)"
+}
+signal=TERM
+try env sh cleans.sh
+try env ./cleans.sh
+try nohup sh cleans.sh
+try nohup ./cleans.sh
+for signal in TERM HUP; do
+    try timeout 60 sh cleans.sh
+    try timeout 60 ./cleans.sh
+done
+exit 0' 'env TERM: 3 cleaned
+env TERM: 3 cleaned
+nohup TERM: 3 cleaned
+nohup TERM: 3 cleaned
+timeout TERM: 3 cleaned
+timeout TERM: 3 cleaned
+timeout HUP: 3 cleaned
+timeout HUP: 3 cleaned'
+
+# One that ignores it goes on until its time is up, and then for as long as -k says.
+check timeout_of_what_ignores_a_signal '
+timeout -k 0.3 1 sh -c "trap \"\" TERM; echo up > up; while :; do sleep 0.1; echo >> beats; done" &
+until [ -s up ]; do sleep 0.05; done
+kill $!; sleep 0.2; kill -0 $! && echo "goes on"; wait $!; echo "status $?"
+before=$(wc -l < beats); sleep 0.4; after=$(wc -l < beats)
+[ "$before" = "$after" ] && echo "the command is gone"
+timeout 60 sh -c "while :; do sleep 0.1; echo >> beats2; done" &
+until [ -s beats2 ]; do sleep 0.05; done
+kill -9 $!; wait $!; echo "killed $?"; sleep 0.2
+before=$(wc -l < beats2); sleep 0.4; after=$(wc -l < beats2)
+[ "$before" = "$after" ] && echo "so is the other"
+exit 0' 'goes on
+status 137
+the command is gone
+killed 137
+so is the other'
+
+# On Linux the kernel starts what a script's first line names. A script whose program there is none does not run as the
+# shell's, and a program that is a script has a first line of its own.
+check first_line '
+w() { printf "%s\n" "$2" "$3" > $1; chmod +x $1; }
+w none "#!/usr/bin/no-such" "echo no"
+w list "#!/usr/bin/awk -f" "{ print \$2 }"
+w again "#!./list" "a b"
+w loop "#!./loop" "echo no"
+w plain "#!./words" "echo no"
+echo x > words
+./none; echo "$?"
+./none | cat
+env ./none; echo "$?"
+./again; echo "$?"
+./loop; echo "$?"
+./plain; echo "$?"
+exit 0' 't.sh: line 9: ./none: cannot execute: required file not found
+127
+t.sh: line 10: ./none: cannot execute: required file not found
+exsh: line 1: ./none: cannot execute: required file not found
+127
+
+b
+0
+t.sh: line 13: ./loop: Too many levels of symbolic links
+126
+t.sh: line 14: ./plain: ./words: bad interpreter: Permission denied
+126'
+
+# The tools are in every bin directory, whoever starts them.
+check programs_by_path '
+env /bin/sh -c "echo env"
+nohup /bin/sh -c "echo nohup"
+timeout 5 /usr/bin/env /bin/sh -c "echo timeout"
+echo x | xargs /bin/sh -c "echo \"xargs \$1\"" sh
+find t.sh -exec /bin/echo find {} \;
+(exec /bin/sh -c "echo exec")
+(exec /usr/bin/awk "BEGIN { print \"awk\" }")
+"$BASH" -c "echo \"\$BASH\""
+env /bin/no-such 2> /dev/null; echo "$?"
+exit 0' 'env
+nohup
+timeout
+xargs x
+find t.sh
+exec
+awk
+/bin/exsh
+127'
+
 # An update of the app moves the folder it lies in. A repository that is the remote of another was kept by that
 # folder's name, and could not be fetched from after the update.
 n=$((n + 1))

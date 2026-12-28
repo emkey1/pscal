@@ -23,7 +23,8 @@ trap 'rm -rf "$BASE"' EXIT
 NAMES=()
 
 # start <name> <script> <output> [open files]: the output and the errors, and the status always 0.
-# A case that hangs is stopped after a minute; the slowest wait 15 s, as bash does, for a process.
+# A case that hangs is stopped after a minute, or IOS_HOST_PATIENCE=N minutes; the slowest wait 15 s, as bash does, for a
+# process.
 #   HELD=1 start ...: with threads held up now and then, as on a busy machine (held_threads.c).
 #   HELD=TOOL:N start ...: that tool's threads also where they take a lock, one time in N.
 start() {

@@ -103,6 +103,10 @@ corpus bash_parity_exec_program
 step python3 "${HARNESS}" --executable "${EXE}" --only bash_parity_exec_stdin
 corpus bash_parity_env_program
 corpus bash_parity_nohup_program
+corpus bash_parity_command_line_options
+corpus bash_parity_startup_files
+corpus bash_parity_first_line
+corpus bash_parity_script_parameters
 corpus bash_parity_stale_pwd
 corpus bash_parity_compound_pipeline
 corpus bash_parity_reader_left_stage
@@ -287,6 +291,8 @@ step bash "${ROOT}/Tests/ios_vproc/test_applets.sh" "${EXE}"
 step bash "${ROOT}/Tests/ios_vproc/test_together.sh" "${EXE}"
 # Tools and programs that are killed in the middle of something, and what they leave to the others.
 step bash "${ROOT}/Tests/ios_vproc/test_killed_tools.sh" "${EXE}"
+# Those that a kill finds before they have begun, or when they have just ended.
+step bash "${ROOT}/Tests/ios_vproc/test_late_threads.sh" "${EXE}"
 # Programs that are wrong, enormous or unlucky, each run as a tool inside the shell's process.
 step python3 "${ROOT}/Tests/robustness/run.py" --app-shell "${EXE}"
 # Root, su, sudo and passwd: who a task is and what a normal user may not touch.

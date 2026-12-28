@@ -1110,6 +1110,7 @@ static void ignore_sigpipe_for(VProc *vp) {
 
 typedef struct {
     bool ignore;
+    bool stays; /* a thread that can't be cancelled here */
     ssize_t wrote;
     int err;
     int dying;
@@ -1124,29 +1125,38 @@ static void *closed_pipe_writer_main(void *arg) {
     if (w->ignore) {
         ignore_sigpipe_for(vp);
     }
+    if (w->stays) {
+        pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, NULL);
+    }
     int p[2];
     assert(vprocPipeShim(p) == 0);
     assert(vprocCloseShim(p[0]) == 0);
     errno = 0;
     w->wrote = vprocWriteShim(p[1], "x", 1);
     w->err = errno;
-    /* Nothing that could act on a cancel after this: the task may be dying. */
     w->dying = vprocCurrentDyingSignal();
     return NULL;
 }
 
 /* A write to a pipe whose reader has gone raises SIGPIPE on the writing task, as on Linux: by
- * default the task is ending with that signal. Ignored, the write is only EPIPE. */
+ * default the task ends right there, however little it looks at what its writes return. Ignored, the
+ * write is only EPIPE. */
 static void assert_closed_pipe_write_raises_sigpipe(void) {
     /* The host's own disposition is the app's, which ignores it. */
     void (*prev_sigpipe)(int) = signal(SIGPIPE, SIG_IGN);
-    for (int ignore = 0; ignore <= 1; ++ignore) {
-        ClosedPipeWriter w = { .ignore = ignore != 0 };
+    ClosedPipeWriter writers[] = { { .ignore = true }, { .stays = true }, { .wrote = 0 } };
+    for (size_t i = 0; i < sizeof(writers) / sizeof(writers[0]); ++i) {
+        ClosedPipeWriter *w = &writers[i];
         pthread_t t;
-        assert(pthread_create(&t, NULL, closed_pipe_writer_main, &w) == 0);
-        assert(pthread_join(t, NULL) == 0);
-        assert(w.wrote == -1 && w.err == EPIPE);
-        assert(w.dying == (ignore ? 0 : SIGPIPE));
+        void *result = NULL;
+        assert(pthread_create(&t, NULL, closed_pipe_writer_main, w) == 0);
+        assert(pthread_join(t, &result) == 0);
+        if (w->ignore || w->stays) {
+            assert(result == NULL && w->wrote == -1 && w->err == EPIPE);
+            assert(w->dying == (w->ignore ? 0 : SIGPIPE));
+        } else {
+            assert(result == PTHREAD_CANCELED && w->wrote == 0);
+        }
     }
     signal(SIGPIPE, prev_sigpipe);
 }
@@ -1353,6 +1363,66 @@ static void assert_killed_task_keeps_helpers_while_it_unwinds(void) {
         assert(helper_result == PTHREAD_CANCELED);
     }
     signal(SIGPIPE, prev_sigpipe);
+}
+
+typedef struct {
+    VProc *vp;
+    int pid;
+    bool leave;
+    bool left;
+} WatchedTask;
+
+static void *watched_task_main(void *arg) {
+    WatchedTask *w = (WatchedTask *)arg;
+    w->vp = vprocCreate(NULL);
+    assert(w->vp);
+    vprocRegisterThread(w->vp, pthread_self());
+    vprocActivate(w->vp);
+    int kills = vprocKillsWait();
+    int pid = vprocPid(w->vp);
+    assert(vprocSetSid(pid, pid) == 0);
+    __atomic_store_n(&w->pid, pid, __ATOMIC_RELEASE);
+    while (!__atomic_load_n(&w->leave, __ATOMIC_ACQUIRE)) {
+        struct timespec ts = { 0, 1000 * 1000 };
+        (void)nanosleep(&ts, NULL);
+    }
+    __atomic_store_n(&w->left, true, __ATOMIC_RELEASE);
+    vprocKillsAct(kills);
+    return NULL;
+}
+
+/* micro's thread is in Go's code, where a cancel takes the whole app down. So a kill waits, and a thread
+ * that no task runs on has to hear of it, and of the end of the tab, to ask micro to leave. */
+static void assert_watcher_hears_of_the_end_of_a_task(void) {
+    for (int closed = 0; closed <= 1; ++closed) {
+        WatchedTask w = { .vp = NULL };
+        pthread_t t;
+        assert(pthread_create(&t, NULL, watched_task_main, &w) == 0);
+        int pid = 0;
+        while ((pid = __atomic_load_n(&w.pid, __ATOMIC_ACQUIRE)) == 0) {
+            sched_yield();
+        }
+        assert(vprocTaskDyingSignal(pid) == 0);
+        if (closed) {
+            vprocTerminateSession(pid);
+        } else {
+            assert(vprocKillShim(pid, SIGTERM) == 0);
+        }
+        assert(vprocTaskDyingSignal(pid) == (closed ? SIGKILL : SIGTERM));
+        struct timespec settle = { 0, 100 * 1000 * 1000 };
+        (void)nanosleep(&settle, NULL);
+        assert(!__atomic_load_n(&w.left, __ATOMIC_ACQUIRE));
+        __atomic_store_n(&w.leave, true, __ATOMIC_RELEASE);
+        void *result = NULL;
+        unsigned int previous = alarm(20);
+        assert(pthread_join(t, &result) == 0);
+        alarm(previous);
+        assert(w.left);
+        assert(result == PTHREAD_CANCELED);
+        vprocDiscard(pid);
+        vprocDestroy(w.vp);
+    }
+    assert(vprocTaskDyingSignal(0) == 0);
 }
 
 typedef struct {
@@ -9572,6 +9642,8 @@ int main(void) {
     assert_closed_pipe_write_raises_sigpipe();
     fprintf(stderr, "TEST killed_task_keeps_helpers_while_it_unwinds\n");
     assert_killed_task_keeps_helpers_while_it_unwinds();
+    fprintf(stderr, "TEST watcher_hears_of_the_end_of_a_task\n");
+    assert_watcher_hears_of_the_end_of_a_task();
     fprintf(stderr, "TEST a_cancel_ends_a_wait_each_time\n");
     assert_a_cancel_ends_a_wait_each_time();
     fprintf(stderr, "TEST kill_ends_every_thread_of_a_task\n");

@@ -4126,6 +4126,10 @@ int main(int argc, char **argv) {
         secRoot();
         return 0;
     }
+    if (argc > 1 && strcmp(argv[1], "timed") == 0) {
+        secVminVtime();
+        return 0;
+    }
     secDefaults();
     secHostNumbers();
     secWordErase();

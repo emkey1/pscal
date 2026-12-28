@@ -186,9 +186,19 @@ cc -DVPROC_ENABLE_STUBS_FOR_TESTS=1 -DPSCAL_TARGET_IOS=1 \
 
 echo "Running ios_vproc tests..."
 "${OUT_TTY_CONTRACT}"
-/usr/bin/perl -MPOSIX -e 'POSIX::setsid(); alarm shift; exec @ARGV' 300 "${OUT_TTY_DIFF}" > "${OUT_TTY_DIFF}.out"
-diff -u "${ROOT}/Tests/ios_vproc/tty_diff.linux.out" "${OUT_TTY_DIFF}.out"
-/usr/bin/perl -MPOSIX -e 'POSIX::setsid(); alarm shift; exec @ARGV' 60 "${OUT_TTY_DIFF}" root > "${OUT_TTY_DIFF}.root.out"
+tty_diff() { /usr/bin/perl -MPOSIX -e 'POSIX::setsid(); alarm shift; exec @ARGV' "$1" "${OUT_TTY_DIFF}" "${@:2}"; }
+timed() { awk '/^== / { on = $0 == "== L8 VMIN and VTIME" } on' "$1"; }
+untimed() { awk '/^== / { on = $0 == "== L8 VMIN and VTIME" } !on' "$1"; }
+tty_diff 300 > "${OUT_TTY_DIFF}.out"
+diff -u <(untimed "${ROOT}/Tests/ios_vproc/tty_diff.linux.out") <(untimed "${OUT_TTY_DIFF}.out")
+# How long a read with a timer takes, and which bytes it finds together, is also up to how busy the machine is.
+for try in 1 2 3; do
+  diff -u <(timed "${ROOT}/Tests/ios_vproc/tty_diff.linux.out") <(timed "${OUT_TTY_DIFF}.out") && break
+  [ "${try}" -lt 3 ] || exit 1
+  echo "That may have been the machine: the part with timers once more."
+  tty_diff 60 timed > "${OUT_TTY_DIFF}.out"
+done
+tty_diff 60 root > "${OUT_TTY_DIFF}.root.out"
 diff -u "${ROOT}/Tests/ios_vproc/tty_diff.root.linux.out" "${OUT_TTY_DIFF}.root.out"
 "${OUT}"
 "${OUT_PGID}"

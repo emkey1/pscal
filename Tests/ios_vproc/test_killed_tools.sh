@@ -6,6 +6,7 @@
 # was killed in fread took the app with it. Files, directories, sessions and databases stayed open.
 #   Each case runs in its own process and its own throwaway root, all at the same time.
 #   test_killed_tools.sh <exsh> [name...]
+# On a slow machine IOS_HOST_PATIENCE=N lets each tool run N times as long before it is killed.
 set -u
 EXE=${1:?usage: test_killed_tools.sh <exsh> [name...]}
 EXE=$(cd "$(dirname "$EXE")" && pwd)/$(basename "$EXE") # The cases change directory.
@@ -45,6 +46,10 @@ for i in $(seq 100); do [ -s "$BASE/port" ] && break; sleep 0.1; done
 PORT=$(cat "$BASE/port") || exit 1
 
 NAMES=()
+
+# When a program has started and is at what it is to be killed in.
+PATIENCE=${IOS_HOST_PATIENCE:-1}
+export THERE=$(awk "BEGIN { print 0.6 * $PATIENCE }")
 
 # start <name> <script> <output> [open files]: the output and the errors, and the status always 0.
 start() {
@@ -216,7 +221,7 @@ start killed_in_the_foreground '
 mkfifo p
 exec 9<> p
 kill_it() {
-    sleep 0.4
+    sleep $THERE
     for d in /proc/[0-9]*; do
         read -r name < $d/comm
         [ "$name" = "$1" ] && kill ${d#/proc/}
@@ -316,7 +321,7 @@ for tool in "awk BEGIN{while(1);}" "awk BEGIN{while(1)s=s\"x\"}" "wc -c /dev/zer
     echo "$? $tool"
 done
 echo > killed
-sleep 4
+sleep '"$((4 * PATIENCE))"'
 exit 0' '143 awk BEGIN{while(1);}
 143 awk BEGIN{while(1)s=s"x"}
 143 wc -c /dev/zero
@@ -329,12 +334,12 @@ exit 0' '143 awk BEGIN{while(1);}
 # curl was left in the middle of a request, and the session locked: the next program waited for good.
 start killed_in_a_request '
 for how in request file await; do for sig in TERM INT; do
-    timeout --preserve-status -s $sig 0.6 pascal slow.pas $how
+    timeout --preserve-status -s $sig $THERE pascal slow.pas $how
     echo "$? $how"
     pascal fast.pas
 done; done
 for tool in "curl -s http://127.0.0.1:'"$PORT"'/slow" "wget -q -O w http://127.0.0.1:'"$PORT"'/slow"; do for sig in TERM INT; do
-    timeout --preserve-status -s $sig 0.6 $tool
+    timeout --preserve-status -s $sig $THERE $tool
     echo "$? ${tool%% *}"
 done; done
 curl -s http://127.0.0.1:'"$PORT"'/fast
@@ -364,7 +369,7 @@ hi'
 
 start killed_in_a_query '
 for sig in TERM INT; do
-    timeout --preserve-status -s $sig 0.6 pascal query.pas
+    timeout --preserve-status -s $sig $THERE pascal query.pas
     echo $?
 done
 echo > t.sql
@@ -379,7 +384,7 @@ rows 1'
 
 start killed_while_its_threads_wait '
 for how in mutex request; do for sig in TERM INT; do
-    timeout --preserve-status -s $sig 0.6 pascal waits.pas $how
+    timeout --preserve-status -s $sig $THERE pascal waits.pas $how
     echo "$? $how"
 done; done
 sleep 0.2
@@ -407,7 +412,7 @@ start leaves_no_transaction_open '
 pascal begin.pas
 pascal write.pas
 pascal begin.pas x & v=$!
-sleep 0.6; kill $v; wait $v
+sleep $THERE; kill $v; wait $v
 echo $?
 pascal write.pas
 exit 0' 'in a transaction
@@ -416,14 +421,32 @@ in a transaction
 143
 rows 2'
 
+# A file that an editor has open is open in a window, and nobody could open it again once that editor was killed.
+start leaves_no_file_in_a_window '
+echo one > f
+for sig in TERM KILL; do
+    vi f > /dev/null 2>&1 &
+    v=$!; sleep $THERE; kill -$sig $v; wait $v
+    echo $?
+    timeout --preserve-status -s $sig $THERE vi f > /dev/null 2>&1
+    echo $?
+done
+EXINIT="q!" vi f 2>&1 | grep "already open"
+echo "the file: $(cat f)"
+exit 0' '143
+143
+137
+137
+the file: one'
+
 # The numbers of sessions and databases are one program'"'"'s, as those of its files are.
 start has_its_own_handles '
 pascal begin.pas x & v=$!
-sleep 0.6
+sleep $THERE
 pascal otherdb.pas 2>&1 | grep -v "^ *$" | head -1
 kill $v; wait $v
 pascal slow.pas & v=$!
-sleep 0.6
+sleep $THERE
 pascal other.pas 2>&1 | grep -v "^ *$" | head -1
 kill $v; wait $v
 exit 0' 'in a transaction
@@ -433,7 +456,7 @@ httpSetOption: invalid session id.'
 
 # goes_on_no_longer: what the process computes once all of them are killed.
 if [ -d "$BASE/goes_on_no_longer" ]; then
-    for i in $(seq 400); do [ -f "$BASE/goes_on_no_longer/killed" ] && break; sleep 0.1; done
+    for i in $(seq $((400 * PATIENCE))); do [ -f "$BASE/goes_on_no_longer/killed" ] && break; sleep 0.1; done
     sleep 0.7
     pid=$(cat "$BASE/goes_on_no_longer.pid")
     used() { ps -o time= -p "$pid" | awk -F'[:.]' '{ print $(NF-2) * 6000 + $(NF-1) * 100 + $NF }'; }

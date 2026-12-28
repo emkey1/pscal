@@ -56,6 +56,20 @@ echo "${PIPESTATUS[*]}"' "$X
 check applet_stage 'yes | head -1
 echo "${PIPESTATUS[*]}"' "y
 141 0"
+# Those that never ask whether a write failed. A write of theirs that never waited was no place where they could end.
+check applets_that_never_look 'for tool in "seq 1 100000000000" "seq 1 0.5 100000000000" "awk BEGIN{while(1)print(1)}" "od -v /dev/zero" "base64 /dev/zero"; do
+    $tool | head -1 | cut -c1-20
+    echo "${PIPESTATUS[*]}"
+done' "1
+141 0 0
+1.0
+141 0 0
+1
+141 0 0
+0000000 000000 00000
+141 0 0
+AAAAAAAAAAAAAAAAAAAA
+141 0 0"
 # Its own status, inside a group that goes on, as under bash.
 check frontend_in_group '{ clike flood.clike; echo "after $?" > after.txt; } | head -1
 echo "${PIPESTATUS[*]}"
@@ -97,6 +111,12 @@ check applet_ignored 'trap "" PIPE
 yes | head -1
 echo "ignored ${PIPESTATUS[*]}"' 'y
 ignored 1 0'
+check applet_ignored_that_never_looks 'trap "" PIPE
+seq 1 100000000000 2> said.txt | head -1
+echo "ignored ${PIPESTATUS[*]}"
+cat said.txt' '1
+ignored 1 0
+seq: write error: Broken pipe'
 check top_level_ignored 'trap "" PIPE
 exec 3> >(head -1 > /dev/null)
 sleep 1
