@@ -1,16 +1,20 @@
-name: SDL Smoke Tests (manual)
+name: SDL smoke tests
+
+# Run by nightly.yml, and by hand.
 permissions:
   contents: read
 
 on:
+  workflow_call:
   workflow_dispatch:
 
 jobs:
   build-and-run:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
 
@@ -26,6 +30,9 @@ jobs:
 
       - name: Build
         run: cmake --build build -j
+
+      - name: Check that the graphics and 3D builtins are there
+        run: Tests/run_ios_ext_builtin_sanity.sh
 
       - name: Run SDL graphics smoke (Pascal)
         env:

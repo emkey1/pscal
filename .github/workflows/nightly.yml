@@ -1,0 +1,66 @@
+name: nightly
+
+# What takes too long for every push. It runs at night if main has moved since the last run that passed, for a pull
+# request, and by hand: Actions, nightly, Run workflow.
+# Every action is pinned by commit, with its release in the comment: a tag can be moved to other code.
+
+on:
+  schedule:
+    - cron: "37 3 * * *"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  moved:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.ask.outputs.run }}
+    steps:
+      - name: Has main moved since the last run that passed?
+        id: ask
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=true
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            passed="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow nightly.yml --branch "$GITHUB_REF_NAME" \
+              --status success --limit 1 --json headSha --jq '.[0].headSha')"
+            [ "$passed" != "$GITHUB_SHA" ] || run=false
+            echo "last passed: ${passed:-none}, here: $GITHUB_SHA"
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+  # Every suite on a build with AddressSanitizer and UndefinedBehaviorSanitizer, which stop at the memory errors and the
+  # undefined arithmetic that a plain run gets away with. The saved fuzz inputs, Tests/robustness/inputs, are among the
+  # suites.
+  sanitizers:
+    needs: moved
+    if: needs.moved.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y libcurl4-openssl-dev libsqlite3-dev
+      - name: Configure
+        run: |
+          flags="-fsanitize=address,undefined -fno-omit-frame-pointer -O1"
+          cmake -S . -B build -DSDL=OFF -DCMAKE_C_FLAGS="$flags" -DCMAKE_CXX_FLAGS="$flags" -DCMAKE_EXE_LINKER_FLAGS="$flags" \
+            -DPSCAL_SUITE_TIMEOUT=7200
+      - name: Build
+        # The build runs clike once, and the front ends leave their trees to the end of the process, which is no leak.
+        run: ASAN_OPTIONS=detect_leaks=0 cmake --build build --parallel "$(nproc)"
+      - name: Run every suite
+        run: Tests/run_sanitized_tests.sh --parallel "$(nproc)"
+
+  # Programs with windows, sound and 3D, which the other jobs build without.
+  graphics:
+    needs: moved
+    if: needs.moved.outputs.run == 'true'
+    uses: ./.github/workflows/sdl-smoke.yml

@@ -1,27 +1,54 @@
 name: CI
 
+# Every action is pinned by commit, with its release in the comment: a tag can be moved to other code.
+
 on:
   push:
     branches: ["*"]
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read   # tools/ci_apps_to_check.sh asks which commit passed last
 
 jobs:
   submodule-ref-guard:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      apps: ${{ steps.apps.outputs.check }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - name: Verify protected-branch submodule refs
         run: tools/check_submodule_refs.sh --protected-refs --remote origin
-      - name: Run submodule checker regression tests
-        run: bash Tests/tools/test_check_submodule_refs.sh
+      - name: Every script can be started by its name
+        run: tools/check_scripts_executable.sh
+      - name: Test the scripts that this workflow goes by
+        run: |
+          bash Tests/tools/test_check_submodule_refs.sh
+          bash Tests/tools/test_ci_apps_to_check.sh
+      # macOS machines are few, and a job that finds none is cancelled, so the app jobs run only when something
+      # that can break an app has changed. Skipped, they show as skipped.
+      - name: Do the app jobs have anything to check?
+        id: apps
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          check=true
+          [ "$EVENT" = workflow_dispatch ] || check="$(tools/ci_apps_to_check.sh)"
+          echo "check=$check" >> "$GITHUB_OUTPUT"
 
+  # Every suite there is for the host's build: the list is in CMakeLists.txt (pscal_add_suite).
   build:
     needs: submodule-ref-guard
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           submodules: recursive
@@ -30,198 +57,14 @@ jobs:
       - name: Check the apps' terminal page
         # The script leaves out what needs node where there is none; here that would hide it.
         run: node --version && bash Tests/run_ios_terminalweb_tests.sh
-      - name: Compute changed files
-        id: changed-files
-        uses: tj-actions/changed-files@v46
-      - name: Determine build plan
-        id: plan
-        env:
-          CHANGED_FILES_JSON: ${{ steps.changed-files.outputs.all_changed_files_json }}
-        run: |
-          python3 - <<'PY'
-          import json
-          import os
-
-          frontends = {
-              "aether": [
-                  "components/aether/**",
-                  "Tests/run_aether_tests.sh",
-                  "components/aether/examples/**",
-              ],
-              "clike": [
-                  "src/clike/**",
-                  "components/clike/**",
-                  "Tests/libs/clike/**",
-                  "Tests/run_clike_tests.sh",
-                  "Tests/scope_verify/clike/**",
-                  "components/clike/examples/**",
-                  "lib/clike/**",
-              ],
-              "exsh": [
-                  "src/shell/**",
-                  "components/exsh/**",
-                  "Tests/run_shell_tests.sh",
-                  "components/exsh/examples/**",
-              ],
-              "pascal": [
-                  "src/Pascal/**",
-                  "components/pascal/**",
-                  "Tests/libs/pascal/**",
-                  "Tests/run_pascal_tests.sh",
-                  "Tests/scope_verify/pascal/**",
-                  "components/pascal/examples/**",
-                  "lib/pascal/**",
-              ],
-              "rea": [
-                  "src/rea/**",
-                  "components/rea/**",
-                  "Tests/rea_negatives/**",
-                  "Tests/libs/rea/**",
-                  "Tests/run_rea_tests.sh",
-                  "Tests/scope_verify/rea/**",
-                  "components/rea/examples/**",
-                  "lib/rea/**",
-              ],
-          }
-
-          # Always exercise every frontend. The conditional build plan caused
-          # coverage gaps (e.g. exsh sources not being rebuilt after shell
-          # lexer changes), so revert to the original "build everything"
-          # behaviour to guarantee CI safety.
-          run_frontend = {name: True for name in frontends}
-          run_ctest = True
-          selected_frontends = list(run_frontend.keys())
-
-          build_targets: list[str] = []
-          target_mapping = {
-              "aether": ["aether", "pscalvm"],
-              "clike": ["clike"],
-              "exsh": ["exsh"],
-              "pascal": ["pascal", "pscalvm"],
-              "rea": ["rea", "pscalvm"],
-          }
-          for name in selected_frontends:
-              build_targets.extend(target_mapping.get(name, []))
-
-          if run_ctest:
-              build_targets.extend(["pscaljson2bc", "pscalvm", "pscald", "pscalasm"])
-
-          # Remove duplicates while preserving order
-          unique_targets: list[str] = []
-          for target in build_targets:
-              if target not in unique_targets:
-                  unique_targets.append(target)
-
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
-              fh.write(f"targets={' '.join(unique_targets)}\n")
-              fh.write(f"targets_json={json.dumps(unique_targets)}\n")
-              fh.write(f"run_ctest={'true' if run_ctest else 'false'}\n")
-              for name, should in run_frontend.items():
-                  fh.write(f"run_{name}={'true' if should else 'false'}\n")
-              fh.write("skip=false\n")
-
-          selected = ", ".join(selected_frontends) if selected_frontends else "(none)"
-          print(f"Frontends to exercise: {selected}")
-          print(f"cmake targets: {' '.join(unique_targets) if unique_targets else '(none)'}")
-          print(f"Run ctest: {run_ctest}")
-          PY
       - name: Install dependencies
-        if: steps.plan.outputs.skip != 'true'
-        run: sudo apt-get update && sudo apt-get install -y build-essential cmake libcurl4-openssl-dev
+        run: sudo apt-get update && sudo apt-get install -y build-essential cmake libcurl4-openssl-dev libsqlite3-dev
       - name: Configure
-        if: steps.plan.outputs.skip != 'true'
         run: cmake -S . -B build
-      - name: Build selected targets
-        if: steps.plan.outputs.skip != 'true'
-        env:
-          TARGETS_JSON: ${{ steps.plan.outputs.targets_json }}
-        run: |
-          set -e
-          python3 - <<'PY'
-          import json
-          import os
-          import subprocess
-          import sys
-
-          raw = (os.environ.get("TARGETS_JSON", "").strip() or "[]")
-          try:
-              targets = json.loads(raw)
-          except json.JSONDecodeError:
-              print(f"Unable to parse TARGETS_JSON payload: {raw}", file=sys.stderr)
-              targets = []
-
-          if not targets:
-              print("No explicit targets provided; building default target.")
-              subprocess.check_call(["cmake", "--build", "build"])
-          else:
-              for target in targets:
-                  target = target.strip()
-                  if not target:
-                      continue
-                  print(f"Building target {target}")
-                  subprocess.check_call(["cmake", "--build", "build", "--target", target])
-          PY
-      - name: CTest
-        if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.run_ctest == 'true'
-        run: cd build && ctest --output-on-failure
-      - name: Run CLike tests
-        if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.run_clike == 'true'
-        run: Tests/run_clike_tests.sh
-      - name: Run exsh tests
-        if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.run_exsh == 'true'
-        run: Tests/run_shell_tests.sh
-      - name: Run Pascal tests
-        if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.run_pascal == 'true'
-        run: Tests/run_pascal_tests.sh
-      - name: Run Rea tests
-        if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.run_rea == 'true'
-        env:
-          REA_SKIP_TESTS: "constructor_init field_access_assign field_access_read method_this_assign new_alloc new_assign_ptr"
-        run: Tests/run_rea_tests.sh
-      # The benchmark oracle on Linux moved to the aether repo's CI (ci.yml,
-      # "Benchmark oracle (Linux)") with the benchmark itself on 2026-10-17.
-      - name: Run CLike scope tests
-        if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.run_clike == 'true'
-        run: python3 Tests/scope_verify/clike/clike_scope_test_harness.py --manifest Tests/scope_verify/clike/tests/manifest.json
-      - name: Run Pascal scope tests
-        if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.run_pascal == 'true'
-        run: python3 Tests/scope_verify/pascal/pascal_scope_test_harness.py --manifest Tests/scope_verify/pascal/tests/manifest.json
-      - name: Run Rea scope tests
-        if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.run_rea == 'true'
-        run: python3 Tests/scope_verify/rea/rea_scope_test_harness.py --manifest Tests/scope_verify/rea/tests/manifest.json
-      - name: Verify example discovery counts
-        if: steps.plan.outputs.skip != 'true'
-        run: bash Tests/examples/test_compile_all_examples_discovery.sh
-      - name: Verify workflow example paths
-        if: steps.plan.outputs.skip != 'true'
-        run: python3 Tests/tools/verify_workflow_example_paths.py
-      - name: Compile CLike examples (dump-only)
-        if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.run_clike == 'true'
-        run: |
-          set -e
-          export SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy
-          export CLIKE_LIB_DIR="$GITHUB_WORKSPACE/components/clike/examples"
-          python3 Tests/examples/compile_all_examples.py --languages clike --fail-on-empty
-      - name: Compile exsh examples (dump-only)
-        if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.run_exsh == 'true'
-        run: |
-          set -e
-          python3 Tests/examples/compile_all_examples.py --languages exsh --fail-on-empty
-      - name: Compile Pascal examples (dump-only)
-        if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.run_pascal == 'true'
-        run: |
-          set -e
-          export SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy
-          export PASCAL_LIB_DIR="$GITHUB_WORKSPACE/lib/pascal"
-          python3 Tests/examples/compile_all_examples.py --languages pascal --fail-on-empty
-      - name: Compile Rea examples (dump-only)
-        if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.run_rea == 'true'
-        run: |
-          set -e
-          export SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy
-          export REA_LIB_DIR="$GITHUB_WORKSPACE/lib/rea"
-          export PASCAL_LIB_DIR="$GITHUB_WORKSPACE/lib/pascal"
-          python3 Tests/examples/compile_all_examples.py --languages rea --fail-on-empty
+      - name: Build
+        run: cmake --build build --parallel "$(nproc)"
+      - name: Test
+        run: ctest --test-dir build --parallel "$(nproc)" --output-on-failure --no-tests=error
 
   # PSCAL_VM_CODE_PROTECT makes a chunk's bytecode read-only after load, so a write
   # to it crashes. Only an explicit -DCMAKE_BUILD_TYPE=Debug turns it on, so the build
@@ -231,12 +74,14 @@ jobs:
   code-protect:
     needs: submodule-ref-guard
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          submodules: true
+          fetch-depth: 0
+          submodules: recursive
       - name: Install dependencies
-        run: sudo apt-get update && sudo apt-get install -y build-essential cmake libcurl4-openssl-dev
+        run: sudo apt-get update && sudo apt-get install -y build-essential cmake libcurl4-openssl-dev libsqlite3-dev
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
       - name: Fail unless PSCAL_VM_CODE_PROTECT is on
@@ -244,49 +89,79 @@ jobs:
           grep -qx 'PSCAL_VM_CODE_PROTECT:BOOL=ON' build/CMakeCache.txt
           grep -q -e '-DPSCAL_VM_CODE_PROTECT' build/CMakeFiles/pscal_core_static.dir/flags.make
       - name: Build
-        id: protected-build
-        run: cmake --build build --parallel "$(nproc)" --target aether pscalvm clike exsh pascal rea pscaljson2bc pscald pscalasm
-      - name: CTest
-        run: cd build && ctest --output-on-failure
-      # A CTest failure must not hide what the exsh tests would have said.
-      - name: Run exsh tests
-        if: ${{ !cancelled() && steps.protected-build.outcome == 'success' }}
-        run: Tests/run_shell_tests.sh
+        run: cmake --build build --parallel "$(nproc)"
+      - name: Test
+        run: ctest --test-dir build --parallel "$(nproc)" --output-on-failure --no-tests=error
 
-  # Nothing else in this workflow compiles the iOS app -- every other job runs on
-  # ubuntu, so Swift changes and iOS-only C paths reached main unbuilt. This job
-  # exists to catch that. macOS runners bill at 10x, so it is gated on the paths
-  # that can actually break the iOS build rather than running on every push.
-  ios-build:
+  # The front ends' own suites again, with every program translated to C and compiled (--native).
+  native:
     needs: submodule-ref-guard
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        front-end: [pascal, clike, rea, aether, exsh]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           submodules: recursive
-      - name: Detect iOS-relevant changes
-        id: ios-changed
-        uses: tj-actions/changed-files@v46
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y build-essential cmake libcurl4-openssl-dev libsqlite3-dev
+      - name: Configure
+        run: cmake -S . -B build
+      - name: Build
+        run: cmake --build build --parallel "$(nproc)"
+      - name: Test
+        env:
+          EXSH_TEST_JOBS: 4
+        run: Tests/run_native_tests.sh ${{ matrix.front-end }}
+
+  # What the apps have for a kernel, and their shell on top of it: every tool a thread of one process. Both are built
+  # to run on the Mac itself.
+  app-shell:
+    needs: submodule-ref-guard
+    if: needs.submodule-ref-guard.outputs.apps == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          files: |
-            ios/**
-            Tests/ios_vproc/**
-            Tests/run_ios_vproc_tests.sh
-            src/ios/**
-            src/smallclue/**
-            components/pscal-core/**
-            cmake/toolchains/ios.cmake
-            CMakeLists.txt
-            CMakePresets.json
-            .github/workflows/ci.yml
+          fetch-depth: 0
+          submodules: recursive
+      # Tasks, signals, descriptors and the terminal, held to what Linux does, and the terminal's page.
+      - name: Test the apps' process and terminal layer
+        run: Tests/run_ios_port_tests.sh
+      # Next to bash 5: a Mac comes with 3.2.
+      - name: Install bash
+        if: ${{ !cancelled() }}
+        run: brew install bash
+      # Its limits are for a machine with more than three cores to share.
+      - name: Test the apps' shell and tools
+        if: ${{ !cancelled() }}
+        env:
+          EXSH_TEST_TIMEOUT: 120
+          EXSH_TERMINAL_PATIENCE: 3
+          ROBUSTNESS_PATIENCE: 3
+        run: Tests/run_exsh_ios_host_tests.sh
+
+  # The iOS app: built for the simulator, looked at, and worked from the inside. A Release build, as people get it.
+  ios-build:
+    needs: submodule-ref-guard
+    if: needs.submodule-ref-guard.outputs.apps == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          submodules: recursive
       - name: Set up Go
-        if: steps.ios-changed.outputs.any_changed == 'true'
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.26'
       - name: Fetch bundled libcurl source
-        if: steps.ios-changed.outputs.any_changed == 'true'
         run: |
           set -euo pipefail
           # third-party/curl-8.24.0 is gitignored, so CI has to materialise it.
@@ -296,60 +171,44 @@ jobs:
           curl -fsSL -o /tmp/curl-8.24.0.tar.xz https://curl.se/download/curl-8.24.0.tar.xz
           echo "${expected}  /tmp/curl-8.24.0.tar.xz" | shasum -a 256 -c -
           tar -xJf /tmp/curl-8.24.0.tar.xz -C third-party/
-      # What the apps have for a kernel: tasks, signals, descriptors and the terminal, held to what Linux does.
-      - name: Test the apps' process and terminal layer
-        if: steps.ios-changed.outputs.any_changed == 'true'
-        run: bash Tests/run_ios_vproc_tests.sh
       - name: Build iOS simulator static libs
-        if: steps.ios-changed.outputs.any_changed == 'true'
         env:
           SDK_NAME: iphonesimulator
-          CONFIGURATION: Debug
+          CONFIGURATION: Release
         run: bash ios/Tools/ensure_static_libs.sh
       - name: Build the iOS app
-        if: steps.ios-changed.outputs.any_changed == 'true'
         run: |
           set -euo pipefail
           xcodebuild -project ios/PSCAL.xcodeproj -scheme PscalApp \
-            -configuration Debug -sdk iphonesimulator \
+            -configuration Release -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build/DerivedData-ios build
       - name: Check what the app bundle holds
-        if: steps.ios-changed.outputs.any_changed == 'true'
         run: >-
           bash ios/Tools/check_app_bundle.sh
-          build/DerivedData-ios/Build/Products/Debug-iphonesimulator/PSCAL.app
+          build/DerivedData-ios/Build/Products/Release-iphonesimulator/PSCAL.app
+      - name: Run commands in the app, in a simulator
+        run: |
+          python3 ios/Tools/app_smoke_test.py \
+            --app build/DerivedData-ios/Build/Products/Release-iphonesimulator/PSCAL.app
 
   # The native Mac app shares the runtime and most of the Swift with the iOS app, so either can
   # break the other. After the build, the app itself is worked from scripts (ios/MacTests).
   mac-app-build:
     needs: submodule-ref-guard
+    if: needs.submodule-ref-guard.outputs.apps == 'true'
     runs-on: macos-latest
+    timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           submodules: recursive
-      - name: Detect Mac app changes
-        id: mac-changed
-        uses: tj-actions/changed-files@v46
-        with:
-          files: |
-            ios/**
-            src/ios/**
-            src/smallclue/**
-            components/pscal-core/**
-            components/exsh/**
-            CMakeLists.txt
-            CMakePresets.json
-            .github/workflows/ci.yml
       - name: Set up Go
-        if: steps.mac-changed.outputs.any_changed == 'true'
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.26'
       - name: Fetch bundled libcurl source
-        if: steps.mac-changed.outputs.any_changed == 'true'
         run: |
           set -euo pipefail
           # third-party/curl-8.24.0 is gitignored, so CI has to materialise it.
@@ -360,23 +219,18 @@ jobs:
           echo "${expected}  /tmp/curl-8.24.0.tar.xz" | shasum -a 256 -c -
           tar -xJf /tmp/curl-8.24.0.tar.xz -C third-party/
       - name: An app update keeps its owner's files
-        if: steps.mac-changed.outputs.any_changed == 'true'
         run: python3 ios/Tools/asset_upgrade_check.py
       - name: Build the Mac app
-        if: steps.mac-changed.outputs.any_changed == 'true'
         run: |
           set -euo pipefail
           xcodebuild -project ios/PSCAL.xcodeproj -scheme PscalMac \
             -configuration Debug -destination 'generic/platform=macOS' \
             -derivedDataPath build/DerivedData-mac CODE_SIGN_IDENTITY=- build
       - name: Check what the app bundle holds
-        if: steps.mac-changed.outputs.any_changed == 'true'
         run: bash ios/Tools/check_app_bundle.sh build/DerivedData-mac/Build/Products/Debug/PSCAL.app
       - name: Work the Mac app
-        if: steps.mac-changed.outputs.any_changed == 'true'
         run: ios/MacTests/run.sh --work "$RUNNER_TEMP/mactests"
       - name: Work the Mac app's Workspace
-        if: steps.mac-changed.outputs.any_changed == 'true'
         run: |
           mkdir -p "$RUNNER_TEMP/mactests/workspace-test"
           python3 ios/Tools/workspace_test.py --platform mac \
@@ -384,13 +238,13 @@ jobs:
             --out "$RUNNER_TEMP/mactests/workspace-test"
       # The app's folder has links to all of the disk in its proc, and the upload follows them.
       - name: Leave the app's own folder out of what is kept
-        if: failure() && steps.mac-changed.outputs.any_changed == 'true'
+        if: failure()
         run: |
           cp -R "$RUNNER_TEMP/mactests/folder/Documents/var/log" "$RUNNER_TEMP/mactests/runtime-log" || true
           rm -rf "$RUNNER_TEMP/mactests/folder"
       - name: Keep what the app showed
-        if: failure() && steps.mac-changed.outputs.any_changed == 'true'
-        uses: actions/upload-artifact@v4
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mac-app-tests
           path: ${{ runner.temp }}/mactests

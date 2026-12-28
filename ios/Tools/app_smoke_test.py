@@ -686,8 +686,9 @@ TESTS: List[Tuple[str, str, Union[None, str, Callable[[Optional[str]], bool]]]] 
     ("shebang_frontend_pipe", f"Examples/clike/base/hello | cat {R}", "Hello World!\n"),
     # An Aether example carries a #! line too, so File Manager and a bare path both run it.
     ("shebang_aether_file", f"Examples/aether/base/hello {R}", "Hello from Aether\n2 * 21 = 42\n"),
-    # Location starts with a reader and not before, so the first line is the proof it starts.
-    ("dev_location", f"head -n 1 /dev/location > loc.out 2>&1 & sleep 8; kill %1 2>/dev/null; wait; cat loc.out {R}",
+    # Location starts with a reader and not before, so the first line is the proof it starts. That can take a while.
+    ("dev_location", "head -n 1 /dev/location > loc.out 2>&1 & for i in {1..60}; do [ -s loc.out ] && break; sleep 1; done; "
+     f"kill %1 2>/dev/null; wait; cat loc.out {R}",
      "+37.330000,-122.030000\n"),
     ("shebang_frontend_time", f"time Examples/clike/base/hello | head -1 {R}", "Hello World!\n"),
     # time is a keyword, so it times a function too, and the applet stays one quote away.
