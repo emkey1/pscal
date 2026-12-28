@@ -33,15 +33,19 @@ if [ "${IOS_HOST_TEST_HELD:-0}" = 1 ]; then
 fi
 
 # The steps below run $IOS_HOST_TEST_JOBS at a time. What a step prints is shown when it ends, and one that fails does
-# not keep the others from running.
+# not keep the others from running. Each has a temporary folder of its own, since $$ is the same number in every shell of
+# the apps and the names of temporary files with it. Such a shell takes the home for /, so the folder is there as well.
 JOBS="${IOS_HOST_TEST_JOBS:-4}"
-RESULTS="$(mktemp -d "${TMPDIR:-/tmp}/ios_host.XXXXXX")"
-trap 'rm -rf "${RESULTS}"' EXIT
+RESULTS="$(mktemp -d /tmp/ios_host.XXXXXX)"
+trap 'for d in "${RESULTS}" "${HOME}${RESULTS}"; do chmod -R u+w "$d" 2>/dev/null; rm -rf "$d"; done' EXIT
 set +e
 steps=0
 run_step() {
+  local own="${RESULTS}/tmp.${steps}"
+  mkdir -p "${own}" "${HOME}${own}"
   # A script's background jobs start with SIGINT and SIGQUIT ignored, and their children with them.
-  perl -e '$SIG{INT} = $SIG{QUIT} = "DEFAULT"; exec @ARGV or die' "$@" > "${RESULTS}/${steps}.log" 2>&1 < /dev/null
+  TMPDIR="${own}" perl -e '$SIG{INT} = $SIG{QUIT} = "DEFAULT"; exec @ARGV or die' "$@" \
+    > "${RESULTS}/${steps}.log" 2>&1 < /dev/null
   echo "$? $*" > "${RESULTS}/${steps}.status"
   cat "${RESULTS}/${steps}.log"
 }
@@ -66,7 +70,6 @@ corpus bash_parity_substitution_keeps_redirect
 corpus bash_parity_closed_stdout
 corpus closed_stdout_bash5
 corpus bash_parity_applets_closed
-corpus bash_parity_applets_closed_stdin
 # Every bash_parity_export* test, by substring.
 corpus bash_parity_export
 corpus bash_parity_read_fields
@@ -132,7 +135,6 @@ corpus bash_parity_group_redirect
 corpus bash_parity_nested_shell_redirect
 corpus bash_parity_set_not_inherited
 corpus bash_parity_assign_pipeline
-corpus bash_parity_subshell_close_paren
 corpus bash_parity_assign_status
 corpus bash_parity_redirect_failure
 corpus bash_parity_combined_redirect
@@ -187,7 +189,6 @@ corpus bash_parity_process_subst
 corpus bash_parity_declare_unset
 corpus bash_parity_condition_list
 corpus bash_parity_loop_skip
-corpus bash5_forms
 corpus bash_parity_alias_type_lookup
 corpus bash_parity_negated_errexit
 corpus bash_parity_alias_option_lookup
@@ -201,9 +202,7 @@ corpus bash_parity_history_options
 corpus bash_parity_stray_rparen
 corpus stray_rparen_status
 corpus nohup_trap_hup
-corpus bash5_trap_entry_ignored
 corpus exsh_version
-corpus bash5_history_options
 corpus dbracket_collate
 corpus bash_parity_eval_after_eval
 corpus bash_parity_substitution_depth
@@ -233,7 +232,6 @@ corpus task_mask_routes_ios
 corpus ssh_keygen_forms_ios
 corpus jobspec
 corpus jobs_wait_all
-corpus jobspec_kill
 corpus watch_top_vproc
 corpus watch_top_foreground_vproc
 corpus watch_local_script_path_ios

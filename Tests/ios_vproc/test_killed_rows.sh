@@ -17,6 +17,13 @@ trap 'rm -rf "$BASE"' EXIT
 fails=0
 n=0
 
+# For the scripts: how many rows match, asked until there are none, for 10 s at most.
+ROWS='rows() {
+    left=100
+    while [ "$left" -gt 0 ] && lps | grep -q "$1"; do sleep 0.1; left=$((left - 1)); done
+    lps | grep -c "$1"
+}'
+
 # check <name> <script> <output>, with the status always 0. Stops a case that hangs after 30 s.
 check() {
     local name=$1 script=$2 want=$3
@@ -26,7 +33,7 @@ check() {
     printf 'program Spin;\nvar i: integer;\nbegin\n  i := 0;\n  while true do i := 1 - i;\nend.\n' > "$T/spin.pas"
     printf "program Slow;\nuses crt;\nbegin\n  delay(700);\n  writeln('slow done');\nend.\n" > "$T/slow.pas"
     printf "program Quick;\nbegin\n  writeln('quick done');\nend.\n" > "$T/quick.pas"
-    printf '%s\n' "$script" > "$T/t.sh"
+    printf '%s\n%s\n' "$ROWS" "$script" > "$T/t.sh"
     local out rc
     # To a file: a frontend left running holds a pipe, and it may write there by itself much later.
     (cd "$T" && PATH_TRUNCATE="$T" HOME="$T" TMPDIR="$T" /usr/bin/perl "$HERE/within.pl" 30 "$EXE" --no-cache t.sh > out.txt 2>/dev/null < /dev/null)
@@ -44,48 +51,42 @@ check() {
 check timeout_frontend '
 timeout 0.3 pascal spin.pas
 echo "rc $?"
-lps | grep -c "[p]ascal spin"
+rows "[p]ascal spin"
 exit 0' 'rc 124
 0'
 
 check timeout_frontend_in_a_pipeline '
 timeout 0.3 pascal spin.pas | cat
-lps | grep -c "[p]ascal spin"
+rows "[p]ascal spin"
 exit 0' '0'
 
 check timeout_shell_running_a_frontend '
 timeout 0.3 sh -c "pascal spin.pas; echo late"
 echo "rc $?"
-sleep 0.2
-lps | grep -c "[p]ascal spin"
+rows "[p]ascal spin"
 exit 0' 'rc 124
 0'
 
 check subshells_job_that_ends '
 ( sleep 0.1 & )
-sleep 0.4
-lps | grep -c "[s]leep 0.1"
+rows "[s]leep 0.1"
 exit 0' '0'
 
 check shells_job_that_ends '
 sh -c "sleep 0.1 &"
-sleep 0.4
-lps | grep -c "[s]leep 0.1"
+rows "[s]leep 0.1"
 exit 0' '0'
 
 check stages_job_that_ends '
 sleep 0.01 | ( sleep 0.1 & )
-sleep 0.4
-lps | grep -c "[s]leep 0.1"
+rows "[s]leep 0.1"
 exit 0' '0'
 
 check orphan_is_running_until_it_ends '
-( sleep 0.5 & )
-sleep 0.1
-lps | grep "[s]leep 0.5" | grep -c running
-kill -0 $(lps | grep "[s]leep 0.5" | cut -d" " -f1) && echo reachable
-sleep 0.7
-lps | grep -c "[s]leep 0.5"
+( sleep 2 & )
+lps | grep "[s]leep 2" | grep -c running
+kill -0 $(lps | grep "[s]leep 2" | cut -d" " -f1) && echo reachable
+rows "[s]leep 2"
 exit 0' '1
 reachable
 0'
@@ -99,7 +100,7 @@ kill $j
 wait $j
 echo "rc $?"
 sleep 0.9
-lps | grep -c "[p]ascal slow"
+rows "[p]ascal slow"
 exit 0' 'rc 143
 0'
 
@@ -111,7 +112,7 @@ kill $j
 wait $j
 echo "rc $?"
 sleep 0.9
-lps | grep -c "[p]ascal slow"
+rows "[p]ascal slow"
 exit 0' 'rc 143
 0'
 
@@ -123,8 +124,7 @@ sleep 0.2
 kill $j
 wait $j
 echo "rc $?"
-sleep 0.1
-lps | grep -c "[p]ascal spin"
+rows "[p]ascal spin"
 pascal quick.pas
 exit 0' 'rc 143
 0

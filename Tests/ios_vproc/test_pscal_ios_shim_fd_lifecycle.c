@@ -622,7 +622,7 @@ static void assertDevTtyIsTheTerminalWithStdinOnAFile(void) {
     }
     struct stat st;
     assert(fstat(STDIN_FILENO, &st) == 0);
-    unlink(path);
+    assert(vprocUnlinkShim(path) == 0); /* it lies where the app's /tmp is */
     if (!seen || st.st_size != 0) {
         fprintf(stderr, "terminal=[%s] stdin file size=%lld\n", capture.buf, (long long)st.st_size);
     }
