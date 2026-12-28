@@ -13,7 +13,7 @@ REQUIRED_ENTRIES=(
   "function graphics window InitGraph3D"
   "function graphics window GraphLoop"
   "function graphics textures RenderCopyEx"
-  "function graphics input PollKeyAny"
+  "function graphics input IsKeyDown"
   "function graphics opengl GLIsHardwareAccelerated"
 )
 

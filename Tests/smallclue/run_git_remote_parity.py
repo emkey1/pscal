@@ -10,7 +10,9 @@ import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Sequence
+from typing import Callable, Dict, List, Sequence
+
+from app_paths import shown_by
 
 
 @dataclass
@@ -57,8 +59,8 @@ def compare_streams(lhs: str, rhs: str) -> tuple[bool, str]:
     return False, f"expected:\n{lhs}\nactual:\n{rhs}"
 
 
-def normalize_world_text(text: str, world: Dict[str, Path]) -> str:
-    out = text
+def normalize_world_text(text: str, world: Dict[str, Path], shown: Callable[[str], str] = str) -> str:
+    out = shown(text)
     replacements = [
         (str(world["remote"]), "{REMOTE}"),
         (str(world["repo"]), "{REPO}"),
@@ -66,7 +68,7 @@ def normalize_world_text(text: str, world: Dict[str, Path]) -> str:
         (str(world["root"]), "{ROOT}"),
     ]
     for src, dst in replacements:
-        out = out.replace(src, dst)
+        out = out.replace(shown(src), dst)
     return out
 
 
@@ -79,6 +81,8 @@ def build_env() -> Dict[str, str]:
     # Keep fixture commit IDs stable between baseline and actual worlds.
     env.setdefault("GIT_AUTHOR_DATE", "2024-01-01T00:00:00Z")
     env.setdefault("GIT_COMMITTER_DATE", "2024-01-01T00:00:00Z")
+    # Without it, git 2.33 and later refuse to pull into a branch that has moved on too.
+    env.update(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="pull.rebase", GIT_CONFIG_VALUE_0="false")
     return env
 
 
@@ -216,12 +220,13 @@ def run_case(case: Dict[str, object], *, git_bin: str, smallclue: Path) -> CaseR
             return CaseResult(case_id, False, "exit", f"git={proc_git.returncode} smallclue={proc_sc.returncode}")
         if compare_output:
             norm_git_out = normalize_world_text(proc_git.stdout, baseline_world)
-            norm_sc_out = normalize_world_text(proc_sc.stdout, actual_world)
+            shown = shown_by(str(smallclue))
+            norm_sc_out = normalize_world_text(proc_sc.stdout, actual_world, shown)
             ok, detail = compare_streams(norm_git_out, norm_sc_out)
             if not ok:
                 return CaseResult(case_id, False, "stdout", detail)
             norm_git_err = normalize_world_text(proc_git.stderr, baseline_world)
-            norm_sc_err = normalize_world_text(proc_sc.stderr, actual_world)
+            norm_sc_err = normalize_world_text(proc_sc.stderr, actual_world, shown)
             ok, detail = compare_streams(norm_git_err, norm_sc_err)
             if not ok:
                 return CaseResult(case_id, False, "stderr", detail)
@@ -242,12 +247,13 @@ def run_case(case: Dict[str, object], *, git_bin: str, smallclue: Path) -> CaseR
             if chk_git.returncode != chk_sc.returncode:
                 return CaseResult(case_id, False, "check-exit", f"{check_argv}: git={chk_git.returncode} actual={chk_sc.returncode}")
             norm_chk_git_out = normalize_world_text(chk_git.stdout, baseline_world)
-            norm_chk_sc_out = normalize_world_text(chk_sc.stdout, actual_world)
+            shown = shown_by(str(smallclue))  # git shows what the tool kept
+            norm_chk_sc_out = normalize_world_text(chk_sc.stdout, actual_world, shown)
             ok, detail = compare_streams(norm_chk_git_out, norm_chk_sc_out)
             if not ok:
                 return CaseResult(case_id, False, "check-stdout", f"{check_argv}\n{detail}")
             norm_chk_git_err = normalize_world_text(chk_git.stderr, baseline_world)
-            norm_chk_sc_err = normalize_world_text(chk_sc.stderr, actual_world)
+            norm_chk_sc_err = normalize_world_text(chk_sc.stderr, actual_world, shown)
             ok, detail = compare_streams(norm_chk_git_err, norm_chk_sc_err)
             if not ok:
                 return CaseResult(case_id, False, "check-stderr", f"{check_argv}\n{detail}")

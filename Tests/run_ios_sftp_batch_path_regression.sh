@@ -12,8 +12,8 @@ fi
 
 echo "Running iOS sftp batch absolute-path regression test..."
 
-TEST_SYSROOT="$(mktemp -d "${ROOT}/build/.tmp-sftp-batch-path.XXXXXX")"
-BATCH_FILE="$(mktemp "${ROOT}/build/.tmp-sftp-batch-path.cmd.XXXXXX")"
+TEST_SYSROOT="$(mktemp -d "${TMPDIR:-/tmp}/ios-sftp-batch-path.XXXXXX")"
+BATCH_FILE="${TEST_SYSROOT}/home/batch"
 cleanup() {
   rm -rf "${TEST_SYSROOT}" "${BATCH_FILE}"
 }
@@ -34,7 +34,9 @@ cat > "${BATCH_FILE}" <<EOF
 quit
 EOF
 
-OUTPUT="$("${EXSH}" -c "export PSCALI_ETC_ROOT=${TEST_SYSROOT}/etc; export HOME=${TEST_SYSROOT}/home; sftp -b ${BATCH_FILE} ${HOST}" 2>&1 || true)"
+# The app sets these before its shell starts, so the test does too.
+OUTPUT="$(PATH_TRUNCATE="${TEST_SYSROOT}" PSCALI_ETC_ROOT="${TEST_SYSROOT}/etc" HOME="${TEST_SYSROOT}/home" \
+  "${EXSH}" -c "sftp -b /home/batch ${HOST}" 2>&1 < /dev/null || true)"
 
 if [[ "${OUTPUT}" != *"Could not resolve hostname ${HOST}"* ]]; then
   echo "FAIL: expected unresolved-host error for ${HOST}" >&2

@@ -2,28 +2,42 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SMALLCLUE="${ROOT}/build/bin/smallclue"
+SMALLCLUE="${SMALLCLUE:-${ROOT}/build/bin/smallclue}"
 
 if [[ ! -x "${SMALLCLUE}" ]]; then
   echo "Missing ${SMALLCLUE}. Build with: cmake --build build --target smallclue" >&2
   exit 1
 fi
 
-if ! command -v rsync >/dev/null 2>&1; then
-  echo "Skipping: native rsync backend not available in PATH" >&2
-  exit 0
-fi
-
 echo "Running smallclue rsync regression test..."
 
-TEST_ROOT="$(mktemp -d "${ROOT}/build/.tmp-rsync-regression.XXXXXX")"
+TEST_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/rsync-regression.XXXXXX")"
 trap 'rm -rf "${TEST_ROOT}"' EXIT
 
-"${SMALLCLUE}" rsync --version >"${TEST_ROOT}/smallclue-version.out" 2>&1
-rsync --version >"${TEST_ROOT}/native-version.out" 2>&1
-if ! cmp -s "${TEST_ROOT}/smallclue-version.out" "${TEST_ROOT}/native-version.out"; then
-  echo "FAIL: smallclue rsync --version does not match native rsync --version" >&2
-  diff -u "${TEST_ROOT}/native-version.out" "${TEST_ROOT}/smallclue-version.out" >&2 || true
+# The other half of a local copy is a program of its own, except in the apps: the first rsync on the PATH. Here that is
+# the same tool, as there. (It can't do -c with GNU rsync.)
+if [[ -z "${APP_SHELL:-}" ]]; then
+  mkdir "${TEST_ROOT}/bin"
+  printf '#!/bin/sh\nexec "%s" rsync "$@"\n' "${SMALLCLUE}" > "${TEST_ROOT}/bin/rsync"
+  chmod +x "${TEST_ROOT}/bin/rsync"
+  export PATH="${TEST_ROOT}/bin:${PATH}"
+fi
+
+# sync_run N ARGUMENTS: what it says goes to runN.out, and is shown if it fails.
+sync_run() {
+  local out="${TEST_ROOT}/run$1.out" status=0
+  shift
+  "${SMALLCLUE}" rsync "$@" > "${out}" 2>&1 || status=$?
+  if [[ "${status}" != 0 ]]; then
+    echo "FAIL: rsync $* ended with ${status}" >&2
+    cat "${out}" >&2
+    exit 1
+  fi
+}
+
+version="$("${SMALLCLUE}" rsync --version 2>&1)" || true
+if [[ "${version}" != "openrsync: protocol version "* ]]; then
+  echo "FAIL: rsync --version doesn't name openrsync and its protocol: ${version}" >&2
   exit 1
 fi
 
@@ -33,7 +47,7 @@ printf "root\n" > "${TEST_ROOT}/src/root.txt"
 chmod 600 "${TEST_ROOT}/src/root.txt"
 printf "stale\n" > "${TEST_ROOT}/dst/stale.txt"
 
-"${SMALLCLUE}" rsync -av --delete "${TEST_ROOT}/src/" "${TEST_ROOT}/dst/" >"${TEST_ROOT}/run1.out" 2>&1
+sync_run 1 -av --delete "${TEST_ROOT}/src/" "${TEST_ROOT}/dst/"
 
 if [[ ! -f "${TEST_ROOT}/dst/sub/file.txt" ]]; then
   echo "FAIL: missing synced file ${TEST_ROOT}/dst/sub/file.txt" >&2
@@ -56,7 +70,7 @@ if [[ "${dst_mode}" != "600" ]]; then
 fi
 
 printf "new\n" > "${TEST_ROOT}/src/new.txt"
-"${SMALLCLUE}" rsync -avn --delete "${TEST_ROOT}/src/" "${TEST_ROOT}/dst/" >"${TEST_ROOT}/run2.out" 2>&1
+sync_run 2 -avn --delete "${TEST_ROOT}/src/" "${TEST_ROOT}/dst/"
 
 if [[ -e "${TEST_ROOT}/dst/new.txt" ]]; then
   echo "FAIL: dry-run unexpectedly created ${TEST_ROOT}/dst/new.txt" >&2
@@ -67,7 +81,7 @@ fi
 printf "source-older\n" > "${TEST_ROOT}/src/update.txt"
 sleep 1
 printf "destination-newer\n" > "${TEST_ROOT}/dst/update.txt"
-"${SMALLCLUE}" rsync -au "${TEST_ROOT}/src/update.txt" "${TEST_ROOT}/dst/update.txt" >"${TEST_ROOT}/run3.out" 2>&1
+sync_run 3 -au "${TEST_ROOT}/src/update.txt" "${TEST_ROOT}/dst/update.txt"
 if [[ "$(cat "${TEST_ROOT}/dst/update.txt")" != "destination-newer" ]]; then
   echo "FAIL: -u should have kept newer destination file" >&2
   cat "${TEST_ROOT}/run3.out" >&2 || true
@@ -77,13 +91,13 @@ fi
 printf "AAAA\n" > "${TEST_ROOT}/src/checksum.txt"
 printf "BBBB\n" > "${TEST_ROOT}/dst/checksum.txt"
 touch -r "${TEST_ROOT}/src/checksum.txt" "${TEST_ROOT}/dst/checksum.txt"
-"${SMALLCLUE}" rsync -a "${TEST_ROOT}/src/checksum.txt" "${TEST_ROOT}/dst/checksum.txt" >"${TEST_ROOT}/run4.out" 2>&1
+sync_run 4 -a "${TEST_ROOT}/src/checksum.txt" "${TEST_ROOT}/dst/checksum.txt"
 if [[ "$(cat "${TEST_ROOT}/dst/checksum.txt")" != "BBBB" ]]; then
   echo "FAIL: baseline non-checksum sync should have skipped same size+mtime file" >&2
   cat "${TEST_ROOT}/run4.out" >&2 || true
   exit 1
 fi
-"${SMALLCLUE}" rsync -ac "${TEST_ROOT}/src/checksum.txt" "${TEST_ROOT}/dst/checksum.txt" >"${TEST_ROOT}/run5.out" 2>&1
+sync_run 5 -ac "${TEST_ROOT}/src/checksum.txt" "${TEST_ROOT}/dst/checksum.txt"
 if [[ "$(cat "${TEST_ROOT}/dst/checksum.txt")" != "AAAA" ]]; then
   echo "FAIL: -c should have detected content mismatch and copied file" >&2
   cat "${TEST_ROOT}/run5.out" >&2 || true
@@ -95,11 +109,11 @@ printf "keep-one\n" > "${TEST_ROOT}/src/filter/keep.txt"
 printf "drop-one\n" > "${TEST_ROOT}/src/filter/drop.log"
 printf "keep-two\n" > "${TEST_ROOT}/src/filter/nested/keep2.txt"
 printf "drop-two\n" > "${TEST_ROOT}/src/filter/nested/drop2.log"
-"${SMALLCLUE}" rsync -av \
+sync_run 6 -av \
    --include="*/" \
    --include="*.txt" \
    --exclude="*" \
-   "${TEST_ROOT}/src/filter/" "${TEST_ROOT}/dst/filter/" >"${TEST_ROOT}/run6.out" 2>&1
+   "${TEST_ROOT}/src/filter/" "${TEST_ROOT}/dst/filter/"
 if [[ ! -f "${TEST_ROOT}/dst/filter/keep.txt" || ! -f "${TEST_ROOT}/dst/filter/nested/keep2.txt" ]]; then
   echo "FAIL: --include did not preserve expected *.txt files" >&2
   cat "${TEST_ROOT}/run6.out" >&2 || true

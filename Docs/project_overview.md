@@ -109,7 +109,7 @@ git clone --recurse-submodules https://github.com/emkey1/pscal.git
 cd pscal
 cmake -S . -B build          # add -DSDL=ON for graphics and audio
 cmake --build build -j
-python3 Tests/run_all_suites.py
+ctest --test-dir build --parallel 8 --output-on-failure
 ```
 
 ---

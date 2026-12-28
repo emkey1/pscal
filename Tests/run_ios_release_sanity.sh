@@ -18,27 +18,12 @@ echo "Running iOS/iPadOS release sanity suite..."
 
 run_step "Vproc/TTY shim unit checks" \
   bash "${TESTS_DIR}/run_ios_port_tests.sh"
-if [ "${RUN_DVTM_SANITY:-0}" = "1" ]; then
-  run_step "dvtm iOS compile sanity" \
-    bash "${TESTS_DIR}/run_ios_dvtm_sanity.sh"
-else
-  echo
-  echo "==> dvtm iOS compile sanity"
-  echo "Skipped (RUN_DVTM_SANITY=0)"
-fi
 run_step "Extended builtin inventory parity (incl. SDL/3D entries)" \
   bash "${TESTS_DIR}/run_ios_ext_builtin_sanity.sh"
 
-# RUN_INTERACTIVE_SIGNAL_TESTS=1 can be exported by callers to include PTY
-# Ctrl-C/Ctrl-Z checks during the host suite run.
-run_step "iOS-host exsh regression subset" \
+# The shell in the app's flavour with its terminal tests, ssh, sftp, scp, dvtm and the tools.
+run_step "The app's shell and tools" \
   bash "${TESTS_DIR}/run_exsh_ios_host_tests.sh"
-run_step "SFTP unresolved-host regression" \
-  bash "${TESTS_DIR}/run_ios_sftp_hostname_regression.sh"
-run_step "SSH virtual-home regression" \
-  bash "${TESTS_DIR}/run_ios_ssh_virtual_home_regression.sh"
-run_step "SCP auth-prompt liveness regression" \
-  bash "${TESTS_DIR}/run_ios_scp_authprompt_regression.sh"
 
 if [ "${RUN_IOS_PRESET_BUILDS:-0}" = "1" ]; then
   run_step "Configure ios-simulator preset" cmake --preset ios-simulator

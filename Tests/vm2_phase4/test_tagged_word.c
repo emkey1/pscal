@@ -3,11 +3,9 @@
 // Standalone unit tests for VM 2.0 Phase 4 Stage A sub-phase 4h
 // (Docs/pscal_vm2_plan.md sections 5.10.1/5.10.4/5.10.8): the actual
 // immediate/pointer tagged-word bit-packing built on top of 4a's
-// NaN-boxing foundation, plus Int64Box/LongDoubleBox for the two numeric
-// types that must stay heap-boxed. All in isolation -- nothing in the VM
-// depends on any of this yet (Value's physical layout doesn't change
-// until 4i). Built and run by Tests/run_vm2_phase4_tests.sh, alongside
-// 4a's test_obj_header.c.
+// NaN-boxing foundation, plus LongDoubleBox for the numeric type that must
+// stay heap-boxed (a 64-bit integer keeps its bits in the Value itself). Built
+// and run by Tests/run_vm2_phase4_tests.sh, alongside 4a's test_obj_header.c.
 
 #include <assert.h>
 #include <math.h>
@@ -236,40 +234,7 @@ static void test_immediate_payload_never_leaks_into_header(void) {
     printf("test_immediate_payload_never_leaks_into_header: PASS\n");
 }
 
-// ---- Int64Box / LongDoubleBox ----
-
-static void test_int64_box_lifecycle(void) {
-    Int64Box *box = pscalInt64BoxCreate(-9000000000000000000LL);
-    assert(box);
-    assert(atomic_load(&box->header.refcount) == 1);
-    assert(box->header.type == TYPE_INT64);
-    assert(box->value == -9000000000000000000LL);
-
-    pscalObjRetain(&box->header);
-    assert(atomic_load(&box->header.refcount) == 2);
-    pscalObjRelease(&box->header);
-    assert(atomic_load(&box->header.refcount) == 1);
-    pscalObjRelease(&box->header); // frees box -- do not touch it again
-
-    printf("test_int64_box_lifecycle: PASS\n");
-}
-
-static void test_int64_box_unsigned_reinterpretation(void) {
-    // TYPE_UINT64's full range shares Int64Box's one int64_t field via
-    // bit-pattern reinterpretation, exactly like the live VM's Value.i_val
-    // already does for unsigned 64-bit values today. A UINT64 value above
-    // INT64_MAX must round-trip through the shared field without loss.
-    uint64_t big = 18446744073709551615ULL; // UINT64_MAX
-    int64_t reinterpreted;
-    memcpy(&reinterpreted, &big, sizeof(reinterpreted));
-    Int64Box *box = pscalInt64BoxCreate(reinterpreted);
-    box->header.type = TYPE_UINT64; // caller-selects which of the two VarTypes this instance is
-    uint64_t back;
-    memcpy(&back, &box->value, sizeof(back));
-    assert(back == big);
-    pscalObjRelease(&box->header);
-    printf("test_int64_box_unsigned_reinterpretation: PASS\n");
-}
+// ---- LongDoubleBox ----
 
 static void test_long_double_box_lifecycle(void) {
     long double sample = 3.14159265358979323846L;
@@ -296,8 +261,6 @@ int main(void) {
     test_float_round_trip();
     test_all_kinds_pairwise_distinct();
     test_immediate_payload_never_leaks_into_header();
-    test_int64_box_lifecycle();
-    test_int64_box_unsigned_reinterpretation();
     test_long_double_box_lifecycle();
     printf("ALL VM 2.0 PHASE 4H UNIT TESTS PASSED\n");
     return 0;

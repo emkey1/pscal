@@ -61,7 +61,9 @@ lives in the auto-memory files (this file wins if they disagree).
   `-DCMAKE_BUILD_TYPE=Debug` for a debugger or a sanitizer.
 - Run frontends with `--no-cache` when testing compiler changes:
   `./build/bin/aether --no-cache prog.ae`.
-- Full sweep: `python3 Tests/run_all_suites.py` (core, library, scope). Consult
+- Full sweep: `ctest --test-dir build --parallel 8 --output-on-failure`, every suite
+  that CI runs on a host build (`python3 Tests/run_all_suites.py` runs core, library
+  and scope one after another). Consult
   the per-suite baselines before declaring regressions (memory:
   pscal-test-baseline has the itemized known failures).
 - Aether language version: `components/aether/VERSION` (YYYY-MM-DD-N). Bump

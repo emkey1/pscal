@@ -160,7 +160,9 @@ EOF
 run_adversarial_case() {
     local case_id="$1" description="$2" plugin_path="$3" expect_substring="$4"
     local out="$WORK_DIR/${case_id}.out"
-    "$PASCAL_BIN" --ext "$plugin_path" --no-cache "$trivial_pas" > "$out" 2>&1
+    # AddressSanitizer would catch the plugin's crash itself, and leave the loader an ordinary exit.
+    ASAN_OPTIONS="${ASAN_OPTIONS:+$ASAN_OPTIONS:}handle_segv=0:handle_abort=0" \
+        "$PASCAL_BIN" --ext "$plugin_path" --no-cache "$trivial_pas" > "$out" 2>&1
     local status=$?
     if [ "$status" -ne 1 ]; then
         harness_report FAIL "$case_id" "$description" \
@@ -176,9 +178,14 @@ run_adversarial_case() {
 # Case 3: corrupt/truncated shared library (not a valid Mach-O/ELF).
 corrupt_lib="$WORK_DIR/corrupt${PLUGIN_SUFFIX}"
 head -c 64 "$SQLITE_PLUGIN" > "$corrupt_lib"
+# What the system's loader says about it: macOS's names the call, Linux's the file.
+case "$(uname -s)" in
+    Darwin) loader_says="dlopen" ;;
+    *) loader_says="'$corrupt_lib': $corrupt_lib: " ;;
+esac
 run_adversarial_case "ext_plugin_corrupt_library" \
     "a truncated/corrupt shared library fails cleanly, never crashes the host" \
-    "$corrupt_lib" "dlopen"
+    "$corrupt_lib" "$loader_says"
 
 # Case 4: valid library missing the pscal_ext_register entry point.
 no_entry_lib="$WORK_DIR/no_entry${PLUGIN_SUFFIX}"

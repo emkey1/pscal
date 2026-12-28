@@ -262,11 +262,12 @@ setup scripts via `src/smallclue/fetch_dependencies.sh`. For applet coverage
 After building:
 
 ```
-./Tests/run_all_tests
+ctest --test-dir build --parallel 8 --output-on-failure
 ```
 
-The harness auto-selects a writable `TMPDIR` so it can be launched from any
-working directory.
+runs every suite, eight at a time, each with a home and a temporary folder of its
+own. `ctest --test-dir build -N` lists them and `-R rea` picks some by name.
+`./Tests/run_all_tests` runs the languages' suites one after another.
 
 - **Headless defaults**: with SDL enabled at build time, test runners default
   to dummy SDL drivers in headless/CI environments; SDL-dependent tests are
@@ -275,9 +276,9 @@ working directory.
 
   ```
   # macOS (logged-in GUI session)
-  RUN_SDL=1 SDL_VIDEODRIVER=cocoa SDL_AUDIODRIVER=coreaudio ./run_all_tests
+  RUN_SDL=1 SDL_VIDEODRIVER=cocoa SDL_AUDIODRIVER=coreaudio ./Tests/run_all_tests
   # Linux (X11)
-  RUN_SDL=1 SDL_VIDEODRIVER=x11 ./run_all_tests
+  RUN_SDL=1 SDL_VIDEODRIVER=x11 ./Tests/run_all_tests
   ```
 
 - **Network tests** are guarded for CI determinism; set `RUN_NET_TESTS=1` to

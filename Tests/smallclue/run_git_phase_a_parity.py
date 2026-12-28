@@ -12,7 +12,9 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Sequence, Tuple
+from typing import Callable, Dict, List, Sequence, Tuple
+
+from app_paths import shown_by
 
 
 @dataclass
@@ -70,14 +72,14 @@ def path_variants(path: str) -> List[str]:
     return sorted(variants, key=len, reverse=True)
 
 
-def normalize_fixture_paths(text: str, tokens: Dict[str, str]) -> str:
+def normalize_fixture_paths(text: str, tokens: Dict[str, str], shown: Callable[[str], str] = str) -> str:
     repo_root = tokens.get("REPO_ROOT")
     if not repo_root:
         return text
-    rendered = text
-    for variant in path_variants(repo_root):
-        rendered = rendered.replace(variant, repo_root)
-    return rendered
+    rendered = shown(text)
+    for variant in sorted({shown(variant) for variant in path_variants(repo_root)}, key=len, reverse=True):
+        rendered = rendered.replace(variant, "{REPO_ROOT}")
+    return rendered.replace("{REPO_ROOT}", repo_root)
 
 
 def compare_text(expected: str, actual: str, mode: str) -> Tuple[bool, str]:
@@ -167,8 +169,9 @@ def run_case(
         return TestResult(test_id, False, "bad-manifest", "missing smallclue_argv")
 
     actual = run_cmd([str(smallclue_bin), *smallclue_argv], repo_root)
-    actual_stdout = normalize_fixture_paths(actual.stdout, tokens)
-    actual_stderr = normalize_fixture_paths(actual.stderr, tokens)
+    shown = shown_by(str(smallclue_bin))
+    actual_stdout = normalize_fixture_paths(actual.stdout, tokens, shown)
+    actual_stderr = normalize_fixture_paths(actual.stderr, tokens, shown)
 
     if exit_mode == "exact" and actual.returncode != expected_exit:
         return TestResult(

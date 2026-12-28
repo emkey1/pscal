@@ -12,7 +12,7 @@ fi
 
 echo "Running iOS sftp hostname regression test..."
 
-TEST_SYSROOT="$(mktemp -d "${ROOT}/build/.tmp-sftp-hostname.XXXXXX")"
+TEST_SYSROOT="$(mktemp -d "${TMPDIR:-/tmp}/ios-sftp-hostname.XXXXXX")"
 cleanup() {
   rm -rf "${TEST_SYSROOT}"
 }
@@ -30,7 +30,9 @@ cat > "${TEST_SYSROOT}/home/.ssh/config" <<EOF
 # Intentionally empty: keep test isolated from host SSH config.
 EOF
 
-OUTPUT="$("${EXSH}" -c "export PSCALI_ETC_ROOT=${TEST_SYSROOT}/etc; export HOME=${TEST_SYSROOT}/home; sftp ${HOST}" 2>&1 || true)"
+# The app sets these before its shell starts, so the test does too.
+OUTPUT="$(PATH_TRUNCATE="${TEST_SYSROOT}" PSCALI_ETC_ROOT="${TEST_SYSROOT}/etc" HOME="${TEST_SYSROOT}/home" \
+  "${EXSH}" -c "sftp ${HOST}" 2>&1 < /dev/null || true)"
 
 if [[ "${OUTPUT}" != *"Could not resolve hostname ${HOST}"* ]]; then
   echo "FAIL: expected unresolved-host error for ${HOST}" >&2

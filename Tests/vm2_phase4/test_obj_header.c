@@ -130,36 +130,29 @@ static void test_nanbox_ordinary_doubles(void) {
     printf("test_nanbox_ordinary_doubles: PASS\n");
 }
 
-static void test_nanbox_canonicalizes_colliding_nan(void) {
-    // 0.0/0.0 reliably produces the canonical quiet-NaN bit pattern on
-    // every targeted platform (x86_64/ARM64 IEEE-754 hardware): sign=0,
-    // exponent=0x7FF, top mantissa bit=1 -- exactly PSCAL_NANBOX_HEADER.
-    // This is the collision the canonicalization step exists to prevent.
-    volatile double zero = 0.0;
-    double colliding_nan = zero / zero;
-    assert(isnan(colliding_nan));
-
-    uint64_t raw_bits;
-    memcpy(&raw_bits, &colliding_nan, sizeof(raw_bits));
-    if (!pscalWordIsNanBoxTag(raw_bits)) {
-        fprintf(stderr,
-                "test assumption violated: 0.0/0.0 didn't produce the expected "
-                "canonical QNaN bit pattern on this platform -- re-derive this "
-                "test's premise before trusting the rest of the check\n");
-        abort();
-    }
-
-    uint64_t boxed = pscalBoxDouble(colliding_nan);
+static void assert_boxed_nan_is_no_tag(const char* what, double nan_value) {
+    assert(isnan(nan_value));
+    uint64_t boxed = pscalBoxDouble(nan_value);
     if (pscalWordIsNanBoxTag(boxed)) {
-        fprintf(stderr,
-                "pscalBoxDouble failed to move a colliding NaN out of the "
-                "reserved tag region -- this is the exact corruption bug "
-                "the canonicalization step exists to prevent\n");
+        fprintf(stderr, "pscalBoxDouble left %s in the reserved tag region: it would be read as a tagged value\n", what);
         abort();
     }
+    assert(isnan(pscalUnboxDouble(boxed)));
+}
 
-    double back = pscalUnboxDouble(boxed);
-    assert(isnan(back));
+static void test_nanbox_canonicalizes_colliding_nan(void) {
+    // Sign 0, exponent 0x7FF, top mantissa bit 1: exactly PSCAL_NANBOX_HEADER.
+    // This is the collision the canonicalization step exists to prevent.
+    const uint64_t colliding_bits = 0x7FF8000000000000ULL;
+    assert(pscalWordIsNanBoxTag(colliding_bits));
+    double colliding_nan;
+    memcpy(&colliding_nan, &colliding_bits, sizeof(colliding_nan));
+    assert_boxed_nan_is_no_tag("the colliding NaN", colliding_nan);
+
+    // What this machine makes of 0.0/0.0: ARM64 gives that pattern, x86_64 the
+    // same with the sign bit set, which is outside the region to begin with.
+    volatile double zero = 0.0;
+    assert_boxed_nan_is_no_tag("0.0/0.0", zero / zero);
 
     printf("test_nanbox_canonicalizes_colliding_nan: PASS\n");
 }

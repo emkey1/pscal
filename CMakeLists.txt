@@ -225,12 +225,6 @@ if(CMAKE_C_COMPILER_ID MATCHES "Clang")
     add_compile_options(-Wno-unreachable-code-generic-assoc)
 endif()
 
-# VM 2.0 Phase 0 accessor-sweep lint: poison raw Value payload field names in
-# pscal-core sources (frontends are out of scope for the sweep). Opt-in; see
-# pscal-core src/core/utils.h.
-option(PSCAL_VALUE_ACCESS_LINT
-    "Forbid raw Value payload field access in pscal-core outside its representation layer" OFF)
-
 # VM 2.0 Phase 2a (plan Docs/pscal_vm2_plan.md §5.6, goal G2): mprotect(PROT_READ)
 # a chunk's CODE buffer once it's prepared for execution, so any code path
 # that still tries to write into it crashes loudly instead of silently
@@ -2197,10 +2191,6 @@ if(PSCAL_VM_CODE_PROTECT)
     target_compile_definitions(pscal_core_static PRIVATE PSCAL_VM_CODE_PROTECT)
     message(STATUS "pscal-core: VM CODE-section mprotect ENABLED")
 endif()
-if(PSCAL_VALUE_ACCESS_LINT)
-    target_compile_definitions(pscal_core_static PRIVATE PSCAL_VALUE_ACCESS_LINT)
-    message(STATUS "pscal-core: Value access lint ENABLED")
-endif()
 if(NOT PSCAL_ENABLE_EXT_PLUGINS)
     target_compile_definitions(pscal_core_static PRIVATE PSCAL_EXT_PLUGINS_DISABLED)
     message(STATUS "pscal-core: dlopen plugin loading DISABLED at build time")
@@ -3234,23 +3224,86 @@ set(_pscal_install_root_destination [==[${PSCAL_INSTALL_ROOT_DESTINATION}]==])")
 endif()
 
 if(NOT PSCAL_PLATFORM_IOS)
-    add_test(NAME pascal_tests COMMAND bash ${CMAKE_SOURCE_DIR}/Tests/run_pascal_tests.sh)
-    add_test(NAME clike_tests COMMAND bash ${CMAKE_SOURCE_DIR}/Tests/run_clike_tests.sh)
-    add_test(NAME rea_tests COMMAND bash ${CMAKE_SOURCE_DIR}/Tests/run_rea_tests.sh)
-    add_test(NAME aether_tests COMMAND bash ${CMAKE_SOURCE_DIR}/Tests/run_aether_tests.sh)
-    add_test(NAME pscalvm_frontend_tests COMMAND bash ${CMAKE_SOURCE_DIR}/Tests/run_pscalvm_frontend_tests.sh)
-    set_tests_properties(rea_tests PROPERTIES ENVIRONMENT "REA_SKIP_TESTS=constructor_init field_access_assign field_access_read method_this_assign new_alloc new_assign_ptr")
-    add_test(NAME explore_tests COMMAND bash ${CMAKE_SOURCE_DIR}/Tests/run_explore_tests.sh)
-    add_test(NAME json2bc_tests COMMAND bash ${CMAKE_SOURCE_DIR}/Tests/run_json2bc_tests.sh)
-    add_test(NAME cache_tests COMMAND bash ${CMAKE_SOURCE_DIR}/Tests/run_cache_tests.sh)
-    add_test(NAME vm_fx_policy COMMAND bash ${CMAKE_SOURCE_DIR}/Tests/vm_fx_policy/run.sh)
-    add_test(NAME terminal_input COMMAND python3 ${CMAKE_SOURCE_DIR}/Tests/terminal_input/run.py)
-    add_test(NAME terminal_keys COMMAND python3 ${CMAKE_SOURCE_DIR}/components/exsh/tests/exsh_interactive_test_harness.py --executable $<TARGET_FILE:exsh> --only interactive_keys)
-    add_test(NAME robustness COMMAND python3 ${CMAKE_SOURCE_DIR}/Tests/robustness/run.py --patience 3)
-    add_test(NAME http_tls COMMAND python3 ${CMAKE_SOURCE_DIR}/Tests/http_tls/run.py)
-    set_tests_properties(http_tls PROPERTIES SKIP_RETURN_CODE 77)
-    add_test(NAME landscape_gl_context COMMAND bash ${CMAKE_SOURCE_DIR}/Tests/run_landscape_gl_context_test.sh)
-    set_tests_properties(landscape_gl_context PROPERTIES SKIP_RETURN_CODE 77)
+    # Every suite that needs no more than the host's build. `ctest --parallel N` runs them side by side: each has a
+    # home and a temporary folder of its own. Exit status 77 means that the suite has nothing to test here.
+    set(PSCAL_SUITE_TIMEOUT 1500 CACHE STRING "Seconds that ctest gives each suite; more for a slow build")
+    function(pscal_add_suite name)
+        add_test(NAME ${name} COMMAND bash ${CMAKE_SOURCE_DIR}/Tests/tools/in_own_home.sh ${ARGN}
+            WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+        set_tests_properties(${name} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT ${PSCAL_SUITE_TIMEOUT})
+    endfunction()
+    set(_tests ${CMAKE_SOURCE_DIR}/Tests)
+
+    # The front ends' own suites.
+    pscal_add_suite(pascal_tests bash ${_tests}/run_pascal_tests.sh)
+    pscal_add_suite(clike_tests bash ${_tests}/run_clike_tests.sh)
+    pscal_add_suite(rea_tests bash ${_tests}/run_rea_tests.sh)
+    pscal_add_suite(aether_tests bash ${_tests}/run_aether_tests.sh)
+    pscal_add_suite(exsh_tests bash ${_tests}/run_exsh_tests.sh --jobs 4)
+    pscal_add_suite(exsh_env_snapshot bash ${_tests}/run_exsh_env_snapshot_tests.sh)
+    foreach(_lang clike pascal rea)
+        pscal_add_suite(lib_${_lang} python3 ${_tests}/libs/${_lang}/run_tests.py)
+    endforeach()
+    foreach(_lang clike exsh pascal rea)
+        pscal_add_suite(scope_${_lang} python3 ${_tests}/scope_verify/${_lang}/${_lang}_scope_test_harness.py
+            --manifest ${_tests}/scope_verify/${_lang}/tests/manifest.json)
+    endforeach()
+
+    # The VM, the bytecode's files and the tools that read and write them.
+    pscal_add_suite(pscalvm_frontend_tests bash ${_tests}/run_pscalvm_frontend_tests.sh)
+    pscal_add_suite(explore_tests bash ${_tests}/run_explore_tests.sh)
+    pscal_add_suite(json2bc_tests bash ${_tests}/run_json2bc_tests.sh)
+    pscal_add_suite(pscalasm_tests bash ${_tests}/run_pscalasm_tests.sh)
+    pscal_add_suite(tiny_tests bash ${_tests}/run_tiny_tests.sh)
+    pscal_add_suite(cache_tests bash ${_tests}/run_cache_tests.sh)
+    pscal_add_suite(native_cache python3 ${_tests}/native_cache/run.py)
+    pscal_add_suite(vm2_phase4 bash ${_tests}/run_vm2_phase4_tests.sh)
+    pscal_add_suite(vm_fx_policy bash ${_tests}/vm_fx_policy/run.sh)
+    pscal_add_suite(vm_verify_corpus bash ${_tests}/vm_verify_corpus/run.sh)
+    pscal_add_suite(vm_thread_stress bash ${_tests}/vm_thread_stress/run.sh)
+    pscal_add_suite(vm_stack_growth bash ${_tests}/vm_stack_growth_stress/run.sh)
+    pscal_add_suite(vm_ext_plugin bash ${_tests}/vm_ext_plugin/run.sh)
+    pscal_add_suite(robustness python3 ${_tests}/robustness/run.py --patience 3 --jobs 4)
+    pscal_add_suite(http_tls python3 ${_tests}/http_tls/run.py)
+    pscal_add_suite(landscape_gl_context bash ${_tests}/run_landscape_gl_context_test.sh)
+
+    # The terminal: read in the languages, and the shell on one. With arguments, exsh_tests leaves the latter out.
+    pscal_add_suite(terminal_input python3 ${_tests}/terminal_input/run.py)
+    pscal_add_suite(exsh_terminal python3 ${CMAKE_SOURCE_DIR}/components/exsh/tests/exsh_interactive_test_harness.py
+        --executable $<TARGET_FILE:exsh> --jobs 4)
+
+    # The example programs.
+    pscal_add_suite(examples_run python3 ${_tests}/examples/run_examples.py)
+    pscal_add_suite(examples_discovery bash ${_tests}/examples/test_compile_all_examples_discovery.sh)
+    set(_examples_lib_clike CLIKE_LIB_DIR=${CMAKE_SOURCE_DIR}/components/clike/examples)
+    set(_examples_lib_pascal PASCAL_LIB_DIR=${CMAKE_SOURCE_DIR}/lib/pascal)
+    set(_examples_lib_rea REA_LIB_DIR=${CMAKE_SOURCE_DIR}/lib/rea PASCAL_LIB_DIR=${CMAKE_SOURCE_DIR}/lib/pascal)
+    foreach(_lang clike exsh pascal rea)
+        pscal_add_suite(examples_compile_${_lang} env SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy
+            ${_examples_lib_${_lang}}
+            python3 ${_tests}/examples/compile_all_examples.py --languages ${_lang} --fail-on-empty)
+    endforeach()
+
+    # The tools (ls, git, rsync and so on): what they say about themselves, and where they are one program, what they do.
+    pscal_add_suite(tools_help python3 ${_tests}/smallclue/test_help_coverage.py)
+    if(APPLE)
+        foreach(_suite clone_regressions phase_a_parity mutation_parity remote_parity)
+            pscal_add_suite(tools_git_${_suite} python3 ${_tests}/smallclue/run_git_${_suite}.py
+                --smallclue $<TARGET_FILE:smallclue>)
+        endforeach()
+        pscal_add_suite(tools_rsync env SMALLCLUE=$<TARGET_FILE:smallclue>
+            bash ${_tests}/run_smallclue_rsync_regression.sh)
+        pscal_add_suite(tools_scp env SMALLCLUE=$<TARGET_FILE:smallclue> bash ${_tests}/run_scp_recursive_regression.sh)
+    endif()
+
+    # The files that .github/workflows names.
+    pscal_add_suite(workflow_paths python3 ${_tests}/tools/verify_workflow_paths.py)
+
+    # These run several programs at a time themselves.
+    set_tests_properties(exsh_tests robustness native_cache PROPERTIES PROCESSORS 4)
+    # The long ones first, or the last of them runs alone at the end.
+    set_tests_properties(exsh_tests PROPERTIES COST 100)
+    set_tests_properties(aether_tests pascal_tests clike_tests exsh_terminal robustness PROPERTIES COST 50)
 endif()
 
 # ---- AST JSON to Bytecode tool ----

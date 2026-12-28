@@ -183,9 +183,11 @@ highest-risk item, and everything before it shrinks its blast radius.
    C11 `_Generic`-pinned to `Value`, so applying one to a Symbol/AST/Token
    is a compile error.  Verified per slice by -O2 object-code
    byte-comparison, the full suites, and zero-diff `vm_diff_harness` runs.
-   Regression guard: configure with `-DPSCAL_VALUE_ACCESS_LINT=ON` to
-   `#pragma GCC poison` the raw payload field names outside the
-   representation layer (core/utils.c, core/cache.c stay raw by design).
+   Regression guard until Phase 4: `-DPSCAL_VALUE_ACCESS_LINT=ON` made the
+   raw payload field names an error (`#pragma GCC poison`) outside the
+   representation layer (core/utils.c, core/cache.c). The option went on
+   2026-12-28: since the representation swap a `Value` has none of those
+   fields, so the compiler refuses them without it.
    **Metadata follow-up done (2026-07-04):** the array/string/file/pointer
    metadata fields (`lower_bound(s)`, `upper_bound(s)`, `dimensions`,
    `element_type(_def)`, `array_is_packed/_dynamic`, `array_refcount`,

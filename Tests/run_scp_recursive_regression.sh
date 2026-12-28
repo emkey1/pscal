@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SMALLCLUE="${ROOT}/build/bin/smallclue"
+SMALLCLUE="${SMALLCLUE:-${ROOT}/build/bin/smallclue}"
 
 if [ ! -x "${SMALLCLUE}" ]; then
   echo "Missing ${SMALLCLUE}. Build with: cmake --build build --target smallclue" >&2
@@ -11,7 +11,7 @@ fi
 
 echo "Running scp recursive absolute-path regression test..."
 
-TEST_ROOT="$(mktemp -d "${ROOT}/build/.tmp-scp-recursive.XXXXXX")"
+TEST_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/scp-recursive.XXXXXX")"
 cleanup() {
   rm -rf "${TEST_ROOT}"
 }

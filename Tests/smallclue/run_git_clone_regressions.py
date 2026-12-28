@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Sequence
 
+from app_paths import shown_by
+
 
 @dataclass
 class CmdResult:
@@ -77,7 +79,7 @@ def case_clone_scp_implicit_dest(smallclue: Path) -> None:
         result = run_cmd([str(smallclue), "git", "clone", "user@host:repo.git"], cwd=root, env=build_env())
         if result.returncode == 0:
             raise RuntimeError("clone unexpectedly succeeded for synthetic SCP-style source")
-        expected = f"Cloning into '{root / 'repo'}'..."
+        expected = shown_by(str(smallclue))(f"Cloning into '{root / 'repo'}'...")
         actual = first_stderr_line(result.stderr)
         if actual != expected:
             raise RuntimeError(f"implicit clone destination mismatch\nexpected: {expected}\nactual:   {actual}")
@@ -94,6 +96,59 @@ def commit_file(repo: Path, git_bin: str, env: dict[str, str], rel_path: str, te
     target.write_text(text, encoding="utf-8")
     ensure_ok(run_cmd([git_bin, "add", rel_path], cwd=repo, env=env), f"add {rel_path}")
     ensure_ok(run_cmd([git_bin, "commit", "-q", "-m", message], cwd=repo, env=env), f"commit {message}")
+
+
+def case_remotes_by_relative_name(smallclue: Path, git_bin: str) -> None:
+    """A repository is found by a name without a slash, by -C's folder, and from below the top of the work tree."""
+    env = build_env()
+    with tempfile.TemporaryDirectory(prefix="pscal_git_relative_") as td:
+        root = Path(td).resolve()
+        shown = shown_by(str(smallclue))
+        work = root / "work"
+        init_repo(work, git_bin, env)
+        commit_file(work, git_bin, env, "one.txt", "one\n", "one")
+        ensure_ok(run_cmd([git_bin, "clone", "-q", "--bare", "work", "remote.git"], cwd=root, env=env), "bare clone")
+        (root / "folder").mkdir()
+        (work / "below").mkdir()
+
+        for copy, argv, cwd in (
+            ("copy1", ["clone", "remote.git", "copy1"], root),
+            ("folder/copy2", ["-C", "folder", "clone", "../remote.git", "copy2"], root),
+            ("folder/copy3", ["clone", "../remote.git", "copy3"], root / "folder"),
+        ):
+            ensure_ok(run_cmd([str(smallclue), "git", *argv], cwd=cwd, env=env), " ".join(argv))
+            if (root / copy / "one.txt").read_text() != "one\n":
+                raise RuntimeError(f"{' '.join(argv)} left no one.txt")
+            kept = run_cmd([git_bin, "config", "remote.origin.url"], cwd=root / copy, env=env).stdout.strip()
+            if os.path.normpath(kept) != shown(str(root / "remote.git")):
+                raise RuntimeError(f"{' '.join(argv)} keeps {kept!r} for its origin")
+            ensure_ok(run_cmd([str(smallclue), "git", "fetch"], cwd=root / copy, env=env), f"fetch in {copy}")
+
+        below = work / "below"
+        ensure_ok(run_cmd([str(smallclue), "git", "remote", "add", "near", "../remote.git"], cwd=below, env=env), "add")
+        kept = run_cmd([git_bin, "config", "remote.near.url"], cwd=work, env=env).stdout.strip()
+        if kept != "../remote.git":
+            raise RuntimeError(f"remote add keeps {kept!r}, not what was typed")
+        ensure_ok(run_cmd([str(smallclue), "git", "fetch", "near"], cwd=below, env=env), "fetch from below the top")
+        for argv in (["set-url", "--add", "near", "../other.git"], ["set-url", "--delete", "near", "../other.git"],
+                     ["set-url", "near", "../remote.git/", "../remote.git"]):
+            ensure_ok(run_cmd([str(smallclue), "git", "remote", *argv], cwd=below, env=env), " ".join(argv))
+        kept = run_cmd([git_bin, "config", "--get-all", "remote.near.url"], cwd=work, env=env).stdout.split()
+        if kept != ["../remote.git/"]:
+            raise RuntimeError(f"set-url leaves {kept}")
+
+
+def case_address_with_any_user(smallclue: Path) -> None:
+    """[user@]host:path is an address whoever the user is, and not a file."""
+    with tempfile.TemporaryDirectory(prefix="pscal_git_address_") as td:
+        said = {}
+        for address in ("git@host.invalid:some/repo.git", "me@host.invalid:some/repo.git", "host.invalid:some/repo.git"):
+            result = run_cmd([str(smallclue), "git", "ls-remote", address], cwd=Path(td), env=build_env())
+            if result.returncode == 0:
+                raise RuntimeError(f"ls-remote {address} succeeded")
+            said[address] = first_stderr_line(result.stderr)
+        if len(set(said.values())) != 1:
+            raise RuntimeError(f"not all are taken for addresses: {said}")
 
 
 def case_clone_recurse_submodules_pathspec(smallclue: Path, git_bin: str) -> None:
@@ -244,6 +299,8 @@ def main() -> int:
 
     cases = [
         ("clone_scp_implicit_dest", lambda: case_clone_scp_implicit_dest(smallclue)),
+        ("remotes_by_relative_name", lambda: case_remotes_by_relative_name(smallclue, args.git_bin)),
+        ("address_with_any_user", lambda: case_address_with_any_user(smallclue)),
         ("clone_recurse_submodules_pathspec", lambda: case_clone_recurse_submodules_pathspec(smallclue, args.git_bin)),
         ("clone_recurse_nested_submodule_pathspec", lambda: case_clone_recurse_nested_submodule_pathspec(smallclue, args.git_bin)),
     ]

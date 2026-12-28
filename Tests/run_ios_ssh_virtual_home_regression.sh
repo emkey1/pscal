@@ -11,7 +11,7 @@ fi
 
 echo "Running iOS ssh virtual-home regression test..."
 
-TEST_ROOT="$(mktemp -d "${ROOT}/build/.tmp-ssh-virtual-home.XXXXXX")"
+TEST_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/ios-ssh-virtual-home.XXXXXX")"
 cleanup() {
   rm -rf "${TEST_ROOT}"
 }
