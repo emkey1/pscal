@@ -4,6 +4,8 @@
  * by the environment:
  *   HELD_THREADS_LOCKS=TOOL:N  the threads of that tool are also held where they go to take a lock, one time in N
  *   HELD_THREADS_START=MS      every thread begins so many milliseconds late
+ *   HELD_THREADS_BEGIN=N:MS    each of the first N locks that a thread takes comes so many milliseconds late, which
+ *                              draws out all that it does while it begins
  *   HELD_THREADS_CANCEL=MS     every pthread_cancel takes so many milliseconds before it does anything
  *   HELD_THREADS_NAPS=N        usleep and nanosleep last N times as long. On a Mac's slow cores it is three times.
  *   HELD_THREADS_ENDED=FILE    the use of a thread that has ended goes to that file, with the calls that led there, and
@@ -41,6 +43,9 @@ int main(int argc, char **argv) {
 #else
 
 static uint32_t start_ms;
+static uint32_t begin_locks;
+static uint32_t begin_ms;
+static __thread uint32_t begin_locks_left;
 static uint32_t cancel_ms;
 static uint32_t naps_times;
 
@@ -180,12 +185,26 @@ static int heldDetach(pthread_t thread) {
     return pthread_detach(thread);
 }
 
+/* A join that is cancelled leaves the thread for another one. */
+static void knownNotJoined(void *thread) {
+    pthread_mutex_lock(&known_lock);
+    Known *at = knownFind((pthread_t)thread);
+    if (at) {
+        at->detached = false;
+    }
+    pthread_mutex_unlock(&known_lock);
+}
+
 static int heldJoin(pthread_t thread, void **value) {
     if (knownEnded(thread, "pthread_join")) {
         return ESRCH;
     }
     knownDetached(thread);
-    return pthread_join(thread, value);
+    int rc;
+    pthread_cleanup_push(knownNotJoined, thread);
+    rc = pthread_join(thread, value);
+    pthread_cleanup_pop(0);
+    return rc;
 }
 
 /* ---- threads that begin late ---- */
@@ -203,6 +222,7 @@ static void *heldThread(void *arg) {
     }
     holdFor(start_ms);
     hold(6);
+    begin_locks_left = begin_locks;
     return start.routine(start.arg);
 }
 
@@ -237,6 +257,10 @@ static char locks_of[32];
 static uint32_t locks_one_in;
 
 static int heldLock(pthread_mutex_t *lock) {
+    if (begin_locks_left > 0) {
+        begin_locks_left--;
+        holdFor(begin_ms);
+    }
     char name[64] = "";
     if (locks_one_in != 0 && pthread_getname_np(pthread_self(), name, sizeof(name)) == 0 &&
         strncmp(name, locks_of, strlen(locks_of)) == 0) {
@@ -289,6 +313,10 @@ __attribute__((constructor)) static void loaded(void) {
     }
     const char *ms = getenv("HELD_THREADS_START");
     start_ms = ms ? (uint32_t)atoi(ms) : 0;
+    const char *begin = getenv("HELD_THREADS_BEGIN");
+    if (begin) {
+        sscanf(begin, "%u:%u", &begin_locks, &begin_ms);
+    }
     ms = getenv("HELD_THREADS_CANCEL");
     cancel_ms = ms ? (uint32_t)atoi(ms) : 0;
     const char *times = getenv("HELD_THREADS_NAPS");

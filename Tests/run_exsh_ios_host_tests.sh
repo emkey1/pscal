@@ -21,15 +21,17 @@ cmake -S "${ROOT}" -B "${BUILD_DIR}" \
 # Build the exsh binary that exercises the vproc path.
 cmake --build "${BUILD_DIR}" --target exsh
 
-# IOS_HOST_TEST_HELD=1: with threads held up now and then, as on a busy machine. That finds races a quick one never shows.
+# The same shell with threads held up now and then, as on a busy machine. That finds races a quick one never shows.
+# IOS_HOST_TEST_HELD=1: for every step. Otherwise only for the steps that ask for it.
+HELD="${BUILD_DIR}/held"
+mkdir -p "${HELD}"
+cc -dynamiclib -o "${HELD}/held.dylib" "${ROOT}/Tests/ios_vproc/held_threads.c"
+cc -DLIBRARY="\"${HELD}/held.dylib\"" -DPROGRAM="\"${EXE}\"" -o "${HELD}/exsh" "${ROOT}/Tests/ios_vproc/held_threads.c"
+rm -f "${HELD}/loaded"
+HELD_THREADS_LOADED="${HELD}/loaded" "${HELD}/exsh" -c :
+[ -e "${HELD}/loaded" ] || { echo "the library that holds the threads up was not loaded"; exit 1; }
 if [ "${IOS_HOST_TEST_HELD:-0}" = 1 ]; then
-  HELD="${BUILD_DIR}/held"
-  mkdir -p "${HELD}"
-  cc -dynamiclib -o "${HELD}/held.dylib" "${ROOT}/Tests/ios_vproc/held_threads.c"
-  cc -DLIBRARY="\"${HELD}/held.dylib\"" -DPROGRAM="\"${EXE}\"" -o "${HELD}/exsh" "${ROOT}/Tests/ios_vproc/held_threads.c"
   EXE="${HELD}/exsh"
-  HELD_THREADS_LOADED="${HELD}/loaded" "${EXE}" -c :
-  [ -e "${HELD}/loaded" ] || { echo "the library that holds the threads up was not loaded"; exit 1; }
 fi
 
 # The steps below run $IOS_HOST_TEST_JOBS at a time. What a step prints is shown when it ends, and one that fails does
@@ -124,6 +126,9 @@ corpus bash_parity_stage_word_fails
 corpus bash_parity_job_words
 corpus trap_chld_children
 corpus bash_parity_wait_killed
+corpus bash_parity_wait_stopped_job
+corpus bash_parity_kill_by_number
+corpus bash_parity_ignored_stops
 corpus bash_parity_substitution_beside_job
 corpus bash_parity_wait_every_job
 corpus bash_parity_syntax_error
@@ -302,6 +307,9 @@ step bash "${ROOT}/Tests/run_ios_root_regression.sh" "${EXE}"
 for part in 1 2 3 4; do
   step env RUN_VPROC_TESTS=1 python3 "${INTERACTIVE_HARNESS}" --executable "${EXE}" --part "${part}/4"
 done
+# With threads that take their time to begin, as each of the first locks they take comes a millisecond late.
+step env RUN_VPROC_TESTS=1 HELD_THREADS_BEGIN=300:1 \
+  python3 "${INTERACTIVE_HARNESS}" --executable "${HELD}/exsh" --only interactive_terminal_stays
 
 # ssh, sftp and scp as far as they go without a server, and dvtm built for a device.
 step bash "${ROOT}/Tests/run_ios_ssh_virtual_home_regression.sh"

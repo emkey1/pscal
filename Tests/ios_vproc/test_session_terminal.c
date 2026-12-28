@@ -1011,6 +1011,51 @@ static void case_background_read_of_the_session_terminal(void) {
     assert(errno == EIO);
 }
 
+static int g_job_sid = 0;
+static int g_job_pgid = 0;
+static int g_child_stops = 0;
+
+/* The third time the job gets the terminal as well. */
+static void continue_the_job(int sig) {
+    (void)sig;
+    if (++g_child_stops == 3) {
+        assert(vprocSetForegroundPgid(g_job_sid, g_job_pgid) == 0);
+    }
+    assert(vprocKillShim(-g_job_pgid, SIGCONT) == 0);
+}
+
+/* A stop in the middle of a call is no end of it, as on Linux, however soon the job is continued. Here that is before
+ * the job has looked whether it is stopped: a child stops with it, and the handler for that continues them both. */
+static void case_call_outlives_a_stop_undone_at_once(void) {
+    terminal t;
+    terminal_open_as_job(&t, false);
+    g_job_sid = t.session->shell_pid;
+    g_job_pgid = vprocPid(t.vp);
+    VProc *child = vprocCreate(NULL);
+    assert(child);
+    vprocSetParent(vprocPid(child), g_job_pgid);
+    assert(vprocSetSid(vprocPid(child), g_job_sid) == 0);
+    assert(vprocSetPgid(vprocPid(child), g_job_pgid) == 0);
+    struct sigaction action = {.sa_handler = continue_the_job, .sa_flags = SA_RESTART};
+    assert(vprocSigactionShim(SIGCHLD, &action, NULL) == 0);
+    struct termios_ modes;
+    assert(vprocIoctlShim(STDIN_FILENO, TCGETS_, &modes) == 0);
+    assert(vprocIoctlShim(STDIN_FILENO, TCSETS_, &modes) == 0);
+    assert(g_child_stops >= 3);
+}
+
+/* One that can't be stopped is told so. It would send itself the signal for ever. */
+static void case_call_of_one_that_cannot_stop(void) {
+    terminal t;
+    terminal_open_as_job(&t, false);
+    struct termios_ modes;
+    assert(vprocIoctlShim(STDIN_FILENO, TCGETS_, &modes) == 0);
+    vprocSetStopUnsupported(vprocPid(t.vp), true);
+    errno = 0;
+    assert(vprocIoctlShim(STDIN_FILENO, TCSETS_, &modes) == -1);
+    assert(errno == EINTR);
+}
+
 /* --- the foreground group has one record --- */
 
 typedef struct {
@@ -1195,6 +1240,8 @@ int main(void) {
         CASE(case_reader_is_not_a_background_process),
         CASE(case_reader_is_not_refused_as_one),
         CASE(case_background_read_of_the_session_terminal),
+        CASE(case_call_outlives_a_stop_undone_at_once),
+        CASE(case_call_of_one_that_cannot_stop),
         CASE(case_foreground_handoff_reaches_the_terminal),
         CASE(case_shell_claims_a_terminal_nobody_took),
         CASE(case_keys_typed_before_the_session_is_up),
