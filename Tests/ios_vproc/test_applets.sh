@@ -189,5 +189,26 @@ exit 0' '1 2 3 4 5 6 7 8
 1 2 3 4 5 6 7 8 none
 1 '
 
+# An update of the app moves the folder it lies in. A repository that is the remote of another was kept by that
+# folder's name, and could not be fetched from after the update.
+n=$((n + 1))
+mkdir -p "$BASE/installed/tmp"
+in_installed() {
+    local T="$BASE/$1"
+    PATH_TRUNCATE="$T" HOME="$T" TMPDIR="$T" /usr/bin/perl "$HERE/within.pl" 20 "$EXE" --no-cache -c "$2" 2>&1 < /dev/null
+}
+said=$(in_installed installed 'cd /tmp && git init --bare far.git && git init work && cd work && git config user.name me &&
+git config user.email me@example.com && echo one > one && git add one && git commit -m one &&
+git remote add typed /tmp/far.git && git push typed HEAD:refs/heads/main && cd .. && git clone /tmp/far.git copy')
+mv "$BASE/installed" "$BASE/updated"
+got=$(in_installed updated 'cd /tmp/work && git fetch typed && git remote get-url typed && cd ../copy && git fetch && git remote get-url origin')
+if [ "$got" = "/tmp/far.git
+/tmp/far.git" ]; then
+    echo "ok git_remote_after_an_update"
+else
+    printf 'FAIL git_remote_after_an_update: before: %s\nafter: %s\n' "$said" "$got"
+    fails=$((fails + 1))
+fi
+
 echo "applets: $n cases, $fails failed"
 [ "$fails" -eq 0 ]

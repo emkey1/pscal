@@ -262,11 +262,12 @@ t.sh: line 2: fork: Too many open files
 after 254
 bottom' 60
 
+# The first command stays: with one that ends, the others end and give their files back while it still starts them.
 start few_files_long_pipeline '
 p=cat
 i=0
 while [ $i -lt 300 ]; do p="$p | cat"; i=$((i+1)); done
-( eval "echo through | $p" ) > out.txt 2>&1
+( eval "sleep 50 | $p" ) > out.txt 2>&1
 echo "after $?"
 sort -u out.txt
 exit 0' 'after 254
