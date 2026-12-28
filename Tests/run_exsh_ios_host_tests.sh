@@ -21,6 +21,17 @@ cmake -S "${ROOT}" -B "${BUILD_DIR}" \
 # Build the exsh binary that exercises the vproc path.
 cmake --build "${BUILD_DIR}" --target exsh
 
+# IOS_HOST_TEST_HELD=1: with threads held up now and then, as on a busy machine. That finds races a quick one never shows.
+if [ "${IOS_HOST_TEST_HELD:-0}" = 1 ]; then
+  HELD="${BUILD_DIR}/held"
+  mkdir -p "${HELD}"
+  cc -dynamiclib -o "${HELD}/held.dylib" "${ROOT}/Tests/ios_vproc/held_threads.c"
+  cc -DLIBRARY="\"${HELD}/held.dylib\"" -DPROGRAM="\"${EXE}\"" -o "${HELD}/exsh" "${ROOT}/Tests/ios_vproc/held_threads.c"
+  EXE="${HELD}/exsh"
+  HELD_THREADS_LOADED="${HELD}/loaded" "${EXE}" -c :
+  [ -e "${HELD}/loaded" ] || { echo "the library that holds the threads up was not loaded"; exit 1; }
+fi
+
 # The steps below run $IOS_HOST_TEST_JOBS at a time. What a step prints is shown when it ends, and one that fails does
 # not keep the others from running.
 JOBS="${IOS_HOST_TEST_JOBS:-4}"

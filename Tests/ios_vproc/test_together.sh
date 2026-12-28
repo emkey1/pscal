@@ -24,23 +24,31 @@ NAMES=()
 
 # start <name> <script> <output> [open files]: the output and the errors, and the status always 0.
 # A case that hangs is stopped after a minute; the slowest wait 15 s, as bash does, for a process.
+#   HELD=1 start ...: with threads held up now and then, as on a busy machine (held_threads.c).
+#   HELD=TOOL:N start ...: that tool's threads also where they take a lock, one time in N.
 start() {
-    local name=$1 script=$2 want=$3 files=${4:-}
+    local name=$1 script=$2 want=$3 files=${4:-} held=${HELD:-}
     [ "$ONLY" = "  " ] || case $ONLY in *" $name "*) ;; *) return ;; esac
     NAMES+=("$name")
     local T="$BASE/$name"
     mkdir -p "$T"
     printf '%s\n' "$script" > "$T/t.sh"
     printf '%s\n' "$want" > "$BASE/$name.want"
+    if [ -n "$held" ] && [ ! -e "$BASE/held.dylib" ]; then
+        cc -dynamiclib -o "$BASE/held.dylib" "$HERE/held_threads.c" || exit 1
+    fi
     (
         cd "$T" || exit 1
         if [ -n "$files" ]; then
             ulimit -Sn "$files" && ulimit -Hn "$files" || exit 1
         fi
         # To a file: a pipe would wait for anything the script left behind.
+        # The library's name goes in through env: the system drops it where it runs perl.
         PATH_TRUNCATE="$T" HOME="$T" TMPDIR="$T" /usr/bin/perl "$HERE/within.pl" 60 \
+            ${held:+/usr/bin/env DYLD_INSERT_LIBRARIES="$BASE/held.dylib" HELD_THREADS_LOADED="$BASE/$name.held" HELD_THREADS_LOCKS="$held"} \
             "$EXE" --no-cache t.sh > "$BASE/$name.out" 2>&1 < /dev/null
         echo $? > "$BASE/$name.rc"
+        [ -z "$held" ] || [ -e "$BASE/$name.held" ] || echo "the library was not loaded" >> "$BASE/$name.out"
     ) &
 }
 
@@ -272,6 +280,44 @@ echo "after $?"
 sort -u out.txt
 exit 0' 'after 254
 t.sh: line 5: fork: Too many open files' 60
+
+# A front end that ended woke a thread of its own with a SIGINT, and in macOS one that is sent to a thread goes to any that
+# waits for it: the program beside it, or one in another tab, was interrupted as if by Ctrl-C.
+HELD=1 start programs_side_by_side '
+echo "int main() { return 0; }" > quiet.clike
+echo "int main() { printf(\"through\\n\"); return 0; }" > says.clike
+i=0
+while [ $i -lt 60 ]; do
+    clike --no-cache quiet.clike | clike --no-cache says.clike
+    i=$((i+1))
+done > out.txt
+echo "$(grep -c "^through$" out.txt) of $i"
+exit 0' '60 of 60'
+
+# An applet that works on and on asks now and then whether it was interrupted. A Ctrl-C that came while it asked left it
+# waiting for a signal of the host, for ever. With one long line `yes` asks at every line.
+HELD=yes:20 start interrupted_as_it_asks '
+set -m
+line=$(printf %070000d 1)
+i=0
+while [ $i -lt 15 ]; do
+    p=
+    for n in 1 2 3 4 5 6 7 8; do yes $line > /dev/null & p="$p $!"; done
+    sleep 0.0$((RANDOM % 5))
+    kill -INT $p
+    wait $p
+    i=$((i+1))
+done 2> err.txt
+echo "$i rounds"
+exit 0' '15 rounds'
+
+# The shell looked only five times a second whether the front end it ran had ended, so each took 0.2 s.
+start many_short_programs '
+SECONDS=0
+i=0
+while [ $i -lt 100 ]; do clike -v > /dev/null; i=$((i+1)); done
+echo "$i programs, soon enough: $((SECONDS < 10))"
+exit 0' '100 programs, soon enough: 1'
 
 start proc_of_its_own '
 look() {

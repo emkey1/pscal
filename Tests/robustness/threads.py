@@ -144,8 +144,9 @@ fn main() -> Void {
     fx { println(a.bad, " ", b.bad); }
 }
 """, 0, "0 0\n"),
+    # The other thread keeps one socket. With a new one each time there were none left on the whole Mac now and then.
     Case("threads/clike/a socket's error is the thread's own", "clike", """int stop;
-void noise() { while (!stop) { int s = socketcreate(0); socketclose(s); } }
+void noise() { int s = socketcreate(0); while (!stop) socketsetblocking(s, 1); socketclose(s); }
 int main() {
   int bad = 0; int i;
   int t = spawn noise();

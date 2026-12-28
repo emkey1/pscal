@@ -219,7 +219,9 @@ for run in "pascal loops.pas" "rea loops.rea"; do
         rm ready
         kill -$sig $j
         wait $j
-        echo "$run: $? $(wait $r; cat got)"
+        s=$?
+        wait $r
+        echo "$run: $s $(cat got)"
     done
 done
 exit 0' 'pascal loops.pas: 130 there
