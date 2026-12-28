@@ -246,6 +246,8 @@ final class TerminalBuffer {
         
         fileprivate let lines: [[TerminalCell]]
         let cursor: Cursor?
+        /// Where the cursor is, hidden or not.
+        let cursorPlace: Cursor?
         let defaultBackground: UIColor
         let visibleRows: Int
         /// The screen's rows, the last of the lines when those hold scrollback too.
@@ -449,15 +451,9 @@ final class TerminalBuffer {
                 cursorRowIndex = absoluteCursorRow - visibleStart + paddingCount
             }
 
-            let cursorInfo: TerminalSnapshot.Cursor?
-            if cursorHidden {
-                cursorInfo = nil
-            } else if let rowIndex = cursorRowIndex,
-                      rowIndex >= 0 && rowIndex < lines.count {
-                let clampedCol = clamp(cursorCol, lower: 0, upper: columns - 1)
-                cursorInfo = TerminalSnapshot.Cursor(row: rowIndex, col: clampedCol)
-            } else {
-                cursorInfo = nil
+            var cursorPlace: TerminalSnapshot.Cursor?
+            if let rowIndex = cursorRowIndex, rowIndex >= 0 && rowIndex < lines.count {
+                cursorPlace = TerminalSnapshot.Cursor(row: rowIndex, col: clamp(cursorCol, lower: 0, upper: columns - 1))
             }
             
             let referenceRow = grid.last ?? grid.first
@@ -465,7 +461,8 @@ final class TerminalBuffer {
             let backgroundColor = TerminalBuffer.resolvedColors(attributes: referenceAttributes).background
             
             return TerminalSnapshot(lines: lines,
-                                    cursor: cursorInfo,
+                                    cursor: cursorHidden ? nil : cursorPlace,
+                                    cursorPlace: cursorPlace,
                                     defaultBackground: backgroundColor,
                                     visibleRows: visibleRows,
                                     screenRows: rows,
@@ -562,19 +559,8 @@ final class TerminalBuffer {
         var output = String()
         output.reserveCapacity(snapshot.lineCount * 80)
         var currentAttributes = defaultAttributes
-
-        // Blank rows at the end keep the screen's rows in place under the scrollback. Without any,
-        // all they'd do is scroll the text out of a page with fewer rows than this buffer.
-        var lines = snapshot.lines[...]
-        if snapshot.lineCount <= snapshot.screenRows {
-            let cursorRow = snapshot.cursor?.row ?? 0
-            while lines.count > 1, lines.count - 1 > cursorRow, lines.last?.allSatisfy(\.isBlank) == true {
-                lines.removeLast()
-            }
-        }
-
-        for (rowIndex, row) in lines.enumerated() {
-            for cell in row {
+        func append(_ cells: ArraySlice<TerminalCell>) {
+            for cell in cells {
                 if cell.attributes != currentAttributes {
                     output.append(Self.sgrSequence(for: cell.attributes))
                     currentAttributes = cell.attributes
@@ -585,6 +571,22 @@ final class TerminalBuffer {
                     output.append(" ")
                 }
             }
+        }
+
+        // Blank rows at the end keep the screen's rows in place under the scrollback. Without any,
+        // all they'd do is scroll the text out of a page with fewer rows than this buffer.
+        var lines = snapshot.lines[...]
+        if snapshot.lineCount <= snapshot.screenRows {
+            let cursorRow = snapshot.cursorPlace?.row ?? 0
+            while lines.count > 1, lines.count - 1 > cursorRow, lines.last?.allSatisfy(\.isBlank) == true {
+                lines.removeLast()
+            }
+        }
+
+        for (rowIndex, row) in lines.enumerated() {
+            // Not the blanks at its end: a wide character is one cell here and two on the page, where a row
+            // filled up with them would wrap.
+            append(row.prefix((row.lastIndex { !$0.isBlank } ?? -1) + 1))
             if rowIndex < lines.count - 1 {
                 if currentAttributes != defaultAttributes {
                     output.append("\u{1B}[0m")
@@ -596,17 +598,21 @@ final class TerminalBuffer {
 
         if currentAttributes != defaultAttributes {
             output.append("\u{1B}[0m")
+            currentAttributes = defaultAttributes
         }
 
-        if let cursor = snapshot.cursor {
+        if let cursor = snapshot.cursorPlace {
             // From the last line up: where that is on the page depends on the page's height.
             let up = lines.count - 1 - cursor.row
-            output.append("\u{1B}[?25h")
             if up > 0 { output.append("\u{1B}[\(up)A") }
-            output.append("\u{1B}[\(cursor.col + 1)G")
-        } else {
-            output.append("\u{1B}[?25l")
+            // Written once more as far as the cursor: only the page knows which column that is.
+            output.append("\r")
+            append(lines[lines.startIndex + cursor.row].prefix(cursor.col))
+            if currentAttributes != defaultAttributes {
+                output.append("\u{1B}[0m")
+            }
         }
+        output.append(snapshot.cursor == nil ? "\u{1B}[?25l" : "\u{1B}[?25h")
 
         return Data(output.utf8)
     }
@@ -641,12 +647,10 @@ final class TerminalBuffer {
         }
 
         output.append(snapshot.autoWrapMode ? "\u{1B}[?7h" : "\u{1B}[?7l")
-        if let cursor = snapshot.cursor {
-            output.append("\u{1B}[?25h")
+        if let cursor = snapshot.cursorPlace {
             output.append("\u{1B}[\(cursor.row + 1);\(cursor.col + 1)H")
-        } else {
-            output.append("\u{1B}[?25l")
         }
+        output.append(snapshot.cursor == nil ? "\u{1B}[?25l" : "\u{1B}[?25h")
         return Data(output.utf8)
     }
 

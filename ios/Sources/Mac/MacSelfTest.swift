@@ -18,6 +18,10 @@
 //   absent TEXT    fails the run if TEXT is on the screen
 //   shot NAME      NAME.png of the terminal, NAME.txt of its text, NAME-window.png of the window
 //   menu TITLE     picks a menu item by its title
+//   click COLUMN ROW   the mouse button on that cell of the terminal, from 0
+//   links N ADDRESS    N links have been opened so far, and ADDRESS was the last
+//   losepage N     ends the process of tab N's page, as the system does when it needs the memory,
+//                  and waits for the next page
 //   resize W H
 //   grid SECONDS   waits for the page's "ROWS COLUMNS" on the screen, as stty size prints them
 //   tabs N TITLE   how many tabs, and the title of the one in front
@@ -154,7 +158,7 @@ enum MacSelfTest {
                 let before = HtermMacContainerView.delivered
                 press(String(character), keyCode: 0xFF)
                 await pause(0.01)
-                if HtermMacContainerView.delivered == before {
+                if HtermMacContainerView.delivered == before, !KeysAhead.areWaiting {
                     log("key \(place) \(character) was not delivered in time: key window \(NSApp.keyWindow?.title ?? "none"), "
                         + "active \(NSApp.isActive), first responder \(window?.firstResponder.map { String(describing: type(of: $0)) } ?? "none")\n  "
                         + HtermMacContainerView.trace.joined(separator: "\n  "))
@@ -309,6 +313,16 @@ enum MacSelfTest {
         case "drag": // From one cell to another, as "column row column row", from 0.
             let cell = argument.split(separator: " ").compactMap { Double($0) }
             if cell.count == 4 { await drag(cell) }
+        case "click":
+            let cell = argument.split(separator: " ").compactMap { Double($0) }
+            if cell.count == 2 { await drag(cell + cell) }
+        case "links":
+            func opened() -> String { "\(TerminalLink.openedForTesting.count) \(TerminalLink.openedForTesting.last ?? "")" }
+            let end = Date().addingTimeInterval(5)
+            while Date() < end, opened() != argument { await pause(0.05) }
+            // One more than there should be comes late too.
+            await pause(0.3)
+            check(opened() == argument, "\(line), found \(opened())")
         case "wheel":
             wheel(Int32(argument) ?? 0)
         case "mark":
@@ -374,6 +388,20 @@ enum MacSelfTest {
                 }
             }
             check(got == bits[1], "\(bits[0]) is \(got), want \(bits[1])")
+        case "losepage":
+            let tabs = TerminalTabManager.shared.tabs
+            guard let number = Int(argument), tabs.indices.contains(number - 1),
+                  let controller = WorkspaceTestHooks.htermController(tabs[number - 1]),
+                  WorkspaceTestHooks.losePage(of: tabs[number - 1]) else {
+                check(false, line)
+                return
+            }
+            // Until the next page is up nothing may ask: WebKit doesn't answer for one that is gone.
+            for loaded in [false, true] {
+                let end = Date().addingTimeInterval(10)
+                while controller.isLoaded != loaded, Date() < end { await pause(0.05) }
+                check(controller.isLoaded == loaded, "\(line): \(loaded ? "another is up" : "it is gone")")
+            }
         case "explorer":
             await explorer(argument)
         case "settings":
@@ -552,6 +580,8 @@ enum MacSelfTest {
                                             windowNumber: window.windowNumber, context: nil,
                                             characters: text, charactersIgnoringModifiers: text,
                                             isARepeat: false, keyCode: keyCode) {
+                // The app's own loop asks this of every key, and these don't come from there.
+                if type == .keyDown, KeysAhead.keep(event) { continue }
                 window.sendEvent(event)
             }
         }

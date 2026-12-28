@@ -125,8 +125,8 @@ static ssize_t read_fd(int fd, void *buf, size_t count, int timeout_ms) {
     if (ready == 0) {
         return -2;
     }
-    /* A signal ends a poll as it does a read: the read says what it did to the input. */
-    assert(ready > 0 || errno == EINTR);
+    /* A signal ends a poll as it does a read: the read says what became of the command. */
+    assert(ready > 0 || errno == EINTR || errno == EIO);
     return vprocReadShim(fd, buf, count);
 }
 
@@ -343,17 +343,17 @@ static void case_line_too_long_for_the_buffer(void) {
 static void terminal_run_command(terminal *t);
 static void terminal_end_command(void);
 
-static void expect_control_key_or_interrupt(unsigned char key) {
-    unsigned char got = 0;
-    ssize_t n = read_terminal(&got, 1, KEY_WAIT_MS);
-    assert(n >= -1 && n <= 1);
-    if (n == 1) {
-        assert(got == key);
-    } else if (n == 0) {
-        assert(key == 0x03 && vprocTakeTerminalInterrupted());
-    } else {
-        assert(errno == EINTR);
+/* SIG has ended the command. On Linux it would be gone; here it runs on the shell's thread and goes on as
+ * far as its next call. Every one of them fails, so that no command takes a broken-off input for all there
+ * was and writes half a file. */
+static void expect_command_ended_by(int sig) {
+    char c;
+    for (int again = 0; again < 2; ++again) {
+        errno = 0;
+        assert(read_terminal(&c, 1, KEY_WAIT_MS) == -1 && errno == EIO);
     }
+    assert(vprocCurrentDyingSignal() == sig);
+    assert(!vprocTakeTerminalInterrupted());
 }
 
 static void case_line_control_keys_get_past_the_line(void) {
@@ -363,7 +363,7 @@ static void case_line_control_keys_get_past_the_line(void) {
     /* No Return follows: the key must not wait for one, and what was typed of
      * the line is gone with it (isig, L20). */
     type_str(&t, "ab\x03");
-    expect_control_key_or_interrupt(0x03);
+    expect_command_ended_by(SIGINT);
     terminal_end_command();
     terminal_run_command(&t);
     type_str(&t, "next\n");
@@ -409,6 +409,7 @@ static void terminal_run_command(terminal *t) {
     vprocSetShellSelfTid(pthread_self());
     (void)vprocRegisterTidHint(shell, pthread_self());
     (void)vprocSetShellTask(shell, true);
+    vprocSetUnwindsItself(shell, true);
     /* The command is a task of its own on the shell's thread, in a group of its own in the
      * foreground, as the app runs a pipeline stage. It starts with SIGINT unblocked. */
     VProc *command = vprocCreate(NULL);
@@ -471,13 +472,11 @@ static void case_interrupt_key_ends_a_waiting_read(void) {
     type_str(&t, "gone");
     expect_nothing();
     char got[16];
-    assert(read_waiting_for_keys(&t, "\x03", got, sizeof(got)) == 0);
+    assert(read_waiting_for_keys(&t, "\x03", got, sizeof(got)) == -1);
     /* The terminal echoes the key, as Linux's does; the new line is the shell's. */
     expect_echo(&t, "gone^C");
     /* A loop that goes on reading stays stopped, whatever it is. */
-    assert(vprocReadShim(STDIN_FILENO, got, sizeof(got)) == 0);
-    assert(vprocTakeTerminalInterrupted());
-    assert(!vprocTakeTerminalInterrupted());
+    expect_command_ended_by(SIGINT);
     /* The next command reads again, and what was typed before the key is not there. */
     terminal_end_command();
     terminal_run_command(&t);
@@ -492,12 +491,32 @@ static void case_interrupt_key_takes_lines_typed_ahead(void) {
     terminal_run_command(&t);
     type_str(&t, "one\ntwo\n\x03");
     usleep(50000);
-    char got[16];
-    assert(vprocReadShim(STDIN_FILENO, got, sizeof(got)) == 0);
-    assert(vprocTakeTerminalInterrupted());
+    expect_command_ended_by(SIGINT);
     terminal_end_command();
     terminal_run_command(&t);
     expect_nothing();
+}
+
+/* A shell run as a command looks at its signals itself, between its commands, and its reads must not run into
+ * errors until then: its input ends, for good. */
+static void case_interrupt_key_ends_the_input_of_a_shell_run_as_a_command(void) {
+    terminal t;
+    terminal_open(&t);
+    terminal_run_command(&t);
+    (void)vprocSetShellTask(vprocPid(gCommand), true);
+    char got[16];
+    ssize_t ended = read_waiting_for_keys(&t, "\x03", got, sizeof(got));
+    if (ended != 0) {
+        fprintf(stderr, "the shell's read gave %zd, errno %d\n", ended, errno);
+    }
+    assert(ended == 0);
+    assert(vprocReadShim(STDIN_FILENO, got, sizeof(got)) == 0);
+    assert(vprocTakeTerminalInterrupted());
+    assert(!vprocTakeTerminalInterrupted());
+    terminal_end_command();
+    terminal_run_command(&t);
+    type_str(&t, "next\n");
+    expect_text("next\n");
 }
 
 /* Keys that a program in raw mode asked for: with isig clear the key is a byte, as on Linux,
@@ -554,9 +573,9 @@ static void case_interrupt_key_stays_in_its_tab(void) {
     assert(vprocSigpending(a_pid, &pending) == 0 && !sigismember(&pending, SIGINT));
     char got[16];
     assert(read_terminal(got, sizeof(got), NOTHING_WAIT_MS) == -2);
-    /* The key here: this tab's command's input ends. */
-    assert(read_waiting_for_keys(&a, "\x03", got, sizeof(got)) == 0);
-    assert(vprocTakeTerminalInterrupted());
+    /* The key here: this tab's command ends. */
+    assert(read_waiting_for_keys(&a, "\x03", got, sizeof(got)) == -1);
+    expect_command_ended_by(SIGINT);
 
     vprocMarkExit(b_job, 0);
     vprocDiscard(b_pid);
@@ -1101,6 +1120,41 @@ static void case_shell_claims_a_terminal_nobody_took(void) {
     assert(slave->tty->fg_group == job_pid);
 }
 
+/* A tab takes keys as soon as it is there, and its shell's thread gets to run later. */
+static void case_keys_typed_before_the_session_is_up(void) {
+    struct pscal_fd *master = NULL;
+    struct pscal_fd *slave = NULL;
+    int num = -1;
+    const uint64_t id = 4901;
+    assert(pscalPtyOpenMaster(O_RDWR, &master, &num) == 0);
+    assert(pscalPtyUnlock(master) == 0);
+    assert(pscalPtyOpenSlave(num, O_RDWR, &slave) == 0);
+    errno = 0;
+    assert(vprocSessionWriteToMaster(id, "x", 1) == -1 && errno == EBADF);
+    vprocSessionPtyRegister(id, slave, master);
+    assert(vprocSessionWriteToMaster(id, "early\n", 6) == 6);
+
+    VProcSessionStdio *session = vprocSessionStdioCreate();
+    assert(session);
+    assert(vprocSessionStdioInitWithPty(session, slave, master, id, 0) == 0);
+    vprocSessionStdioActivate(session);
+    VProc *vp = vprocCreate(NULL);
+    assert(vp);
+    vprocRegisterThread(vp, pthread_self());
+    vprocActivate(vp);
+    (void)vprocSetSid(vprocPid(vp), vprocPid(vp));
+    vprocSessionStdioActivate(session);
+    vprocSetPipelineStage(true);
+    assert(vprocSessionWriteToMaster(id, "late\n", 5) == 5);
+    expect_text("early\n");
+    expect_text("late\n");
+
+    vprocDeactivate();
+    vprocSessionStdioDestroy(session);
+    errno = 0;
+    assert(vprocSessionWriteToMaster(id, "x", 1) == -1 && errno == EBADF);
+}
+
 typedef struct {
     const char *name;
     void (*run)(void);
@@ -1124,6 +1178,7 @@ int main(void) {
         CASE(case_control_keys_stay_data_without_session_reader),
         CASE(case_interrupt_key_ends_a_waiting_read),
         CASE(case_interrupt_key_takes_lines_typed_ahead),
+        CASE(case_interrupt_key_ends_the_input_of_a_shell_run_as_a_command),
         CASE(case_interrupt_key_leaves_raw_mode_input_open),
         CASE(case_interrupt_key_stays_in_its_tab),
         CASE(case_prompt_takes_the_interrupt_key),
@@ -1142,6 +1197,7 @@ int main(void) {
         CASE(case_background_read_of_the_session_terminal),
         CASE(case_foreground_handoff_reaches_the_terminal),
         CASE(case_shell_claims_a_terminal_nobody_took),
+        CASE(case_keys_typed_before_the_session_is_up),
     };
     int failed = 0;
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {

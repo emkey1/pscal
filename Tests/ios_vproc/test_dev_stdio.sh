@@ -7,6 +7,8 @@
 #   test_dev_stdio.sh <exsh>
 set -u
 EXE=${1:?usage: test_dev_stdio.sh <exsh>}
+EXE=$(cd "$(dirname "$EXE")" && pwd)/$(basename "$EXE") # The cases change directory.
+HERE=$(cd "$(dirname "$0")" && pwd)
 BASE=$(mktemp -d "${TMPDIR:-/tmp}/exsh-dev-stdio.XXXXXX") || exit 1
 case "$BASE" in
     */exsh-dev-stdio.*) ;;
@@ -134,9 +136,9 @@ check() {
     mkdir -p "$T"
     cp "$SRC"/* "$T"/
     printf '%s\n' "$script" > "$T/t.sh"
-    (cd "$T" && PATH_TRUNCATE="$T" HOME="$T" TMPDIR="$T" /usr/bin/perl -e 'alarm 20; exec @ARGV' "$EXE" --no-cache t.sh > out.txt 2>&1 < /dev/null)
+    (cd "$T" && PATH_TRUNCATE="$T" HOME="$T" TMPDIR="$T" /usr/bin/perl "$HERE/within.pl" 20 "$EXE" --no-cache t.sh > out.txt 2>&1 < /dev/null)
     rc=$?
-    if [ "$rc" = 142 ]; then
+    if [ "$rc" = 137 ]; then
         hangs=$((hangs + 1))
         if [ "$hangs" -ge 5 ]; then
             echo "FAIL $name: giving up after $hangs hangs"

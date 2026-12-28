@@ -27,9 +27,16 @@ export PATH_TRUNCATE="${TEST_ROOT}" PSCALI_ETC_ROOT="${TEST_ROOT}/etc" HOME="${T
 
 fails=0
 check() {
-  local name=$1 cmd=$2 want=$3
   local got
-  got="$(cd "${TEST_ROOT}/home" && /usr/bin/perl -e 'alarm 60; exec @ARGV' "${EXSH}" -c "${cmd}" < /dev/null 2>&1)"
+  got="$(cd "${TEST_ROOT}/home" && /usr/bin/perl "${ROOT}/Tests/ios_vproc/within.pl" 60 "${EXSH}" -c "$2" < /dev/null 2>&1)"
+  judge "$1" "$2" "$3" "${got}"
+}
+# The same for a command of the host's, which sees the files as they are.
+check_host() {
+  judge "$1" "$2" "$3" "$(cd "${TEST_ROOT}/home" && eval "$2" 2>&1)"
+}
+judge() {
+  local name=$1 cmd=$2 want=$3 got=$4
   if [ "${got}" = "${want}" ]; then
     echo "[PASS] ${name}"
   else
@@ -72,6 +79,16 @@ check chown_record 'touch co; chown root co 2>/dev/null; echo rc=$?; sudo chown 
 check passwd_flow 'printf "pw1\npw1\n" | sudo passwd > /dev/null 2>&1; sudo -k; sudo -n true 2>/dev/null; echo n=$?; echo bad | sudo -S true 2>/dev/null; echo bad=$?; echo pw1 | sudo -S id -u 2>/dev/null; sudo -n id -un; echo pw1 | su -c "id -un" 2>/dev/null; su -c true < /dev/null 2>/dev/null; echo nopw=$?; sudo passwd -d root > /dev/null; sudo -k; sudo -n id -un' $'n=1\nbad=1\n0\nroot\nroot\nnopw=1\nroot'
 check passwd_hash 'printf "pw2\npw2\n" | sudo passwd > /dev/null 2>&1; echo pw2 | sudo -S cut -d: -f2 /etc/shadow 2>/dev/null | head -1 | cut -c1-17; sudo passwd -d root > /dev/null; sudo -k' $'$6$rounds=100000$'
 check passwd_self 'printf "me\nme\n" | passwd > /dev/null 2>&1; echo rc=$?; sudo grep -c "^mobile:[$]6[$]" /etc/shadow; sudo passwd -d mobile > /dev/null' $'rc=0\n1'
+# What a copy takes along: a file's extended attributes with -a, but not the one that records its owner.
+OUTSIDE="$(mktemp /tmp/ios-root.XXXXXX)"
+trap 'rm -rf "${TEST_ROOT}" "${OUTSIDE}"' EXIT
+xattr -w user.note kept "${TEST_ROOT}/home/f"
+check cp_not_the_owner 'touch cr; sudo chown root cr; cp -a cr cr2; cd /tmp; cp -a ../home/cr cr3; cp --preserve=all /home/cr cr4; ls -l /home/cr2 cr3 cr4 | awk "{print \$3}"' $'mobile\nmobile\nmobile'
+check cp_owner_as_root 'cd /tmp; sudo cp -a /home/cr cr5; ls -l cr5 | awk "{print \$3}"' $'root'
+check cp_attributes "cp -a f fa; cp f fp; cd /tmp; cp --preserve=xattr /home/f fx; echo \$?; cp -a /home/f ${OUTSIDE}; echo \$?" $'0\n0'
+check_host cp_attributes_kept "xattr -p user.note fa; xattr -p user.note fp > /dev/null 2>&1 || echo none; xattr -p user.note ../tmp/fx; xattr -p user.note ..${OUTSIDE}" $'kept\nnone\nkept\nkept'
+check_host cp_nothing_outside "xattr -p user.note ${OUTSIDE} > /dev/null 2>&1 || echo none" 'none'
+check su_shell 'su -s /bin/sh pscal -c "id -un"; su -s /bin/nosuch -c true 2>&1; echo $?; su --command="id -un" pscal' $'pscal\nsu: failed to execute /bin/nosuch: No such file or directory\n127\npscal'
 check hostname_default 'hostname; hostname -s; echo "$HOSTNAME"; uname -n' $'iDevice\niDevice\niDevice\niDevice'
 check hostname_set 'hostname foo 2>/dev/null; echo rc=$?; sudo hostname smoke.host; hostname; hostname -s; uname -n' $'rc=1\nsmoke.host\nsmoke\nsmoke.host'
 

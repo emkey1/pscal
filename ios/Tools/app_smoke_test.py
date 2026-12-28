@@ -467,7 +467,7 @@ TESTS: List[Tuple[str, str, Union[None, str, Callable[[Optional[str]], bool]]]] 
     ("last_live_login", f"last | grep -q 'still logged in' && echo 1 {R}", "1\n"),
     # /proc/<pid>/stat gave no terminal and CPU time that was a share of the time since boot, which w showed.
     # A script runs on its shell's thread under a task of its own: the thread's time was both tasks', so w's JCPU was twice it.
-    ("proc_stat_shared_thread_once", "{ i=0; while [ $i -lt 100000 ]; do i=$((i+1)); done; s=$(cat /proc/$$/stat); set -- ${s##*) }; me=$(( ${12} + ${13} )); s=$(cat /proc/$PPID/stat); set -- ${s##*) }; up=$(( ${12} + ${13} )); if [ $me -gt 0 ] && [ $up -lt $me ]; then echo once; else echo \"twice me=$me up=$up\"; fi; } " + R, "once\n"),
+    ("proc_stat_shared_thread_once", f"sh smoke/cpu_once.sh {R}", "once\n"),
     ("proc_stat_own_numbers", f"awk '{{ print ($7 >= 34816 && $7 < 35072), ($14 + $15 < 60000) }}' /proc/$$/stat {R}", "1 1\n"),
     # /proc/uptime and a process's start time count from the app's start, not the device's boot.
     ("proc_uptime_is_the_apps", f"awk 'NR==FNR {{ up = $1; next }} {{ print (up < 7200), ($22 <= up * 100 + 100) }}' /proc/uptime /proc/$$/stat {R}", "1 1\n"),
@@ -2066,6 +2066,11 @@ AT_ONCE_FIXTURES = {
 
 # Written from the host, since they are awkward to quote in a shell script.
 FIXTURES = {
+    # What a script used of the CPU, and what its shell did.
+    "cpu_once.sh": 'i=0; while [ $i -lt 100000 ]; do i=$((i+1)); done\n'
+                   's=$(cat /proc/$$/stat); set -- ${s##*) }; me=$(( ${12} + ${13} ))\n'
+                   's=$(cat /proc/$PPID/stat); set -- ${s##*) }; up=$(( ${12} + ${13} ))\n'
+                   'if [ $me -gt 0 ] && [ $up -lt $me ]; then echo once; else echo "twice me=$me up=$up"; fi\n',
     "utmp.rec": utmp_record("alice", "pts/1") + utmp_record("bob", "pts/2") + utmp_record("carol", "pts/0"),
     "hello.pas": "program Hello;\nbegin\n  writeln('pascal ok ', 6*7);\nend.\n",
     "hello.clike": 'int main() {\n    printf("clike ok %d\\n", 6*7);\n    return 0;\n}\n',

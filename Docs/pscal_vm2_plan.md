@@ -687,7 +687,8 @@ of the pieces the sketch above left open.
   outright rather than accreting a second cache mechanism alongside the new
   one.
 - **Allocation choke point.** `chunk->caches` is allocated exactly once, in
-  `interpretBytecode()`'s prologue, guarded by `globals_mutex` (double-checked
+  `interpretBytecode()`'s prologue, guarded by `globals_mutex` (since
+  2026-12 by `vmPrepareLock`; double-checked
   against `chunk->prepared_for_execution`) — the same lock already used for
   other state shared across a chunk's multiple concurrent executions
   (THREAD_CREATE spawns a new VM against the *same* chunk; an embedded shell
@@ -941,7 +942,8 @@ with a documented deviation" writeup.
   first execution) — no race on the array's existence/size, only on a
   slot's *contents*: a mutable slot's `Symbol*` is written exactly once
   (by whichever thread's `DEFINE_GLOBAL_SLOT` reaches it first) under
-  `globals_mutex`; every subsequent `GET_GSLOT`/`SET_GSLOT` reads/writes
+  `globals_mutex` (since 2026-12 the run's own lock, `runLock`, here and
+  below); every subsequent `GET_GSLOT`/`SET_GSLOT` reads/writes
   that pointer unlocked (a benign race on a pointer-sized value, the same
   tolerance the pre-2b hash lookup and Phase 2a's cache side-table both
   already relied on). A `Symbol`'s `Value` *contents* keep the pre-existing

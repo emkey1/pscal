@@ -1,0 +1,29 @@
+# What a tab's programs print while another tab is in front is there when it shows again. Of far more
+# than is held for it, that's the end, with the prompt after it.
+until 15 ⚡
+type cd mactest; rm -f go done; clear; until [ -f go ]; do sleep 0.1; done; echo be''hind; echo up > done
+key return
+menu New Tab
+wait 2
+until 15 ⚡
+type cd mactest; touch go; until [ -f done ]; do sleep 0.1; done; rm go done; clear; echo wri''tten
+key return
+until 10 written
+menu Tab 1
+until 10 behind
+type clear; until [ -f go ]; do sleep 0.1; done; seq 100000000 100300000; echo up > done
+key return
+wait 0.5
+menu Tab 2
+wait 0.5
+type clear; touch go; until [ -f done ]; do sleep 0.1; done; rm go done; clear; echo wri''tten
+key return
+until 60 written
+# The program is done before all it printed has come through the app.
+wait 3
+menu Tab 1
+until 15 100300000
+until 5 ⚡
+type clear; echo ag''ain
+key return
+until 5 again

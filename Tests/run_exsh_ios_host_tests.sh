@@ -51,6 +51,15 @@ RUN_VPROC_TESTS=1 python3 "${HARNESS}" --executable "${EXE}" --only bash_parity_
 RUN_VPROC_TESTS=1 python3 "${HARNESS}" --executable "${EXE}" --only bash_parity_own_group
 RUN_VPROC_TESTS=1 python3 "${HARNESS}" --executable "${EXE}" --only bash_parity_group_signal
 RUN_VPROC_TESTS=1 python3 "${HARNESS}" --executable "${EXE}" --only group_signal_foreground
+RUN_VPROC_TESTS=1 python3 "${HARNESS}" --executable "${EXE}" --only bash_parity_shell_number
+RUN_VPROC_TESTS=1 python3 "${HARNESS}" --executable "${EXE}" --only bash_parity_job_signal
+RUN_VPROC_TESTS=1 python3 "${HARNESS}" --executable "${EXE}" --only bash_parity_kill_new_job
+RUN_VPROC_TESTS=1 python3 "${HARNESS}" --executable "${EXE}" --only bash_parity_exec_signals
+RUN_VPROC_TESTS=1 python3 "${HARNESS}" --executable "${EXE}" --only bash_parity_trap_exit_status
+RUN_VPROC_TESTS=1 python3 "${HARNESS}" --executable "${EXE}" --only bash_parity_trap_keeps_status
+RUN_VPROC_TESTS=1 python3 "${HARNESS}" --executable "${EXE}" --only bash_parity_exit_trap_in_substitution
+RUN_VPROC_TESTS=1 python3 "${HARNESS}" --executable "${EXE}" --only bash_parity_loop_control_in_functions
+RUN_VPROC_TESTS=1 python3 "${HARNESS}" --executable "${EXE}" --only bash_parity_read_limit
 RUN_VPROC_TESTS=1 python3 "${HARNESS}" --executable "${EXE}" --only timeout_nested_shell
 RUN_VPROC_TESTS=1 python3 "${HARNESS}" --executable "${EXE}" --only bash_parity_kill_self
 RUN_VPROC_TESTS=1 python3 "${HARNESS}" --executable "${EXE}" --only bash_parity_kill_ended
@@ -197,6 +206,10 @@ RUN_VPROC_TESTS=1 python3 "${HARNESS}" --executable "${EXE}" --only watch_top_vp
 RUN_VPROC_TESTS=1 python3 "${HARNESS}" --executable "${EXE}" --only watch_top_foreground_vproc
 RUN_VPROC_TESTS=1 python3 "${HARNESS}" --executable "${EXE}" --only watch_local_script_path_ios
 RUN_VPROC_TESTS=1 python3 "${HARNESS}" --executable "${EXE}" --only lps_shell_label
+# Every bash5_* test, by substring.
+RUN_VPROC_TESTS=1 python3 "${HARNESS}" --executable "${EXE}" --only bash5_
+RUN_VPROC_TESTS=1 python3 "${HARNESS}" --executable "${EXE}" --only epoch_variables
+RUN_VPROC_TESTS=1 python3 "${HARNESS}" --executable "${EXE}" --only many_descriptors_reach_children
 RUN_VPROC_TESTS=1 python3 "${HARNESS}" --executable "${EXE}" --only top_tree_default
 RUN_VPROC_TESTS=1 python3 "${HARNESS}" --executable "${EXE}" --only lps_tree_option
 RUN_VPROC_TESTS=1 python3 "${HARNESS}" --executable "${EXE}" --only kernel_tree_root
@@ -242,11 +255,20 @@ bash "${ROOT}/Tests/ios_vproc/test_closed_pipe.sh" "${EXE}"
 python3 "${ROOT}/Tests/ios_vproc/test_thread_end_raw_mode.py" "${EXE}"
 bash "${ROOT}/Tests/ios_vproc/test_imports_cache.sh" "${EXE}"
 python3 "${ROOT}/Tests/ios_vproc/test_termios_base.py" "${EXE}"
+bash "${ROOT}/Tests/ios_vproc/test_applets.sh" "${EXE}"
+# Shells, applets and jobs that run at the same time, and more of them than there is room for.
+bash "${ROOT}/Tests/ios_vproc/test_together.sh" "${EXE}"
+# Tools and programs that are killed in the middle of something, and what they leave to the others.
+bash "${ROOT}/Tests/ios_vproc/test_killed_tools.sh" "${EXE}"
+# Programs that are wrong, enormous or unlucky, each run as a tool inside the shell's process.
+python3 "${ROOT}/Tests/robustness/run.py" --app-shell "${EXE}"
 # Root, su, sudo and passwd: who a task is and what a normal user may not touch.
 bash "${ROOT}/Tests/run_ios_root_regression.sh" "${EXE}"
 
 # How the line editor wraps, which only shows on a terminal.
 RUN_VPROC_TESTS=1 python3 "${INTERACTIVE_HARNESS}" --executable "${EXE}" --only line_wrap
+# What Ctrl-C, Ctrl-Z, Ctrl-\ and a kill do to a line at the prompt.
+RUN_VPROC_TESTS=1 python3 "${INTERACTIVE_HARNESS}" --executable "${EXE}" --only interactive_keys
 
 # Optional interactive PTY signal regressions. Enable explicitly while
 # debugging local Ctrl-C/Ctrl-Z behavior:

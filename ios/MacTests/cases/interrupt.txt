@@ -1,0 +1,62 @@
+# Ctrl-C ends what runs in its own tab. A program in another tab goes on, whatever the two are doing.
+until 15 ⚡
+type cd mactest; rm -f go; pascal untilgo.pas
+key return
+until 10 running
+menu New Tab
+wait 2
+until 15 ⚡
+type cd mactest; pascal untilgo.pas wait
+key return
+until 10 running
+key ctrl-c
+type s=$?; clear; echo wait-$s
+key return
+until 5 wait-130
+type pascal untilgo.pas
+key return
+until 10 running
+key ctrl-c
+type s=$?; clear; echo loop-$s
+key return
+until 5 loop-130
+type while :; do :; done
+key return
+wait 0.5
+key ctrl-c
+type s=$?; clear; echo shell-$s
+key return
+until 5 shell-130
+type sleep 30
+key return
+wait 0.5
+key ctrl-c
+type s=$?; clear; echo sleep-$s
+key return
+until 5 sleep-130
+# kill -INT reaches a program too.
+type pascal untilgo.pas & sleep 1; kill -INT $!; wait $!; s=$?; clear; echo sent-$s
+key return
+until 10 sent-130
+type touch go
+key return
+menu Tab 1
+until 5 went on
+type s=$?; clear; echo first-$s
+key return
+until 5 first-0
+# The same in the first tab, now that there is a second.
+type while :; do :; done
+key return
+wait 0.5
+key ctrl-c
+type s=$?; clear; echo shell-$s
+key return
+until 5 shell-130
+type rm go; pascal untilgo.pas
+key return
+until 10 running
+key ctrl-c
+type s=$?; clear; echo loop-$s
+key return
+until 5 loop-130

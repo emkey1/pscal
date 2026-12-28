@@ -170,6 +170,8 @@ int pscal_ios_execlp(const char *file, const char *arg, ...);
 # define creat(path, mode) pscal_ios_open((path), O_CREAT | O_WRONLY | O_TRUNC, (mode))
 # define mkdirat(fd, path, mode) pscal_ios_mkdirat((fd), (path), (mode))
 # define fopen(path, mode) pscal_ios_fopen((path), (mode))
+/* fflush(NULL) is about this command's streams. libc's waits for those of every command in the app. */
+# define fflush(stream) ((stream) ? (fflush)(stream) : vprocFlushStreams())
 # define opendir(path) pscal_ios_opendir((path))
 # define mkdir(path, mode) pscal_ios_mkdir((path), (mode))
 # define rmdir(path) pscal_ios_rmdir((path))

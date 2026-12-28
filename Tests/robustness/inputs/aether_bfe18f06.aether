@@ -1,0 +1,2 @@
+t=$(for k in "${!tot[@]}";do echo "$k ${tot[$k]}";done|sort -k2 -k,3709551616 1)
+echo "

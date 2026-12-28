@@ -15,8 +15,13 @@ _pscaljson2bc()
         return 0
     fi
 
+    if [[ "$prev" == "--frontend" ]]; then
+        COMPREPLY=( $(compgen -W "pascal rea aether clike shell" -- "$cur") )
+        return 0
+    fi
+
     # Options list
-    opts="--dump-bytecode --dump-bytecode-only -o --output -h --help"
+    opts="--dump-bytecode --dump-bytecode-only --frontend -o --output -h --help"
 
     if [[ "$cur" == -* ]]; then
         COMPREPLY=( $(compgen -W "$opts" -- "$cur") )

@@ -334,6 +334,9 @@ run_case aether_string_ops   aether "$ROOT_DIR/build/bin/aether" "$FIXTURE_DIR/a
 run_case aether_array_bounds aether "$ROOT_DIR/build/bin/aether" "$FIXTURE_DIR/aether_array_bounds.aether"
 run_case clike_string_ops    clike  "$ROOT_DIR/build/bin/clike"  "$FIXTURE_DIR/clike_string_ops.clike"
 run_case rea_string_ops      rea    "$ROOT_DIR/build/bin/rea"    "$FIXTURE_DIR/rea_string_ops.rea"
+run_case pascal_write        pascal "$ROOT_DIR/build/bin/pascal" "$FIXTURE_DIR/pascal_write.pas"
+run_case aether_write        aether "$ROOT_DIR/build/bin/aether" "$FIXTURE_DIR/aether_write.aether"
+run_case rea_write           rea    "$ROOT_DIR/build/bin/rea"    "$FIXTURE_DIR/rea_write.rea"
 run_asm_roundtrip_case
 run_unknown_frontend_case
 

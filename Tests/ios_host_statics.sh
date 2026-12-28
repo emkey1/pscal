@@ -2,6 +2,8 @@
 # A mutable static in a frontend's compile path is shared by every command on iOS, where a
 # pipeline's stages and a terminal's tabs are threads of one process. compiler.c's made
 # `clike a | clike b` crash the whole app. Such a variable has to be PSCAL_THREAD_LOCAL.
+# The same goes for the shell, the VM, the builtins and the applets: two `md` at once shared the
+# marks of the page they were drawing.
 # Usage: ios_host_statics.sh <iOS-flavoured build dir>. Lists what nm finds in writable data.
 set -euo pipefail
 BUILD_DIR="${1:?usage: ios_host_statics.sh <build dir>}"
@@ -23,7 +25,6 @@ _g_sigArityCount
 _g_sigArityCap
 _g_sigArityOnce
 _break_requested
-_globals_mutex
 _interrupted
 _alarm_fired
 _win_resized
@@ -67,6 +68,250 @@ _pscal_openssh_hostkey_dir.dirbuf
 _pscal_openssh_hostkey_path.pathbuf
 '
 
+# The shell, the VM, the builtins and the applets: "FILE SYMBOL", under the reason it may be shared.
+# Locks, once flags, conditions and thread keys are told by their names and are not listed.
+# vproc.c and the terminal code beside it are the app's kernel, and are not looked at.
+ALLOWED_SHARED='
+# A host shell has these to itself. In the app they only serve as the pattern for a new tab, and
+# each shell works on its own (shellRuntimeCreateContext).
+shell.c _gShellRuntimeDefault
+shell.c _gShellAliasTable
+shell.c _gShellAliasTableCount
+shell.c _gShellFunctionTable
+shell.c _gShellFunctionTableCount
+shell.c _gShellOptionTable
+shell.c _gShellProcessExportFlags
+# Atomic counters and flags, right for every thread.
+shell.c _gShellDebugSwitchGeneration
+shell.c _gShellFuncNestSeen
+shell.c _gShellFunctionChanges
+shell.c _shellOpenHereBody.counter
+builtin.c _gRandBaseSeed
+builtin.c _gRandThreadCounter
+builtin.c _s_pascalInteriorRefs
+vm.c _gVmLiveCount
+vm.c _gVmThreadJobsRunning
+utils.c _g_type_tables_generation
+builtin_network_api.c _g_http_session_gen
+builtin_network_api.c _g_http_session_run
+obj_header.c _g_obj_canary_claimed
+micro_app.c _gMicroGoFileMask
+# Changed only with their lock held.
+ast.c _gShellWordRegistryEnabled
+ast.c _gShellWordRegistryHead
+shell.c _gShellCollateCache
+shell.c _gShellCollateCount
+shell.c _gShellShimCookieHead
+shell.c _gShellVmPool
+shell.c _shellJobTextIntern.capacity
+shell.c _shellJobTextIntern.count
+shell.c _shellJobTextIntern.texts
+builtin.c _gVmShimCookieHead
+builtin.c _gVmStderrSharedShim
+builtin.c _gVmStdinSharedShim
+builtin.c _gVmStdoutSharedShim
+builtin.c _vm_orig_termios
+builtin.c _vm_termios_saved
+builtin_network_api.c _g_http_session_locks
+builtin_network_api.c _g_http_sessions
+sqlite_builtins.c _sqliteHandleCapacity
+sqlite_builtins.c _sqliteHandleTable
+sqlite_builtins.c _sqliteUserLeft
+yyjson_builtins.c _jsonHandleCapacity
+yyjson_builtins.c _jsonHandleTable
+runtime_clipboard.c _clipboard_fallback
+runtime_clipboard.c _clipboard_fallback_len
+sierpinski_threads.c _gSierpinskiPendingWorkers
+sierpinski_threads.c _gSierpinskiWorkersReleased
+utils.c _g_intern_table
+vm.c _gVmProcRegistry
+vm.c _gVmProcRegistryCount
+vm.c _gVmBuiltinNeedsLockCache
+vm.c _gVmBuiltinPointerBases
+vm.c _gVmBuiltinTypeCache
+vm.c _runtimeVTables
+vm.c _s_disposeQuarantine
+vm.c _s_disposeQuarantineNext
+vm.c _s_integerAddressBlocks
+vm.c _s_integerAddressCapacity
+vm.c _s_integerAddressCount
+vm.c _s_integerAddressTable
+micro_app.c _gMicroBridgeStateCapacity
+micro_app.c _gMicroBridgeStateCount
+micro_app.c _gMicroBridgeStates
+micro_app.c _gMicroGoCwd
+micro_app.c _gMicroInputGates
+nextvi_app.c _s_nextvi_session_cap
+nextvi_app.c _s_nextvi_session_count
+nextvi_app.c _s_nextvi_sessions
+utmp_rec.c _gTerminalLogins
+utmp_rec.c _gWriterCancelState
+path_truncate.c _g_pathTruncateAlias
+path_truncate.c _g_pathTruncateAliasLen
+path_truncate.c _g_pathTruncateCancelState
+path_truncate.c _g_pathTruncateMountCount
+path_truncate.c _g_pathTruncateMounts
+path_truncate.c _g_pathTruncatePrimary
+path_truncate.c _g_pathTruncatePrimaryLen
+path_truncate.c _g_pathTruncateReadOnlyMounts
+path_truncate.c _g_procBaseSeeded
+path_truncate.c _g_procBootId
+path_truncate.c _g_procBootMonoNs
+path_truncate.c _g_procBootTime
+path_truncate.c _g_procDevicePrunePending
+path_truncate.c _g_procPrunePending
+path_truncate.c _g_procRefreshLastDeviceMs
+path_truncate.c _g_procRefreshLastDevicePruneMs
+path_truncate.c _g_procRefreshLastFullMs
+path_truncate.c _g_procRefreshLastNetMs
+path_truncate.c _g_procRefreshLastPruneMs
+path_truncate.c _g_procRefreshLastVmMs
+path_truncate.c _g_procRefreshRoot
+path_truncate.c _pathTruncateFetchPrefix.memo_canonical
+path_truncate.c _pathTruncateFetchPrefix.memo_env
+# Filled once, under a once flag or an atomic, and read afterwards.
+builtins.c _gShellBuiltinEntries
+builtins.c _gShellBuiltinTable
+shell.c _gShellUtf8Locale
+shell.c _shellResolveBashPath.initialised
+shell.c _shellResolveBashPath.resolved
+builtin.c _builtinRegistryHash
+builtin.c _builtinTypeHash
+builtin.c _builtin_registry
+builtin.c _builtin_registry_capacity
+builtin.c _builtin_registry_count
+builtin.c _extra_vm_builtins
+builtin.c _extra_vm_builtins_capacity
+builtin.c _num_extra_vm_builtins
+builtin.c _gBuiltinNameAliasCount
+builtin.c _gBuiltinNameAliases
+builtin.c _gBuiltinNameRejecterCount
+builtin.c _gBuiltinNameRejecters
+builtin.c _gNewIntegerBaseNode
+builtin.c _gThreadBuiltinAllowlist.body
+builtin.c _gThreadBuiltinAllowlist.init
+builtin.c _gThreadBuiltinAllowlistCount
+builtin.c _g_core_builtin_masks.body
+builtin.c _g_core_builtin_masks.init
+builtin.c _g_effect_override_set
+builtin.c _g_effect_overrides
+builtin.c _g_effect_overrides_cap
+builtin.c _g_extra_builtins_published
+builtin.c _g_extra_builtins_published_count
+builtin.c _g_language_only_ids
+builtin.c _g_language_only_slot
+builtin.c _g_shell_replaced
+builtin.c _g_shell_replaced_count
+builtin.c _g_shell_view
+builtin.c _g_shell_view_used
+builtin.c _vmBuiltinDispatchTable
+vm.c _vmInterpretProgram.dispatch_table
+vm.c _vmRunEndFns
+vm.c _vmInterpretProgram.dispatch_table_state
+obj_header.c _g_long_double_box_destructor_registered
+obj_header.c _g_obj_destructor_registered
+obj_header.c _g_obj_destructors
+utils.c _g_array_obj_destructor_registered
+utils.c _g_channel_destructor_registered
+utils.c _g_closure_env_destructor_registered
+utils.c _g_enum_obj_destructor_registered
+utils.c _g_file_obj_destructor_registered
+utils.c _g_map_destructor_registered
+utils.c _g_mstream_destructor_registered
+utils.c _g_pointer_obj_cache_ready
+utils.c _g_pointer_obj_destructor_registered
+utils.c _g_record_obj_cache_state
+utils.c _g_record_obj_destructor_registered
+utils.c _g_set_obj_destructor_registered
+utils.c _g_string_obj_destructor_registered
+utils.c _g_task_destructor_registered
+registry.c _registry
+runtime_paths.c _s_runtime_paths.0
+runtime_paths.c _s_runtime_paths.1
+runtime_paths.c _s_runtime_paths.2
+runtime_paths.c _s_runtime_paths.3
+runtime_paths.c _s_runtime_paths.4
+runtime_paths.c _s_runtime_paths.5
+runtime_paths.c _s_runtime_paths.6
+runtime_paths.c _s_runtime_paths.7
+runtime_paths.c _s_runtime_paths.8
+runtime_paths.c _s_runtime_paths.9
+systeminfo.c _gSiSplit
+systeminfo.c _gSiText
+integration.c _g_smallclue_registered_count
+integration.c _g_smallclue_registered_names
+core.c _gAppCommandRunner
+path_truncate.c _g_pathTruncateProvisionHook
+# Looked up on first use, with the same answer for whoever asks first.
+core.c _gSmallclueProcessStartMonoNs
+core.c _smallclueHostRealpathPath.found
+core.c _smallclueHostStatPath.found
+path_truncate.c _pathTruncateSnapshotProcVmState.found
+path_truncate.c _pathTruncateSnapshotProcVmWorkers.found
+pscal_hosts.c _resolve_system_freeaddrinfo.fn
+pscal_hosts.c _resolve_system_getaddrinfo.fn
+utmp_rec.c _layoutIs64.cached
+utmp_rec.c _smallclueUtmpTerminalOpened.boot
+vm.c _pscalVmCallFrameCeiling.cached
+vm.c _pscalVmMutexesCeiling.cached
+vm.c _pscalVmStackCeilingValues.cached
+vm.c _pscalVmThreadsCeiling.cached
+vm.c _vmPageRoundUp.page_size
+# The VM and its signals: Ctrl-C and a stop reach every program in front.
+builtin.c _g_vm_interrupt_broadcast
+builtin.c _g_vm_sigint_pipe.0
+builtin.c _g_vm_sigint_pipe.1
+builtin.c _g_vm_sigint_seen
+builtin.c _g_vm_signal_termios
+builtin.c _g_vm_signal_termios_valid
+builtin.c _g_vm_suspend_requested
+globals.c _break_requested
+# One for the app: pid 1, and the one drawing window.
+init_app.c _initShutdownSignal
+init_app.c _runitHup
+init_app.c _runitServiceCount
+init_app.c _runitServices
+init_app.c _runitTerm
+terrain_shader.c _gCurrentLighting
+terrain_shader.c _gCurrentLightingPreset
+terrain_shader.c _gCurrentPalette
+terrain_shader.c _gCurrentPalettePreset
+terrain_shader.c _gStyleInitialised
+# Switches and counters for debugging.
+main.c _shellDebugLog.log_line
+main.c _shellDebugLog.log_line_checked
+main.c _shellDebugLogf.log_line
+main.c _shellDebugLogf.log_line_checked
+runner.c _runtimeDebugLogEnabled.enabled
+runner.c _runtimeDebugLogEnabled.initialized
+builtin.c _vmTraceStdoutEnabled.trace_mode
+micro_app.c _microResizeTraceEnabled.cached
+micro_app.c _pscalMicroNotifySessionWinsize.miss_log_budget
+pscal_hosts.c _g_pscal_hosts_log_override
+vm.c _gVmBuiltinCallCounts
+vm.c _gVmBuiltinProfileEnabled
+vm.c _gVmOpcodeCounts
+vm.c _gVmOpcodeProfileEnabled
+vm.c _gVmOpcodeProfileHeaderPrinted
+vm.c _gVmOpcodeProfileStream
+vm.c _gVmOpcodeProfileStreamOwned
+vm.c _gVmShellBuiltinProfileCapacity
+vm.c _gVmShellBuiltinProfileCount
+vm.c _gVmShellBuiltinProfiles
+vm.c _vmIosDebugLogf.debug_log
+vm.c _vmIosDebugLogf.debug_log_checked
+vm.c _vmIosDebugLogf.log_line
+vm.c _vmIosDebugLogf.log_line_checked
+vproc_test_app.c _gVprocTestDebug
+vproc_test_app.c _vprocTestSpawnExec.msg
+vproc_test_app.c _vprocTestSpawnExec.msg.57
+# Never written, or refused in the app (plugins).
+od_app.c _smallclueOdCommand.dash
+plugin_loader.c _g_ext_plugin_capacity
+plugin_loader.c _g_ext_plugin_count
+plugin_loader.c _g_ext_plugin_paths
+'
+
 list_writable() {
     nm -m "$1" 2>/dev/null | awk -v want="$2" '
         /\.o:$/ { obj = $1; sub(/:$/, "", obj); next }
@@ -89,23 +334,52 @@ list_writable_openssh() {
     done
 }
 
+list_writable_shared() {
+    local objects="$BUILD_DIR/CMakeFiles"
+    find "$objects/pscal_exsh_static.dir" "$objects/pscal_core_static.dir/components/pscal-core/src" \
+        "$objects/pscal_core_static.dir/src/smallclue/src" "$objects/pscal_vm_static.dir" \
+        -name '*.c.o' ! -path '*/runtime/vproc/*' | sort | while read -r object; do
+        nm -m "$object" 2>/dev/null | awk -v obj="$(basename "$object" .o)" '
+            /\(__DATA,__data\)|\(__DATA,__bss\)|\(__DATA,__common\)|\(common\)/ {
+                if ($NF !~ /^ltmp/ && $NF !~ /([mM]utex|[mM]u|[lL]ock|[oO]nce|[cC]ond|[cC]v|[kK]ey)$/) print obj, $NF
+            }'
+    done
+}
+
 found=$(
     list_writable "$BUILD_DIR/libpscal_pascal_static.a" ""
     list_writable "$BUILD_DIR/libpscal_clike_static.a" ""
     list_writable "$BUILD_DIR/libpscal_rea_static.a" ""
     list_writable "$BUILD_DIR/libpscal_aether_static.a" ""
+    list_writable "$BUILD_DIR/libpscal_json2bc_static.a" ""
+    list_writable "$BUILD_DIR/libpscal_pscald_static.a" ""
+    list_writable "$BUILD_DIR/libpscal_pscalasm_static.a" ""
     list_writable "$BUILD_DIR/libpscal_core_static.a" " compiler.c.o globals.c.o frontend_kind.c.o diagmap.c.o "
     list_writable_openssh
 )
 
 status=0
+# A name is looked up without a pipe: grep -q leaves at the match, and a printf still writing would
+# make the pipeline fail.
 while read -r obj symbol; do
     [ -n "$symbol" ] || continue
-    if ! printf '%s' "$ALLOWED" | grep -qx -- "$symbol"; then
+    if ! grep -qx -- "$symbol" <<< "$ALLOWED"; then
         echo "FAIL ios_host_statics: $symbol in $obj is process-wide; make it PSCAL_THREAD_LOCAL"
         status=1
     fi
 done <<< "$found"
+shared=$(list_writable_shared)
+if [ -z "$shared" ]; then
+    echo "FAIL ios_host_statics: no objects of the shell and the VM under $BUILD_DIR/CMakeFiles"
+    status=1
+fi
+while read -r obj symbol; do
+    [ -n "$symbol" ] || continue
+    if ! grep -qxF -- "$obj $symbol" <<< "$ALLOWED_SHARED"; then
+        echo "FAIL ios_host_statics: $symbol in $obj is shared by every tab; make it PSCAL_THREAD_LOCAL, or list it with the reason"
+        status=1
+    fi
+done <<< "$shared"
 # strtok keeps its place in libc's one static, which no nm of our data shows. Two loops starting
 # together read each other's metadata through it. grep reads all of nm's output, as with pipefail
 # -q could end nm early and hide a match.

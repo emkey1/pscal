@@ -272,6 +272,14 @@ DIR *pscalPathVirtualized_opendir(const char *name) {
     return opendir(host_path);
 }
 
+struct dirent *pscalPathVirtualized_readdir(DIR *dir) {
+    return readdir(dir);
+}
+
+int pscalPathVirtualized_closedir(DIR *dir) {
+    return closedir(dir);
+}
+
 static void setupPathFixture(void) {
     if (gHostRoot[0] != '\0') {
         return;

@@ -29,6 +29,13 @@ cp "${DVTM_DIR}/config.def.h" "${TMP_DIR}/config.h"
 cat > "${TMP_DIR}/main.c" <<'EOF'
 int main(void) { return 0; }
 EOF
+# The one helper of the other applets that dvtm_app.c calls.
+cat > "${TMP_DIR}/strdup.c" <<'EOF'
+#include <string.h>
+
+char *gnuStrdup(const char *s);
+char *gnuStrdup(const char *s) { return strdup(s); }
+EOF
 
 COMMON_FLAGS=(
   -arch arm64
@@ -57,7 +64,7 @@ echo "Compiling dvtm_app shim for iOS..."
 clang "${COMMON_FLAGS[@]}" -DSMALLCLUE_WITH_DVTM -c "${DVTM_APP_SRC}" -o "${TMP_DIR}/dvtm_app.o"
 echo "Linking iOS dvtm sanity binary..."
 clang -arch arm64 -isysroot "${DEVSDK}" -miphoneos-version-min=15.0 \
-  "${TMP_DIR}/main.c" "${TMP_DIR}/dvtm.o" "${TMP_DIR}/vt.o" "${TMP_DIR}/dvtm_app.o" -lcurses -o "${TMP_DIR}/dvtm_sanity"
+  "${TMP_DIR}/main.c" "${TMP_DIR}/strdup.c" "${TMP_DIR}/dvtm.o" "${TMP_DIR}/vt.o" "${TMP_DIR}/dvtm_app.o" -lcurses -o "${TMP_DIR}/dvtm_sanity"
 
 cat > "${TMP_DIR}/dvtm_exit_probe.c" <<'EOF'
 #include <stdio.h>
@@ -94,6 +101,7 @@ clang "${HOST_FLAGS[@]}" -c "${DVTM_DIR}/vt.c" -o "${TMP_DIR}/vt_host.o"
 clang "${HOST_FLAGS[@]}" -c "${DVTM_APP_SRC}" -o "${TMP_DIR}/dvtm_app_host.o"
 clang "${HOST_FLAGS[@]}" -c "${TMP_DIR}/dvtm_exit_probe.c" -o "${TMP_DIR}/dvtm_exit_probe_main.o"
 clang "${TMP_DIR}/dvtm_host.o" "${TMP_DIR}/vt_host.o" "${TMP_DIR}/dvtm_app_host.o" "${TMP_DIR}/dvtm_exit_probe_main.o" \
+  "${TMP_DIR}/strdup.c" \
   -lcurses -lpthread -o "${TMP_DIR}/dvtm_exit_probe"
 
 echo "Running host dvtm exit-shim regression probe..."

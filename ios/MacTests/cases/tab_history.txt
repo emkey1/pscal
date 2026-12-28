@@ -1,0 +1,53 @@
+# A tab of the Mac's shell (and one of ssh, which is the same kind) keeps its history when it goes behind
+# another and comes back, once. What was printed meanwhile comes after it; of far more than is held, the end.
+until 15 ⚡
+menu New Mac Shell Tab
+until 15 mac>
+type clear; for n in $(seq 1 600); do echo row-$n-; done
+key return
+until 15 row-600-
+wait 1
+js (window.rows = term.getRowCount()) > 600 => true
+menu Tab 1
+until 10 ⚡
+menu Tab 2
+until 10 row-600-
+wait 1
+js term.getRowCount() - window.rows => 0
+type sleep 2; echo la''ter
+key return
+menu Tab 1
+wait 3
+menu Tab 2
+until 10 later
+wait 1
+js term.getRowCount() - window.rows => 2
+type sleep 1; seq -f %.0f 100000000 100300000
+key return
+menu Tab 1
+wait 6
+menu Tab 2
+until 15 100300000
+until 5 mac>
+wait 1
+js term.getRowCount() < 600 => true
+js term.getRowText(term.getRowCount() - 2) => 100300000
+type echo af''ter
+key return
+until 5 after
+js term.getRowText(term.getRowCount() - 3) => mac> echo af''ter
+# The window has another size when it comes back.
+menu Tab 1
+resize 800 500
+wait 0.6
+menu Tab 2
+wait 0.6
+type clear; stty size
+key return
+grid 5
+menu Tab 1
+type clear; stty size
+key return
+grid 5
+# As the next case finds it: the app keeps the size.
+resize 960 640

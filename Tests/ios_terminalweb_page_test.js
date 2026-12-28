@@ -249,6 +249,16 @@ test('the same measurement again leaves the grid alone', (page) => {
   assert.strictEqual(page.term.screenSize.width, before);
 });
 
+test('what a page before this one has had is not answered again', (page) => {
+  const answers = () => page.messages.filter((message) => message.name === 'sendInput').length;
+  // Each of these writes has a question in it.
+  page.term.io.writeUTF8 = () => page.term.io.sendString('an answer');
+  page.sandbox.exports.writeB64ForEpoch(1, 'eA==', true);
+  assert.strictEqual(answers(), 0);
+  page.sandbox.exports.writeB64ForEpoch(1, 'eA==', false);
+  assert.strictEqual(answers(), 1);
+});
+
 test('every function native may call is there before load is posted', (page) => {
   const load = page.messages.findIndex((message) => message.name === 'load');
   assert.notStrictEqual(load, -1);

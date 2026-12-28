@@ -63,13 +63,6 @@ static void testSessionStdioDestroy(VProcSessionStdio *session) {
 }
 #define vprocSessionStdioDestroy testSessionStdioDestroy
 
-static volatile int gRuntimeSigintReenterEnabled = 0;
-static volatile int gRuntimeSigintCallbackCount = 0;
-static volatile int gRuntimeSigintShellPid = -1;
-static volatile int gRuntimeSigtstpReenterEnabled = 0;
-static volatile int gRuntimeSigtstpCallbackCount = 0;
-static volatile int gRuntimeSigtstpShellPid = -1;
-static volatile int gRuntimeSigtstpTargetPgid = -1;
 static volatile sig_atomic_t gHostSigintTrapCount = 0;
 static volatile sig_atomic_t gHostSigtstpTrapCount = 0;
 
@@ -83,45 +76,15 @@ static void hostSigtstpTrapHandler(int signo) {
     gHostSigtstpTrapCount++;
 }
 
-void pscalRuntimeRequestSigint(void) {
-    gRuntimeSigintCallbackCount++;
-    if (!gRuntimeSigintReenterEnabled) {
-        return;
-    }
-    int pid = (int)gRuntimeSigintShellPid;
-    if (pid > 0) {
-        (void)vprocGetSid(pid);
-    }
-}
-
-void pscalRuntimeRequestSigtstp(void) {
-    gRuntimeSigtstpCallbackCount++;
-    if (!gRuntimeSigtstpReenterEnabled) {
-        return;
-    }
-    if (gRuntimeSigtstpCallbackCount > 8) {
-        gRuntimeSigtstpReenterEnabled = 0;
-        return;
-    }
-    int target_pgid = (int)gRuntimeSigtstpTargetPgid;
-    if (target_pgid > 0) {
-        (void)vprocKillShim(-target_pgid, SIGTSTP);
-        return;
-    }
-    int pid = (int)gRuntimeSigtstpShellPid;
-    if (pid > 0) {
-        (void)vprocGetSid(pid);
-    }
-}
-
 static int current_waiter_pid(void);
 
+/* Of the thread's own time: on a busy machine it gets less than the clock on the wall says. */
 static void burn_cpu_for_ms(int ms) {
     struct timespec start;
-    assert(clock_gettime(CLOCK_MONOTONIC, &start) == 0);
+    assert(clock_gettime(CLOCK_THREAD_CPUTIME_ID, &start) == 0);
     for (;;) {
         struct timespec now;
-        assert(clock_gettime(CLOCK_MONOTONIC, &now) == 0);
+        assert(clock_gettime(CLOCK_THREAD_CPUTIME_ID, &now) == 0);
         int64_t elapsed_ms = (int64_t)(now.tv_sec - start.tv_sec) * 1000 +
                              (int64_t)(now.tv_nsec - start.tv_nsec) / 1000000;
         if (elapsed_ms >= ms) {
@@ -1303,8 +1266,11 @@ static void *killed_task_main(void *arg) {
     (void)nanosleep(&settle, NULL);
     k->got_lock = killed_task_lock_within(&h->mu, 3000);
     if (k->got_lock) {
-        h->stop = k->stops_helper;
-        pthread_cond_signal(&h->cv);
+        if (k->stops_helper) {
+            h->stop = true;
+            pthread_cond_signal(&h->cv);
+        }
+        /* One that is left isn't woken: Darwin can lose a cancel right behind a wake-up. */
         pthread_mutex_unlock(&h->mu);
     }
     if (k->joins_helper) {
@@ -1387,6 +1353,360 @@ static void assert_killed_task_keeps_helpers_while_it_unwinds(void) {
         assert(helper_result == PTHREAD_CANCELED);
     }
     signal(SIGPIPE, prev_sigpipe);
+}
+
+typedef struct {
+    VProc *vp;
+    int child_pid;
+    bool waits;
+    bool gone;
+} WaitingTask;
+
+static void waiting_task_gone(void *arg) {
+    WaitingTask *w = (WaitingTask *)arg;
+    vprocDeactivate();
+    vprocUnregisterThread(w->vp, pthread_self());
+    __atomic_store_n(&w->gone, true, __ATOMIC_RELEASE);
+}
+
+static void *waiting_task_main(void *arg) {
+    WaitingTask *w = (WaitingTask *)arg;
+    vprocRegisterThread(w->vp, pthread_self());
+    vprocActivate(w->vp);
+    pthread_cleanup_push(waiting_task_gone, w);
+    __atomic_store_n(&w->waits, true, __ATOMIC_RELEASE);
+    int status = 0;
+    (void)vprocWaitPidShim(w->child_pid, &status, 0);
+    pthread_cleanup_pop(1);
+    return NULL;
+}
+
+/* Darwin can lose a cancel that comes about a microsecond behind a wake-up: the thread waited on for good, where
+ * nothing reached it any more. Whatever happens to any task wakes all waits, so here something does just before. */
+static void assert_a_cancel_ends_a_wait_each_time(void) {
+    for (int round = 0; round < 800; ++round) {
+        WaitingTask w = { .vp = vprocCreate(NULL), .child_pid = vprocReservePid() };
+        assert(w.vp);
+        assert(vprocRegisterTidHint(w.child_pid, pthread_self()) == w.child_pid);
+        vprocSetParent(w.child_pid, vprocPid(w.vp));
+        pthread_t thread;
+        assert(pthread_create(&thread, NULL, waiting_task_main, &w) == 0);
+        while (!__atomic_load_n(&w.waits, __ATOMIC_ACQUIRE)) {
+            sched_yield();
+        }
+        usleep(150);
+        vprocSetStopUnsupported(w.child_pid, true);
+        for (volatile int late = 0; late < 800 + (round % 64) * 20; ++late) {
+        }
+        assert(pthread_cancel(thread) == 0);
+        for (int ms = 0; ms < 5000 && !__atomic_load_n(&w.gone, __ATOMIC_ACQUIRE); ++ms) {
+            usleep(1000);
+        }
+        assert(__atomic_load_n(&w.gone, __ATOMIC_ACQUIRE));
+        assert(pthread_join(thread, NULL) == 0);
+        vprocDiscard(w.child_pid);
+        vprocDiscard(vprocPid(w.vp));
+        vprocDestroy(w.vp);
+    }
+}
+
+static atomic_bool gSpawnReady;
+
+/* The status of ENTRY, run as a child. SIG, unless it is 0, comes once the child has set gSpawnReady. */
+static int status_of_spawned(int (*entry)(int, char **), int sig) {
+    alarm(60);
+    VProc *vp = vprocCreate(NULL);
+    assert(vp);
+    vprocRegisterThread(vp, pthread_self());
+    vprocActivate(vp);
+    atomic_store(&gSpawnReady, false);
+    char *argv[] = {"spawned", NULL};
+    pid_t child = vprocSpawnEntry("spawned", true, entry, argv);
+    assert(child > 0);
+    if (sig != 0) {
+        while (!atomic_load(&gSpawnReady)) {
+            usleep(1000);
+        }
+        assert(vprocKillShim(child, sig) == 0);
+    }
+    int status = 0;
+    assert(vprocWaitPidShim(child, &status, 0) == child);
+    vprocDeactivate();
+    vprocUnregisterThread(vp, pthread_self());
+    vprocDiscard(vprocPid(vp));
+    vprocDestroy(vp);
+    alarm(0);
+    return status;
+}
+
+/* A killed task's status is there before its thread is: what the thread does last is waited for. */
+static bool comes_true(atomic_bool *what) {
+    for (int ms = 0; ms < 5000 && !atomic_load(what); ++ms) {
+        usleep(1000);
+    }
+    return atomic_load(what);
+}
+
+static char gLeftOpenPath[PATH_MAX];
+static bool gLeftOpenWaits;
+
+static int leaves_open_entry(int argc, char **argv) {
+    (void)argc;
+    (void)argv;
+    FILE *out = pscalPathVirtualized_fopen(gLeftOpenPath, "w");
+    FILE *in = pscalPathVirtualized_fopen("/dev/null", "r");
+    DIR *dir = pscalPathVirtualized_opendir("/tmp");
+    if (!out || !in || !dir || !pscalPathVirtualized_readdir(dir)) {
+        return 1;
+    }
+    fputs("not flushed", out);
+    atomic_store(&gSpawnReady, true);
+    while (gLeftOpenWaits) {
+        usleep(1000);
+    }
+    return 0;
+}
+
+/* Streams and directories are the task's, as its descriptors are: they close with it, however it ends. Each
+ * took a descriptor of the whole app for good. */
+static void assert_what_a_task_leaves_open_closes_with_it(void) {
+    snprintf(gLeftOpenPath, sizeof(gLeftOpenPath), "/tmp/vproc-left-open-%d", (int)getpid());
+    const int signals[] = {0, SIGTERM, SIGKILL};
+    gLeftOpenWaits = false;
+    /* The first round opens what stays, and its own may not be closed yet: any that stay open show after three. */
+    (void)status_of_spawned(leaves_open_entry, 0);
+    const int before = count_open_host_fds();
+    for (size_t i = 0; i < sizeof(signals) / sizeof(signals[0]); ++i) {
+        gLeftOpenWaits = signals[i] != 0;
+        int status = status_of_spawned(leaves_open_entry, signals[i]);
+        assert(signals[i] ? WIFSIGNALED(status) && WTERMSIG(status) == signals[i] : status == 0);
+        for (int ms = 0; ms < 5000 && count_open_host_fds() > before; ++ms) {
+            usleep(1000);
+        }
+        assert(count_open_host_fds() <= before);
+        char text[32] = "";
+        FILE *back = (fopen)(gLeftOpenPath, "r");
+        assert(back && fgets(text, sizeof(text), back) && strcmp(text, "not flushed") == 0);
+        (fclose)(back);
+    }
+    (unlink)(gLeftOpenPath);
+}
+
+static pthread_mutex_t gLibraryLock = PTHREAD_MUTEX_INITIALIZER;
+static atomic_bool gLibraryDone;
+static atomic_bool gWentOn;
+
+static int library_entry(int argc, char **argv) {
+    (void)argc;
+    (void)argv;
+    const int before = vprocKillsWait();
+    pthread_mutex_lock(&gLibraryLock);
+    atomic_store(&gSpawnReady, true);
+    while (vprocCurrentDyingSignal() == 0) {
+        usleep(1000);
+    }
+    usleep(20000);
+    pthread_mutex_unlock(&gLibraryLock);
+    atomic_store(&gLibraryDone, true);
+    vprocKillsAct(before);
+    atomic_store(&gWentOn, true);
+    return 0;
+}
+
+/* curl, SQLite and libgit2 hold locks where a kill acts, and all tabs need those. */
+static void assert_a_kill_waits_for_a_library(void) {
+    atomic_store(&gLibraryDone, false);
+    atomic_store(&gWentOn, false);
+    int status = status_of_spawned(library_entry, SIGTERM);
+    assert(WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM);
+    assert(comes_true(&gLibraryDone));
+    assert(pthread_mutex_trylock(&gLibraryLock) == 0);
+    pthread_mutex_unlock(&gLibraryLock);
+    usleep(20000);
+    assert(!atomic_load(&gWentOn));
+}
+
+static atomic_bool gApartMayEnd;
+static atomic_bool gApartDropped;
+
+static void apart_work(void *arg) {
+    while (!atomic_load(&gApartMayEnd)) {
+        usleep(1000);
+    }
+    *(int *)arg = 5;
+}
+
+static void apart_drop(void *arg) {
+    atomic_store(&gApartDropped, *(int *)arg == 5);
+    free(arg);
+}
+
+static int apart_entry(int argc, char **argv) {
+    (void)argc;
+    (void)argv;
+    int *answer = calloc(1, sizeof(*answer));
+    atomic_store(&gSpawnReady, true);
+    if (!vprocRunApart(apart_work, apart_drop, answer)) {
+        return 1;
+    }
+    int got = *answer;
+    free(answer);
+    return got;
+}
+
+/* A question to a name server can't be broken off. The task leaves it behind, and it cleans up by itself. */
+static void assert_work_apart_can_be_left(void) {
+    atomic_store(&gApartDropped, false);
+    atomic_store(&gApartMayEnd, true);
+    int status = status_of_spawned(apart_entry, 0);
+    assert(WIFEXITED(status) && WEXITSTATUS(status) == 5);
+    assert(!atomic_load(&gApartDropped));
+    atomic_store(&gApartMayEnd, false);
+    status = status_of_spawned(apart_entry, SIGTERM);
+    assert(WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM);
+    assert(!atomic_load(&gApartDropped));
+    atomic_store(&gApartMayEnd, true);
+    assert(comes_true(&gApartDropped));
+}
+
+static atomic_int gReadersUp;
+static atomic_int gReadersGone;
+static atomic_bool gReadersGo;
+
+static void reader_gone(void *arg) {
+    (void)arg;
+    atomic_fetch_add(&gReadersGone, 1);
+}
+
+static int one_byte_entry(int argc, char **argv) {
+    (void)argc;
+    (void)argv;
+    char c;
+    ssize_t got = 0;
+    pthread_cleanup_push(reader_gone, NULL);
+    atomic_fetch_add(&gReadersUp, 1);
+    while (!atomic_load(&gReadersGo)) {
+    }
+    got = vprocReadShim(gSpawnSlot, &c, 1);
+    pthread_cleanup_pop(1);
+    return got == 1 ? 3 : 4;
+}
+
+/* "There is something to read" is true for both of two readers, and only one of them gets it. The other then
+ * waited in a read of the host's, where no signal reaches it. */
+static void assert_two_readers_of_a_fifo_both_end(void) {
+    alarm(120);
+    char path[] = "/tmp/vproc-two-readers-XXXXXX";
+    assert((mkdtemp)(path));
+    char fifo[PATH_MAX];
+    snprintf(fifo, sizeof(fifo), "%s/p", path);
+    assert((mkfifo)(fifo, 0600) == 0);
+    VProc *vp = vprocCreate(NULL);
+    assert(vp);
+    vprocRegisterThread(vp, pthread_self());
+    vprocActivate(vp);
+    for (int round = 0; round < 10; ++round) {
+        gSpawnSlot = vprocOpenShim(fifo, O_RDWR);
+        assert(gSpawnSlot > STDERR_FILENO);
+        assert(vprocWriteShim(gSpawnSlot, "x", 1) == 1);
+        atomic_store(&gReadersUp, 0);
+        atomic_store(&gReadersGone, 0);
+        atomic_store(&gReadersGo, false);
+        char *argv[] = {"reader", NULL};
+        pid_t reader[2];
+        for (int i = 0; i < 2; ++i) {
+            reader[i] = vprocSpawnEntry("reader", true, one_byte_entry, argv);
+            assert(reader[i] > 0);
+        }
+        while (atomic_load(&gReadersUp) < 2) {
+            usleep(100);
+        }
+        atomic_store(&gReadersGo, true);
+        int status = 0;
+        pid_t first = vprocWaitPidShim(-1, &status, 0);
+        assert(first == reader[0] || first == reader[1]);
+        assert(WIFEXITED(status) && WEXITSTATUS(status) == 3);
+        pid_t other = first == reader[0] ? reader[1] : reader[0];
+        usleep(20000);
+        assert(vprocKillShim(other, SIGTERM) == 0);
+        assert(vprocWaitPidShim(other, &status, 0) == other);
+        assert(WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM);
+        for (int ms = 0; ms < 5000 && atomic_load(&gReadersGone) < 2; ++ms) {
+            usleep(1000);
+        }
+        assert(atomic_load(&gReadersGone) == 2);
+        assert(vprocCloseShim(gSpawnSlot) == 0);
+    }
+    vprocDeactivate();
+    vprocUnregisterThread(vp, pthread_self());
+    vprocDiscard(vprocPid(vp));
+    vprocDestroy(vp);
+    (unlink)(fifo);
+    (rmdir)(path);
+    alarm(0);
+}
+
+static void ends_with_130(int sig) {
+    (void)sig;
+    atomic_store(&gWentOn, true);
+}
+
+static int catches_int_entry(int argc, char **argv) {
+    (void)argc;
+    (void)argv;
+    struct sigaction action;
+    memset(&action, 0, sizeof(action));
+    action.sa_handler = ends_with_130;
+    sigemptyset(&action.sa_mask);
+    assert(vprocSigaction(vprocPid(vprocCurrent()), SIGINT, &action, NULL) == 0);
+    atomic_store(&gWentOn, false);
+    const bool waits = gLeftOpenWaits;
+    atomic_store(&gSpawnReady, true);
+    while (waits && !atomic_load(&gWentOn)) {
+        (void)vprocPollShim(NULL, 0, 10);
+    }
+    return 130;
+}
+
+/* 130 stands for Ctrl-C only when one came: the compilers' programs catch it, and end with that number. */
+static void assert_130_is_a_signals_only_after_one(void) {
+    gLeftOpenWaits = false;
+    int status = status_of_spawned(catches_int_entry, 0);
+    assert(WIFEXITED(status) && WEXITSTATUS(status) == 130);
+    gLeftOpenWaits = true;
+    status = status_of_spawned(catches_int_entry, SIGINT);
+    assert(WIFSIGNALED(status) && WTERMSIG(status) == SIGINT);
+}
+
+static int execs_entry(int argc, char **argv) {
+    (void)argc;
+    (void)argv;
+    const int pid = vprocPid(vprocCurrent());
+    struct sigaction action;
+    memset(&action, 0, sizeof(action));
+    action.sa_handler = ends_with_130;
+    sigemptyset(&action.sa_mask);
+    assert(vprocSigaction(pid, SIGTERM, &action, NULL) == 0);
+    action.sa_handler = SIG_IGN;
+    assert(vprocSigaction(pid, SIGHUP, &action, NULL) == 0);
+    vprocSetShellTask(pid, true);
+    if (!vprocShellExecs(pid)) {
+        return 1;
+    }
+    /* As across any exec: a handler is gone, what is ignored stays ignored. */
+    if (vprocSigaction(pid, SIGHUP, NULL, &action) != 0 || action.sa_handler != SIG_IGN) {
+        return 2;
+    }
+    atomic_store(&gSpawnReady, true);
+    for (;;) {
+        (void)vprocPollShim(NULL, 0, 10);
+    }
+}
+
+/* What a shell runs in its own place is any program: a signal ends it, though the shell had caught that. */
+static void assert_a_program_in_a_shells_place_gets_its_signals(void) {
+    int status = status_of_spawned(execs_entry, SIGTERM);
+    assert(WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM);
 }
 
 /* On a thread of its own a killed task doesn't unwind by itself: all of its threads end. */
@@ -4713,7 +5033,7 @@ static size_t read_numeric_virtual_entries(const char *dir_path, int *out, size_
     assert(dir);
     size_t count = 0;
     struct dirent *entry = NULL;
-    while ((entry = readdir(dir)) != NULL) {
+    while ((entry = pscalPathVirtualized_readdir(dir)) != NULL) {
         if (entry->d_name[0] == '\0') {
             continue;
         }
@@ -4727,7 +5047,7 @@ static size_t read_numeric_virtual_entries(const char *dir_path, int *out, size_
             out[count++] = (int)parsed;
         }
     }
-    closedir(dir);
+    pscalPathVirtualized_closedir(dir);
     return count;
 }
 
@@ -6793,14 +7113,14 @@ static void assert_path_virtualized_relative_ops_follow_session_cwd(void) {
     bool saw_tab_only = false;
     bool saw_host_only = false;
     struct dirent *entry = NULL;
-    while ((entry = readdir(dir)) != NULL) {
+    while ((entry = pscalPathVirtualized_readdir(dir)) != NULL) {
         if (strcmp(entry->d_name, "tab-only.txt") == 0) {
             saw_tab_only = true;
         } else if (strcmp(entry->d_name, "host-only.txt") == 0) {
             saw_host_only = true;
         }
     }
-    closedir(dir);
+    pscalPathVirtualized_closedir(dir);
     assert(saw_tab_only);
     assert(!saw_host_only);
 
@@ -7777,7 +8097,6 @@ static void assert_runtime_request_ctrl_c_dispatches_to_foreground_job(void) {
     assert(vprocSetPgid(worker_pid, worker_pid) == 0);
     assert(vprocSetForegroundPgid(shell_pid, worker_pid) == 0);
 
-    gRuntimeSigintCallbackCount = 0;
     assert(vprocRequestControlSignal(SIGINT));
 
     int status = 0;
@@ -7793,7 +8112,6 @@ static void assert_runtime_request_ctrl_c_dispatches_to_foreground_job(void) {
     assert(waited == worker_pid);
     assert(WIFSIGNALED(status));
     assert(WTERMSIG(status) == SIGINT);
-    assert(gRuntimeSigintCallbackCount == 0);
 
     vprocDestroy(worker_vp);
     vprocDeactivate();
@@ -7833,7 +8151,6 @@ static void assert_runtime_request_ctrl_z_stops_foreground_job(void) {
     assert(vprocSetPgid(worker_pid, worker_pid) == 0);
     assert(vprocSetForegroundPgid(shell_pid, worker_pid) == 0);
 
-    gRuntimeSigtstpCallbackCount = 0;
     assert(vprocRequestControlSignal(SIGTSTP));
 
     int status = 0;
@@ -7849,7 +8166,6 @@ static void assert_runtime_request_ctrl_z_stops_foreground_job(void) {
     assert(waited == worker_pid);
     assert(WIFSTOPPED(status));
     assert(WSTOPSIG(status) == SIGTSTP);
-    assert(gRuntimeSigtstpCallbackCount == 0);
 
     assert(vprocKillShim(worker_pid, SIGCONT) == 0);
     vprocMarkExit(worker_vp, 0);
@@ -7892,7 +8208,6 @@ static void assert_runtime_request_ctrl_c_dispatches_with_explicit_shell_pid(voi
     assert(vprocSetPgid(worker_pid, worker_pid) == 0);
     assert(vprocSetForegroundPgid(shell_pid, worker_pid) == 0);
 
-    gRuntimeSigintCallbackCount = 0;
     assert(vprocRequestControlSignalForShell(shell_pid, SIGINT));
 
     int status = 0;
@@ -7908,7 +8223,6 @@ static void assert_runtime_request_ctrl_c_dispatches_with_explicit_shell_pid(voi
     assert(waited == worker_pid);
     assert(WIFSIGNALED(status));
     assert(WTERMSIG(status) == SIGINT);
-    assert(gRuntimeSigintCallbackCount == 0);
 
     vprocDestroy(worker_vp);
     vprocDeactivate();
@@ -7946,7 +8260,6 @@ static void assert_runtime_request_ctrl_z_stops_with_explicit_shell_pid(void) {
     assert(vprocSetPgid(worker_pid, worker_pid) == 0);
     assert(vprocSetForegroundPgid(shell_pid, worker_pid) == 0);
 
-    gRuntimeSigtstpCallbackCount = 0;
     assert(vprocRequestControlSignalForShell(shell_pid, SIGTSTP));
 
     int status = 0;
@@ -7962,7 +8275,6 @@ static void assert_runtime_request_ctrl_z_stops_with_explicit_shell_pid(void) {
     assert(waited == worker_pid);
     assert(WIFSTOPPED(status));
     assert(WSTOPSIG(status) == SIGTSTP);
-    assert(gRuntimeSigtstpCallbackCount == 0);
 
     assert(vprocKillShim(worker_pid, SIGCONT) == 0);
     vprocMarkExit(worker_vp, 0);
@@ -8022,7 +8334,6 @@ static void assert_ctrl_c_ends_foreground_job_in_session(const char *label, uint
     vprocSetShellSelfTid(pthread_self());
     assert(vprocSetForegroundPgid(shell_pid, worker_pid) == 0);
 
-    gRuntimeSigintCallbackCount = 0;
     assert(vprocRequestControlSignalForSession(session_id, SIGINT));
 
     int status = 0;
@@ -8038,7 +8349,6 @@ static void assert_ctrl_c_ends_foreground_job_in_session(const char *label, uint
     assert(waited == worker_pid);
     assert(WIFSIGNALED(status));
     assert(WTERMSIG(status) == SIGINT);
-    assert(gRuntimeSigintCallbackCount == 0);
 
     vprocSessionStdioDestroy(session);
     vprocDestroy(worker_vp);
@@ -8102,7 +8412,6 @@ static void assert_runtime_request_ctrl_z_stops_with_explicit_session_id(void) {
     vprocSetShellSelfTid(pthread_self());
     assert(vprocSetForegroundPgid(shell_pid, worker_pid) == 0);
 
-    gRuntimeSigtstpCallbackCount = 0;
     assert(vprocRequestControlSignalForSession(session_id, SIGTSTP));
 
     int status = 0;
@@ -8118,7 +8427,6 @@ static void assert_runtime_request_ctrl_z_stops_with_explicit_session_id(void) {
     assert(waited == worker_pid);
     assert(WIFSTOPPED(status));
     assert(WSTOPSIG(status) == SIGTSTP);
-    assert(gRuntimeSigtstpCallbackCount == 0);
 
     assert(vprocKillShim(worker_pid, SIGCONT) == 0);
     vprocMarkExit(worker_vp, 0);
@@ -8338,85 +8646,59 @@ static void assert_runtime_request_ctrl_signals_defer_when_soft_disabled_env(voi
     }
 }
 
-static void assert_sigint_runtime_callback_reenters_without_deadlock(void) {
-    int prev_shell = vprocGetShellSelfPid();
+static int a_shell_in_front(void) {
     int shell_pid = vprocReservePid();
     assert(shell_pid > 0);
-
     vprocSetShellSelfPid(shell_pid);
     vprocSetShellSelfTid(pthread_self());
     assert(vprocRegisterTidHint(shell_pid, pthread_self()) == shell_pid);
     assert(vprocSetSid(shell_pid, shell_pid) == 0);
     assert(vprocSetPgid(shell_pid, shell_pid) == 0);
     assert(vprocSetForegroundPgid(shell_pid, shell_pid) == 0);
-
-    gRuntimeSigintShellPid = shell_pid;
-    gRuntimeSigintCallbackCount = 0;
-    gRuntimeSigintReenterEnabled = 1;
-    assert(vprocKillShim(shell_pid, SIGINT) == 0);
-    gRuntimeSigintReenterEnabled = 0;
-
-    assert(gRuntimeSigintCallbackCount > 0);
-    vprocSetShellSelfPid(prev_shell);
+    /* As a tab's shell says of itself: no signal ends its thread, it looks at each one. */
+    vprocSetShellTask(shell_pid, true);
+    vprocSetUnwindsItself(shell_pid, true);
+    return shell_pid;
 }
 
-static void assert_sigtstp_runtime_callback_reenters_without_deadlock(void) {
+static bool signal_waits(int pid, int sig) {
+    sigset_t pending;
+    sigemptyset(&pending);
+    assert(vprocSigpending(pid, &pending) == 0);
+    return sigismember(&pending, sig) == 1;
+}
+
+/* A shell with no command in front of it has the key itself, and it waits on its task until the shell
+ * looks. A flag of the whole app was raised besides, and whoever looked first took it. */
+static void assert_a_shells_own_key_waits_on_its_task(void) {
     int prev_shell = vprocGetShellSelfPid();
-    int shell_pid = vprocReservePid();
-    assert(shell_pid > 0);
-
-    vprocSetShellSelfPid(shell_pid);
-    vprocSetShellSelfTid(pthread_self());
-    assert(vprocRegisterTidHint(shell_pid, pthread_self()) == shell_pid);
-    assert(vprocSetSid(shell_pid, shell_pid) == 0);
-    assert(vprocSetPgid(shell_pid, shell_pid) == 0);
-    assert(vprocSetForegroundPgid(shell_pid, shell_pid) == 0);
-
-    gRuntimeSigtstpShellPid = shell_pid;
-    gRuntimeSigtstpCallbackCount = 0;
-    gRuntimeSigtstpReenterEnabled = 1;
-    assert(vprocKillShim(shell_pid, SIGTSTP) == 0);
-    gRuntimeSigtstpReenterEnabled = 0;
-
-    /* SIGTSTP delivery is now fully virtualized in vproc for shell-owned
-     * control flow; no out-of-band runtime callback should be needed. */
-    assert(gRuntimeSigtstpCallbackCount == 0);
+    int shell_pid = a_shell_in_front();
+    const int keys[] = { SIGINT, SIGTSTP };
+    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); ++i) {
+        assert(!signal_waits(shell_pid, keys[i]));
+        assert(vprocRequestControlSignalForShell(shell_pid, keys[i]));
+        assert(signal_waits(shell_pid, keys[i]));
+        assert(vprocTakePendingSignal(shell_pid, keys[i]));
+        assert(!signal_waits(shell_pid, keys[i]));
+        assert(vprocKillShim(shell_pid, keys[i]) == 0);
+        assert(vprocTakePendingSignal(shell_pid, keys[i]));
+    }
     vprocSetShellSelfPid(prev_shell);
 }
 
-static void assert_sigtstp_runtime_callback_foreground_reentry_is_single_shot(void) {
+/* The second tab showed the last prompt. The first one's key is the first one's all the same. */
+static void assert_a_key_reaches_only_its_tab(void) {
     int prev_shell = vprocGetShellSelfPid();
-    int shell_pid = vprocReservePid();
-    int fg_pid = vprocReservePid();
-    assert(shell_pid > 0);
-    assert(fg_pid > 0);
-
-    vprocSetShellSelfPid(shell_pid);
-    vprocSetShellSelfTid(pthread_self());
-    assert(vprocRegisterTidHint(shell_pid, pthread_self()) == shell_pid);
-    assert(vprocSetSid(shell_pid, shell_pid) == 0);
-    assert(vprocSetPgid(shell_pid, shell_pid) == 0);
-    vprocSetStopUnsupported(shell_pid, true);
-
-    assert(vprocSetSid(fg_pid, shell_pid) == 0);
-    assert(vprocSetPgid(fg_pid, fg_pid) == 0);
-    vprocSetStopUnsupported(fg_pid, true);
-    assert(vprocSetForegroundPgid(shell_pid, fg_pid) == 0);
-
-    gRuntimeSigtstpShellPid = shell_pid;
-    gRuntimeSigtstpTargetPgid = fg_pid;
-    gRuntimeSigtstpCallbackCount = 0;
-    gRuntimeSigtstpReenterEnabled = 1;
-
-    assert(vprocKillShim(shell_pid, SIGTSTP) == 0);
-
-    gRuntimeSigtstpReenterEnabled = 0;
-    gRuntimeSigtstpTargetPgid = -1;
-    assert(gRuntimeSigtstpCallbackCount == 0);
+    int first = a_shell_in_front();
+    int second = a_shell_in_front();
+    assert(vprocRequestControlSignalForShell(first, SIGINT));
+    assert(signal_waits(first, SIGINT));
+    assert(!signal_waits(second, SIGINT));
+    assert(vprocTakePendingSignal(first, SIGINT));
     vprocSetShellSelfPid(prev_shell);
 }
 
-static void assert_sigtstp_non_shell_same_tid_does_not_request_runtime_suspend(void) {
+static void assert_sigtstp_non_shell_same_tid_stops_the_task(void) {
     int prev_shell = vprocGetShellSelfPid();
     int shell_pid = vprocReservePid();
     int worker_pid = vprocReservePid();
@@ -8439,10 +8721,7 @@ static void assert_sigtstp_non_shell_same_tid_does_not_request_runtime_suspend(v
     assert(vprocSetPgid(worker_pid, worker_pid) == 0);
     assert(vprocSetForegroundPgid(shell_pid, worker_pid) == 0);
 
-    gRuntimeSigtstpCallbackCount = 0;
-    gRuntimeSigtstpReenterEnabled = 0;
     assert(vprocKillShim(worker_pid, SIGTSTP) == 0);
-    assert(gRuntimeSigtstpCallbackCount == 0);
 
     int status = 0;
     assert(vprocWaitPidShim(worker_pid, &status, WUNTRACED) == worker_pid);
@@ -8616,7 +8895,7 @@ static void assert_stop_unsupported_sigtstp_queues_pending_signal(void) {
     vprocSetShellSelfPid(prev_shell);
 }
 
-static void assert_sigint_non_shell_same_tid_does_not_request_runtime_interrupt(void) {
+static void assert_sigint_non_shell_same_tid_ends_the_task(void) {
     int prev_shell = vprocGetShellSelfPid();
     int shell_pid = vprocReservePid();
     int worker_pid = vprocReservePid();
@@ -8639,10 +8918,7 @@ static void assert_sigint_non_shell_same_tid_does_not_request_runtime_interrupt(
     assert(vprocSetPgid(worker_pid, worker_pid) == 0);
     assert(vprocSetForegroundPgid(shell_pid, worker_pid) == 0);
 
-    gRuntimeSigintCallbackCount = 0;
-    gRuntimeSigintReenterEnabled = 0;
     assert(vprocKillShim(worker_pid, SIGINT) == 0);
-    assert(gRuntimeSigintCallbackCount == 0);
 
     int status = 0;
     assert(vprocWaitPidShim(worker_pid, &status, 0) == worker_pid);
@@ -8676,6 +8952,131 @@ static void assert_stream_end_with_thread(void) {
         assert(got == 0);
         vprocHostClose(p[0]);
     }
+}
+
+static int read_slot_of_cookie(void *cookie, char *buf, int len) {
+    return (int)vprocReadShim(*(const int *)cookie, buf, (size_t)len);
+}
+
+/* What a program has read ahead of its input goes back to the file when it ends, also with a character
+ * put back that was not the last one read. A pipe can't be set back, and keeps what the stream has. */
+static void assert_stream_gives_back_what_it_read_ahead(void) {
+    char templ[] = "/tmp/vproc-ahead-XXXXXX";
+    int host = (mkstemp)(templ);
+    assert(host >= 0);
+    assert(vprocHostWrite(host, "0123456789", 10) == 10);
+    VProc *vp = vprocCreate(NULL);
+    assert(vp);
+    vprocActivate(vp);
+    int file = vprocOpenAt(vp, templ, O_RDONLY, 0);
+    assert(file > STDERR_FILENO);
+    FILE *stream = funopen(&file, read_slot_of_cookie, NULL, NULL, NULL);
+    assert(stream);
+    vprocStreamGiveBack(stream, file);
+    assert(vprocLseekShim(file, 0, SEEK_CUR) == 0);
+    assert(getc(stream) == '0' && getc(stream) == '1' && getc(stream) == '2');
+    assert(vprocLseekShim(file, 0, SEEK_CUR) == 10);
+    vprocStreamGiveBack(stream, file);
+    assert(vprocLseekShim(file, 0, SEEK_CUR) == 3);
+    vprocStreamGiveBack(stream, file);
+    assert(vprocLseekShim(file, 0, SEEK_CUR) == 3);
+    assert(getc(stream) == '3' && getc(stream) == '4' && ungetc('4', stream) == '4');
+    vprocStreamGiveBack(stream, file);
+    assert(vprocLseekShim(file, 0, SEEK_CUR) == 4);
+    assert(getc(stream) == '4' && getc(stream) == '5' && ungetc('x', stream) == 'x');
+    vprocStreamGiveBack(stream, file);
+    assert(vprocLseekShim(file, 0, SEEK_CUR) == 5);
+    fclose(stream);
+
+    int p[2];
+    assert(vprocPipe(vp, p) == 0);
+    assert(vprocWriteShim(p[1], "abc", 3) == 3);
+    stream = funopen(&p[0], read_slot_of_cookie, NULL, NULL, NULL);
+    assert(stream);
+    assert(getc(stream) == 'a');
+    vprocStreamGiveBack(stream, p[0]);
+    assert(getc(stream) == 'b');
+    fclose(stream);
+
+    vprocDeactivate();
+    vprocDestroy(vp);
+    vprocHostClose(host);
+    (unlink)(templ);
+}
+
+static bool news_moved(const unsigned *news, unsigned *seen) {
+    const unsigned now = __atomic_load_n(news, __ATOMIC_ACQUIRE);
+    const bool moved = now != *seen;
+    *seen = now;
+    return moved;
+}
+
+/* A program looks its standard streams up again only when this counter has moved. So whatever puts something
+ * else into one of the slots 0 to 2 has to move it, and what is done to the others should not. */
+static void assert_stdio_news_follows_slots_0_to_2(void) {
+    VProc *vp = vprocCreate(NULL);
+    assert(vp);
+    unsigned seen = 0;
+    int p[2];
+    assert(vprocPipe(vp, p) == 0);
+    assert(p[0] > STDERR_FILENO && p[1] > STDERR_FILENO);
+    (void)news_moved(&gVprocStdioNews, &seen);
+    int file = vprocOpenAt(vp, "/dev/null", O_RDWR, 0);
+    assert(file > STDERR_FILENO);
+    int copy = vprocDup(vp, file);
+    assert(copy > STDERR_FILENO);
+    assert(vprocDup2(vp, p[1], copy) == copy);
+    assert(!news_moved(&gVprocStdioNews, &seen));
+    for (int fd = STDIN_FILENO; fd <= STDERR_FILENO; ++fd) {
+        assert(vprocDup2(vp, file, fd) == fd);
+        assert(news_moved(&gVprocStdioNews, &seen));
+        assert(vprocDup2(vp, p[1], fd) == fd);
+        assert(news_moved(&gVprocStdioNews, &seen));
+        assert(vprocClose(vp, fd) == 0);
+        assert(news_moved(&gVprocStdioNews, &seen));
+        assert(vprocDup2(vp, file, fd) == fd);
+        assert(news_moved(&gVprocStdioNews, &seen));
+        int host = vprocHostOpen("/dev/null", O_RDWR);
+        assert(host >= 0);
+        assert(vprocReplaceStdio(vp, fd, host) >= 0);
+        assert(news_moved(&gVprocStdioNews, &seen));
+        assert(vprocRestoreHostFd(vp, fd, host) >= 0);
+        assert(news_moved(&gVprocStdioNews, &seen));
+        vprocHostClose(host);
+    }
+    assert(vprocClose(vp, copy) == 0 && vprocClose(vp, file) == 0);
+    assert(!news_moved(&gVprocStdioNews, &seen));
+    vprocDestroy(vp);
+}
+
+/* The VM looks at its task's signals only when this counter has moved: a signal that is caught, one that
+ * waits because it is blocked, a stop and a fatal one all have to move it. */
+static void assert_signal_news_moves_with_every_signal(void) {
+    VProc *vp = vprocCreate(NULL);
+    assert(vp);
+    int pid = vprocPid(vp);
+    struct sigaction sa = {0};
+    sa.sa_handler = test_handler;
+    assert(vprocSigaction(pid, SIGUSR1, &sa, NULL) == 0);
+    sigset_t block;
+    sigemptyset(&block);
+    sigaddset(&block, SIGUSR2);
+    assert(vprocSigprocmask(pid, SIG_BLOCK, &block, NULL) == 0);
+    unsigned seen = 0;
+    (void)news_moved(&gVprocSignalNews, &seen);
+    assert(!news_moved(&gVprocSignalNews, &seen));
+    static const int signals[] = { SIGUSR1, SIGUSR2, SIGTSTP, SIGTERM };
+    for (size_t i = 0; i < sizeof(signals) / sizeof(signals[0]); ++i) {
+        if (signals[i] == SIGTERM) {
+            assert(vprocKillShim(pid, SIGCONT) == 0);
+            (void)news_moved(&gVprocSignalNews, &seen);
+        }
+        assert(vprocKillShim(pid, signals[i]) == 0);
+        assert(news_moved(&gVprocSignalNews, &seen));
+    }
+    vprocMarkExit(vp, 0);
+    vprocDiscard(pid);
+    vprocDestroy(vp);
 }
 
 #if defined(__APPLE__)
@@ -9001,6 +9402,60 @@ static void *vproc_poll_pipe_thread(void *arg) {
     return NULL;
 }
 
+static VProc *vproc_for_descriptor_test(void) {
+    VProcOptions opts = vprocDefaultOptions();
+    opts.pid_hint = vprocReservePid();
+    VProc *vp = vprocCreate(&opts);
+    assert(vp);
+    return vp;
+}
+
+/* The number of a descriptor that is closed is the next one's to have, and that one may be
+ * another task's: the end of the task that had it first is not to close it. */
+static void assert_ending_task_leaves_a_reused_number_alone(void) {
+    struct stat before;
+    struct stat after;
+
+    /* A stream on a descriptor of the task's, as a pager's temporary file is. */
+    VProc *vp = vproc_for_descriptor_test();
+    vprocActivate(vp);
+    int number = vprocHostDup(STDERR_FILENO);
+    assert(number > STDERR_FILENO);
+    FILE *stream = fdopen(number, "w");
+    assert(stream);
+    assert(vprocHostFclose(stream) == 0);
+    vprocDeactivate();
+    int other = open("/dev/null", O_RDONLY);
+    assert(other == number);
+    assert(fstat(other, &before) == 0);
+    vprocDestroy(vp);
+    assert(fstat(other, &after) == 0);
+    assert(after.st_dev == before.st_dev && after.st_ino == before.st_ino);
+    close(other);
+
+    /* One task's descriptor that another closes, as a pipeline's last stage does. */
+    VProc *owner = vproc_for_descriptor_test();
+    VProc *closer = vproc_for_descriptor_test();
+    vprocActivate(owner);
+    number = vprocHostDup(STDERR_FILENO);
+    vprocDeactivate();
+    vprocActivate(closer);
+    assert(vprocHostClose(number) == 0);
+    vprocDeactivate();
+    other = open("/dev/null", O_RDONLY);
+    assert(other == number);
+    vprocDestroy(owner);
+    assert(fstat(other, &after) == 0);
+    /* What it left open is still closed with it. */
+    vprocActivate(closer);
+    int left_open = vprocHostDup(other);
+    vprocDeactivate();
+    assert(fcntl(left_open, F_GETFD) >= 0);
+    vprocDestroy(closer);
+    assert(fcntl(left_open, F_GETFD) < 0);
+    close(other);
+}
+
 static void assert_two_pollers_on_a_pipe_keep_moving(void) {
     enum { THREADS = 2 };
     atomic_int finished = 0;
@@ -9117,12 +9572,26 @@ int main(void) {
     assert_closed_pipe_write_raises_sigpipe();
     fprintf(stderr, "TEST killed_task_keeps_helpers_while_it_unwinds\n");
     assert_killed_task_keeps_helpers_while_it_unwinds();
+    fprintf(stderr, "TEST a_cancel_ends_a_wait_each_time\n");
+    assert_a_cancel_ends_a_wait_each_time();
     fprintf(stderr, "TEST kill_ends_every_thread_of_a_task\n");
     assert_kill_ends_every_thread_of_a_task();
     fprintf(stderr, "TEST spawn_entry_runs_as_a_child\n");
     assert_spawn_entry_runs_as_a_child();
     fprintf(stderr, "TEST kill_ends_scopes_and_descendants\n");
     assert_kill_ends_scopes_and_descendants();
+    fprintf(stderr, "TEST what_a_task_leaves_open_closes_with_it\n");
+    assert_what_a_task_leaves_open_closes_with_it();
+    fprintf(stderr, "TEST a_kill_waits_for_a_library\n");
+    assert_a_kill_waits_for_a_library();
+    fprintf(stderr, "TEST work_apart_can_be_left\n");
+    assert_work_apart_can_be_left();
+    fprintf(stderr, "TEST two_readers_of_a_fifo_both_end\n");
+    assert_two_readers_of_a_fifo_both_end();
+    fprintf(stderr, "TEST 130_is_a_signals_only_after_one\n");
+    assert_130_is_a_signals_only_after_one();
+    fprintf(stderr, "TEST a_program_in_a_shells_place_gets_its_signals\n");
+    assert_a_program_in_a_shells_place_gets_its_signals();
     fprintf(stderr, "TEST cancelled_terminal_read_leaves_terminal_usable\n");
     assert_cancelled_terminal_read_leaves_terminal_usable();
     fprintf(stderr, "TEST fcntl_keeps_session_host_stdin_blocking\n");
@@ -9404,34 +9873,40 @@ int main(void) {
     assert_runtime_request_ctrl_signals_defer_when_session_passthrough();
     fprintf(stderr, "TEST runtime_request_ctrl_signals_defer_when_soft_disabled_env\n");
     assert_runtime_request_ctrl_signals_defer_when_soft_disabled_env();
-    fprintf(stderr, "TEST sigint_runtime_callback_reenters_without_deadlock\n");
-    assert_sigint_runtime_callback_reenters_without_deadlock();
-    fprintf(stderr, "TEST sigtstp_runtime_callback_reenters_without_deadlock\n");
-    assert_sigtstp_runtime_callback_reenters_without_deadlock();
-    fprintf(stderr, "TEST sigtstp_runtime_callback_foreground_reentry_is_single_shot\n");
-    assert_sigtstp_runtime_callback_foreground_reentry_is_single_shot();
-    fprintf(stderr, "TEST sigtstp_non_shell_same_tid_does_not_request_runtime_suspend\n");
-    assert_sigtstp_non_shell_same_tid_does_not_request_runtime_suspend();
+    fprintf(stderr, "TEST a_shells_own_key_waits_on_its_task\n");
+    assert_a_shells_own_key_waits_on_its_task();
+    fprintf(stderr, "TEST a_key_reaches_only_its_tab\n");
+    assert_a_key_reaches_only_its_tab();
+    fprintf(stderr, "TEST sigtstp_non_shell_same_tid_stops_the_task\n");
+    assert_sigtstp_non_shell_same_tid_stops_the_task();
     fprintf(stderr, "TEST command_scope_from_shell_is_stoppable\n");
     assert_command_scope_from_shell_is_stoppable();
     fprintf(stderr, "TEST command_scope_end_preserves_stop_status\n");
     assert_command_scope_end_preserves_stop_status();
     fprintf(stderr, "TEST stop_unsupported_sigtstp_queues_pending_signal\n");
     assert_stop_unsupported_sigtstp_queues_pending_signal();
-    fprintf(stderr, "TEST sigint_non_shell_same_tid_does_not_request_runtime_interrupt\n");
-    assert_sigint_non_shell_same_tid_does_not_request_runtime_interrupt();
+    fprintf(stderr, "TEST sigint_non_shell_same_tid_ends_the_task\n");
+    assert_sigint_non_shell_same_tid_ends_the_task();
     fprintf(stderr, "TEST destroy_leaves_replaced_stdio_number_alone\n");
     assert_destroy_leaves_replaced_stdio_number_alone();
     fprintf(stderr, "TEST named_descriptors_act_as_on_linux\n");
     assert_named_descriptors_act_as_on_linux();
     fprintf(stderr, "TEST stream_end_with_thread\n");
     assert_stream_end_with_thread();
+    fprintf(stderr, "TEST stream_gives_back_what_it_read_ahead\n");
+    assert_stream_gives_back_what_it_read_ahead();
+    fprintf(stderr, "TEST stdio_news_follows_slots_0_to_2\n");
+    assert_stdio_news_follows_slots_0_to_2();
+    fprintf(stderr, "TEST signal_news_moves_with_every_signal\n");
+    assert_signal_news_moves_with_every_signal();
 #if defined(__APPLE__)
     fprintf(stderr, "TEST poll_scratch_freed_at_thread_end\n");
     assert_poll_scratch_freed_at_thread_end();
 #endif
     fprintf(stderr, "TEST cancelled_pipe_wait_leaves_pipe_usable\n");
     assert_cancelled_pipe_wait_leaves_pipe_usable();
+    fprintf(stderr, "TEST ending_task_leaves_a_reused_number_alone\n");
+    assert_ending_task_leaves_a_reused_number_alone();
     fprintf(stderr, "TEST two_pollers_on_a_pipe_keep_moving\n");
     assert_two_pollers_on_a_pipe_keep_moving();
     fprintf(stderr, "TEST kernel_mounts_from_fstab_at_startup\n");

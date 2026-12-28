@@ -27,6 +27,19 @@ enum PlatformApp {
         UIApplication.shared.open(url)
     }
 
+    /// Asks over the window `view` is in, and does `action` if the answer is `button` and not Cancel.
+    @MainActor static func ask(_ question: String, _ details: String, button: String, over view: UIView, action: @escaping @MainActor () -> Void) {
+        guard var top = view.window?.rootViewController else { return }
+        while let shown = top.presentedViewController, !shown.isBeingDismissed {
+            top = shown
+        }
+        guard !(top is UIAlertController) else { return }
+        let alert = UIAlertController(title: question, message: details, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: button, style: .default) { _ in action() })
+        top.present(alert, animated: true)
+    }
+
     /// Whatever has the keyboard gives it up.
     @MainActor static func resignKeyboard() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
@@ -99,6 +112,20 @@ enum PlatformApp {
 
     @MainActor static func open(_ url: URL) {
         NSWorkspace.shared.open(url)
+    }
+
+    /// Asks on the window `view` is in, and does `action` if the answer is `button` and not Cancel.
+    @MainActor static func ask(_ question: String, _ details: String, button: String, over view: NSView, action: @escaping @MainActor () -> Void) {
+        guard let window = view.window, window.attachedSheet == nil else { return }
+        let alert = NSAlert()
+        alert.messageText = question
+        alert.informativeText = details
+        // Not for the Return key: someone may be typing.
+        alert.addButton(withTitle: button).keyEquivalent = ""
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        alert.beginSheetModal(for: window) { answer in
+            if answer == .alertFirstButtonReturn { action() }
+        }
     }
 
     @MainActor static func resignKeyboard() {

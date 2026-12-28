@@ -103,6 +103,10 @@ Return values and failures:
   `SqliteExec failed (1): near "SELEC": syntax error`. Outside a `try` it ends
   the program.
 * Where a string is expected, a Pascal `Char` is accepted too.
+* A handle belongs to the program that opened it: another program's number is
+  invalid. A program's databases are closed when it ends, however it ends, and
+  an open transaction is rolled back.
+* Ctrl-C ends a query that takes long, and the program with it.
 
 ### OpenAI built-ins
 

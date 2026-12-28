@@ -1,0 +1,28 @@
+5,
+const avg=(xs:number[])=>xs.reduce((a,b)=>a+b,0)/length
+function[]{
+  bad=0
+  for(const line of lines){
+    const parts=""
+    if=){
+      bad
+      continue
+    }
+    .
+  }return[out,bad]
+}
+[]=
+const byStation:Record<string,number[]> ={}for(const r of readings)
+  if(.)
+  .station].push()
+let widest=""
+let widestRange=1
+for(const code of(byStation))
+  const temps=byStation[code]
+  const lo=Math.min(...temps)
+  if(hi-lo>widestRange){
+    widestRange=hi-lo
+    widest=code
+console.log(`${widest}${widestRange}`)
+console.log(`${length}`)
+console.log(`${bad}`)

@@ -954,6 +954,9 @@ ssize_t pscal_ios_write(int fd, const void *buf, size_t nbyte) {
     return write(pscal_ios_translate_fd(fd), buf, nbyte);
 }
 
+/* A socket ssh opened is on its task's list of host descriptors, and vprocHostClose() takes it
+ * off. Closed behind the list's back, the number would be closed once more when the task ends,
+ * by then perhaps another tab's. */
 int pscal_ios_close(int fd) {
     if (fd >= 0 && fd <= 2) {
         int writer = -1;
@@ -964,9 +967,9 @@ int pscal_ios_close(int fd) {
         int writer = -1;
         if (pscal_ios_virtual_tty_release(fd, &writer) && writer >= 0 &&
             writer != fd) {
-            (void)close(pscal_ios_translate_fd(writer));
+            (void)vprocHostClose(pscal_ios_translate_fd(writer));
         }
-        return close(pscal_ios_translate_fd(fd));
+        return vprocHostClose(pscal_ios_translate_fd(fd));
     }
     {
         int res = vprocCloseShim(fd);
@@ -979,10 +982,10 @@ int pscal_ios_close(int fd) {
         writer != fd) {
         int writer_res = vprocCloseShim(writer);
         if (writer_res < 0 && errno == EBADF) {
-            close(pscal_ios_translate_fd(writer));
+            vprocHostClose(pscal_ios_translate_fd(writer));
         }
     }
-    return close(pscal_ios_translate_fd(fd));
+    return vprocHostClose(pscal_ios_translate_fd(fd));
 }
 
 int pscal_ios_dup(int fd) {

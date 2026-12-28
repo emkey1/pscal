@@ -9,11 +9,16 @@ var
   ch: channel;
   n: integer;
   tasks: array[1..8] of task;
-  i, woke, got: integer;
+  i, woke: integer;
 
 function Consume(c: channel): integer;
 begin
-  Consume := ChannelReceive(c); { blocks until Close wakes it, returns nil }
+  { blocks until Close wakes it with nil, which is no integer: a task that
+    returned it as one ended with a run-time error }
+  if ChannelReceive(c) = nil then
+    Consume := 1
+  else
+    Consume := 0;
 end;
 
 begin
@@ -33,11 +38,7 @@ begin
 
   woke := 0;
   for i := 1 to n do
-  begin
-    got := TaskAwait(tasks[i]);
-    if got = nil then
-      woke := woke + 1;
-  end;
+    woke := woke + TaskAwait(tasks[i]);
 
   if woke = n then
     writeln('OK woke=', woke)

@@ -7,6 +7,8 @@
 #   test_imports_cache.sh <exsh>
 set -u
 EXE=${1:?usage: test_imports_cache.sh <exsh>}
+EXE=$(cd "$(dirname "$EXE")" && pwd)/$(basename "$EXE") # The cases change directory.
+HERE=$(cd "$(dirname "$0")" && pwd)
 BASE=$(mktemp -d "${TMPDIR:-/tmp}/exsh-imports-cache.XXXXXX") || exit 1
 case "$BASE" in
     */exsh-imports-cache.*) ;;
@@ -83,7 +85,7 @@ imports e2
 sleep 2
 runimports ../q/
 SCRIPT
-out=$(cd "$T/start" && PATH="$T/bin:$PATH" PATH_TRUNCATE="$T" HOME="$T" TMPDIR="$T" /usr/bin/perl -e 'alarm 120; exec @ARGV' "$EXE" "$T/t.sh" 2>&1 < /dev/null)
+out=$(cd "$T/start" && PATH="$T/bin:$PATH" PATH_TRUNCATE="$T" HOME="$T" TMPDIR="$T" /usr/bin/perl "$HERE/within.pl" 120 "$EXE" "$T/t.sh" 2>&1 < /dev/null)
 rc=$?
 want="- start
 clike start

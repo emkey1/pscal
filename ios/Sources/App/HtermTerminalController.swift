@@ -143,6 +143,47 @@ protocol HtermTerminalDisplay: AnyObject {
     func deliverLoadState(_ loaded: Bool)
 }
 
+/// A link clicked in a terminal. Where it leads was chosen by whatever wrote it there, which can be
+/// a program on another computer, and the text it shows need not say so.
+@MainActor
+enum TerminalLink {
+    /// These show a page or begin a message. Any other kind can open a file or act in another app.
+    private static let openAtOnce: Set<String> = ["http", "https", "mailto"]
+
+    /// What a test's clicks came to; nothing leaves the app then.
+    private(set) static var openedForTesting: [String] = []
+
+    private static var isTesting: Bool {
+#if DEBUG && os(macOS)
+        if MacSelfTest.isRunning { return true }
+#endif
+        return WorkspaceTestHooks.isEnabled
+    }
+
+    static func open(_ text: String, from view: PlatformView) {
+        guard let url = URL(string: text), let scheme = url.scheme?.lowercased() else { return }
+        if openAtOnce.contains(scheme) {
+            go(to: url)
+            return
+        }
+        var address = url.absoluteString
+        if address.count > 400 {
+            address = "\(address.prefix(300)) … \(address.suffix(80))"
+        }
+        PlatformApp.ask("Open in Another App?", "A link in the terminal leads to\n\(address)", button: "Open", over: view) {
+            go(to: url)
+        }
+    }
+
+    private static func go(to url: URL) {
+        guard !isTesting else {
+            openedForTesting.append(url.absoluteString)
+            return
+        }
+        PlatformApp.open(url)
+    }
+}
+
 /// One terminal page in one web view, for as long as the controller lives.
 ///
 /// Not main-actor isolated, because sessions call it from their output queues. Everything
@@ -185,6 +226,9 @@ final class HtermTerminalController: NSObject {
     let instanceId: Int
     let webView: WKWebView
     var onLoaded: (() -> Void)?
+    /// What was on the page is gone, and another is about to load. Said here because a page that no view
+    /// shows can be lost as well: the system ends the pages of an app in the background to get memory.
+    var onPageLost: (() -> Void)?
 
     var isLoaded: Bool { readShared().isLoaded }
 
@@ -246,6 +290,8 @@ final class HtermTerminalController: NSObject {
     private weak var callbackHost: (any HtermTerminalDisplay)?
 
     private var backlog = OutputBacklog()
+    /// So many bytes at the head of it are output that a page before this one has had.
+    private var backlogShownBefore = 0
     private var epoch = 1
     private var writeInFlight: Int?
     private var lastWriteId = 0
@@ -388,12 +434,15 @@ final class HtermTerminalController: NSObject {
         }
     }
 
-    func reloadFromSnapshot(_ data: Data) {
+    /// `replacingScrollback` when what the page has above its screen is to go as well. The first `shownBefore`
+    /// bytes are what programs printed on a page before this one: what they asked there has been answered.
+    func reloadFromSnapshot(_ data: Data, replacingScrollback: Bool = false, shownBefore: Int = 0) {
         onMain { [weak self] in
             guard let self else { return }
             self.epoch += 1
             self.backlog.removeAll()
             self.backlog.append(data)
+            self.backlogShownBefore = shownBefore
             let pending = self.backlog.byteCount
             self.updateShared {
                 $0.pendingBytes = pending
@@ -401,6 +450,9 @@ final class HtermTerminalController: NSObject {
             }
             // A page that isn't up yet gets this epoch when it says it has loaded.
             if self.isLoaded {
+                if replacingScrollback {
+                    self.callPage("exports.clearScrollback()")
+                }
                 self.callPage("exports.resetForEpoch(\(self.epoch))")
                 self.scheduleGridMeasure()
             }
@@ -413,6 +465,7 @@ final class HtermTerminalController: NSObject {
             guard let self else { return }
             self.epoch += 1
             self.backlog.removeAll()
+            self.backlogShownBefore = 0
             self.updateShared {
                 $0.pendingBytes = 0
                 $0.discardCount += 1
@@ -426,8 +479,10 @@ final class HtermTerminalController: NSObject {
             NSLog("%@", "Hterm[\(instanceId)] first output queued, \(data.count) bytes")
         }
         backlog.append(data)
+        let before = backlog.byteCount
         let trimmed = backlog.trim(toAtMost: Self.maxBacklogBytes)
         let pending = backlog.byteCount
+        backlogShownBefore = max(0, backlogShownBefore - (before - pending))
         updateShared {
             $0.pendingBytes = pending
             if trimmed {
@@ -459,7 +514,9 @@ final class HtermTerminalController: NSObject {
             tabInitLog("Hterm[\(instanceId)] releasing held output bytes=\(backlog.byteCount)")
         }
 
-        let chunk = backlog.take(upTo: Self.maxChunkBytes)
+        let again = backlogShownBefore > 0
+        let chunk = backlog.take(upTo: again ? min(backlogShownBefore, Self.maxChunkBytes) : Self.maxChunkBytes)
+        if again { backlogShownBefore -= chunk.count }
         let pending = backlog.byteCount
         updateShared { $0.pendingBytes = pending }
         if Self.debugEnabled && !firstChunkLogged {
@@ -470,7 +527,7 @@ final class HtermTerminalController: NSObject {
         lastWriteId += 1
         let writeId = lastWriteId
         writeInFlight = writeId
-        let script = "exports.writeB64ForEpoch(\(epoch), \"\(chunk.base64EncodedString())\")"
+        let script = "exports.writeB64ForEpoch(\(epoch), \"\(chunk.base64EncodedString())\", \(again))"
         webView.evaluateJavaScript(script) { [weak self] _, error in
             guard let self else { return }
             if let error {
@@ -552,6 +609,7 @@ final class HtermTerminalController: NSObject {
         cancelGridMeasure()
         // WebKit may never answer a write sent to a dead process.
         writeInFlight = nil
+        onPageLost?()
         if wasLoaded {
             pageLoadStateDidChange(false)
         }
@@ -596,8 +654,8 @@ final class HtermTerminalController: NSObject {
                 displayTarget?.applyPageScrollTop(CGFloat(top))
             }
         case "openLink":
-            if let text = body as? String, let url = URL(string: text) {
-                PlatformApp.open(url)
+            if let text = body as? String {
+                TerminalLink.open(text, from: webView)
             }
         case "selectionChanged":
             displayTarget?.pageSelectionChanged(Self.selectionRect(from: body))

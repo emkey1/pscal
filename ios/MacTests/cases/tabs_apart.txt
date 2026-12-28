@@ -1,0 +1,84 @@
+# What a tab waits for, the keys typed in it and what ends its programs leave the other tabs alone.
+until 15 ⚡
+type cd mactest; rm -f p q; mkfifo p q; mkdir bin; echo "echo zz''z" > bin/zzcmd; chmod +x bin/zzcmd; clear
+key return
+menu New Tab
+wait 2
+until 15 ⚡
+type cd mactest; PATH=$PATH:$PWD/bin; clear
+key return
+menu Tab 1
+wait 0.5
+# A program that waits for a pipe keeps no other tab from opening files, nor does its end.
+type pascal waits.pas & echo $! > pid; wait $!; echo ended-$?
+key return
+until 10 waiting
+menu Tab 2
+wait 0.5
+type echo one > f; cat f f | tr -d '\n'; pascal hello.pas
+key return
+until 10 oneoneHello from 42
+type clear; kill $(cat pid); sleep 0.3; echo two > f; cat f f | tr -d '\n'; pascal hello.pas
+key return
+until 10 twotwoHello from 42
+menu Tab 1
+until 5 ended-143
+# Keys go to the tab they are typed in, whichever shell showed the last prompt.
+type clear; while :; do :; done
+key return
+wait 0.5
+menu Tab 2
+wait 0.5
+type clear; echo he''re
+key return
+until 5 here
+menu Tab 1
+wait 0.5
+key ctrl-c
+type s=$?; clear; echo loop-$s
+key return
+until 5 loop-130
+type clear; read x; echo went-on
+key return
+wait 0.5
+key ctrl-c
+type s=$?; clear; echo read-$s
+key return
+until 5 read-130
+type clear; sleep 20
+key return
+wait 0.5
+key ctrl-z
+type s=$?; clear; echo stopped-$s
+key return
+until 5 stopped-146
+# halt ends the whole program, from any thread and whatever the others wait for. What it wrote is there.
+type kill %1; clear; pascal waits.pas thread; echo thread-$?
+key return
+until 10 thread-3
+type clear; pascal waits.pas main; echo main-$?
+key return
+until 10 main-4
+type clear; pascal waits.pas file; echo file-$?; cat left.txt
+key return
+until 10 file-5
+until 2 written before halt
+# A command's name completed with Tab; then a program in place of the shell, whose end is the tab's.
+menu Tab 2
+wait 0.5
+type clear; zzc
+wait 0.5
+key tab
+wait 0.5
+key return
+until 5 zzz
+type clear; exec sleep 30
+key return
+wait 1
+key ctrl-c
+tabs 1 Shell
+wait 1
+type clear; echo ba''ck; cat f
+key return
+until 5 back
+until 2 two

@@ -1108,7 +1108,8 @@ if(PSCAL_USE_BUNDLED_CURL)
         # 2026-12-15). A worker writes the wakeup byte while it holds that lock (thrdpool.c's
         # fn_return), and the vproc shim can deliver a signal pending on the task, such as that
         # SIGPIPE, at the write, so the likely cause is a worker ended there. Without the pipe the
-        # worker makes no such call while it holds the lock.
+        # worker makes no such call while it holds the lock. (Since then a kill no longer ends a
+        # worker at all: PSCAL_VPROC_LIBRARY below.)
         set(CURL_DISABLE_SOCKETPAIR ON CACHE BOOL "No wakeup pipe in bundled libcurl on iOS" FORCE)
         # curl's check_symbol_exists() finds pipe2 when cross-compiling for iOS, but the
         # iOS SDK headers never declare it, so lib/socketpair.c fails to compile with
@@ -1153,6 +1154,11 @@ if(PSCAL_USE_BUNDLED_CURL)
     endif()
     if(PSCAL_APP_BUILD AND TARGET pscal_openssl)
         add_dependencies(${_PSCAL_LIBCURL_TARGET} pscal_openssl)
+    endif()
+    if(PSCAL_APP_BUILD)
+        # curl waits for its resolver threads and shares their lock: a kill of the task that asked
+        # must not end one half way (vprocPthreadCreateLibrary).
+        target_compile_definitions(${_PSCAL_LIBCURL_TARGET} PRIVATE PSCAL_VPROC_LIBRARY=1)
     endif()
     if(APPLE)
         # curl 8.24 zeroes secrets with memset_s when configure finds it, but under
@@ -1394,6 +1400,7 @@ set(PSCAL_CORE_SOURCES
     components/pscal-core/src/common/frontend_kind.c
     components/pscal-core/src/common/runtime_paths.c
     components/pscal-core/src/common/pascal_state.c
+    components/pscal-core/src/common/stack_guard.c
     components/pscal-core/src/core/diagmap.c
     components/pscal-core/src/vm/vm.c components/pscal-core/src/vm/step.c
     components/pscal-core/src/vm/vm_fx_policy.c
@@ -1474,6 +1481,7 @@ set(SMALLCLUE_SOURCES
     src/smallclue/src/rm_app.c
     src/smallclue/src/init_app.c
     src/smallclue/src/utmp_rec.c
+    src/smallclue/src/ps_app.c
     src/smallclue/src/who_app.c
     src/smallclue/src/tput_app.c
     src/smallclue/src/free_app.c
@@ -3237,6 +3245,8 @@ if(NOT PSCAL_PLATFORM_IOS)
     add_test(NAME cache_tests COMMAND bash ${CMAKE_SOURCE_DIR}/Tests/run_cache_tests.sh)
     add_test(NAME vm_fx_policy COMMAND bash ${CMAKE_SOURCE_DIR}/Tests/vm_fx_policy/run.sh)
     add_test(NAME terminal_input COMMAND python3 ${CMAKE_SOURCE_DIR}/Tests/terminal_input/run.py)
+    add_test(NAME terminal_keys COMMAND python3 ${CMAKE_SOURCE_DIR}/components/exsh/tests/exsh_interactive_test_harness.py --executable $<TARGET_FILE:exsh> --only interactive_keys)
+    add_test(NAME robustness COMMAND python3 ${CMAKE_SOURCE_DIR}/Tests/robustness/run.py --patience 3)
     add_test(NAME http_tls COMMAND python3 ${CMAKE_SOURCE_DIR}/Tests/http_tls/run.py)
     set_tests_properties(http_tls PROPERTIES SKIP_RETURN_CODE 77)
     add_test(NAME landscape_gl_context COMMAND bash ${CMAKE_SOURCE_DIR}/Tests/run_landscape_gl_context_test.sh)

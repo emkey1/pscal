@@ -44,8 +44,8 @@ The prologue does more setup than the excerpt shows: it defensively creates
 the `globals`/`const_globals` tables if the caller passed `NULL`, sets
 `vm->shellIndexing` from the active frontend (0-based shell indexing vs
 1-based Pascal/Rea), lazily binds the `stdin`/`stdout`/`stderr`/`input`/
-`output` file globals to the runtime streams (under `globals_mutex`, since
-those symbols are shared across concurrent VMs), and — if `vm->frameCount ==
+`output` file globals to the runtime streams (a root VM only: its threads
+find them bound), and — if `vm->frameCount ==
 0` — installs a base `CallFrame` covering the main program. Threads that set
 up their own initial frame before calling `interpretBytecode()` skip that
 last step.
@@ -603,12 +603,11 @@ and allocated once at link time, before any `THREAD_CREATE` can possibly run
 allocation-time race on the array's existence or size, only on its
 *contents*: a mutable global's `Symbol*` slot entry is written exactly once,
 by whichever thread's `DEFINE_GLOBAL_SLOT` execution reaches it first, under
-`globals_mutex` (the same lock that has always protected global-table
-mutation); every `GET_GSLOT`/`SET_GSLOT` after that reads/writes the pointer
+the run's lock (below); every `GET_GSLOT`/`SET_GSLOT` after that reads/writes the pointer
 without a lock (a benign race on a pointer-sized value, the same tolerance
 the pre-2b hash-table lookup and the Phase 2a cache side-table both already
 relied on). A slot's `Symbol->value` *contents* follow the pre-existing
-discipline unchanged: mutation happens under `globals_mutex` in `SET_GSLOT`
+discipline unchanged: mutation happens under the run's lock in `SET_GSLOT`
 (via `updateSymbolDirect()`), while `GET_GSLOT`'s read of those contents is
 unlocked on the hot path, identical to the pre-2b `GET_GLOBAL` fast path.
 Const slots need no lock at all, at any point: their `Symbol*` is resolved
@@ -620,6 +619,24 @@ allowing it). Verified with a dedicated stress fixture
 hammering ten shared globals with no mutex at all, run 150 consecutive times
 under ASan+UBSan with zero sanitizer reports and an exact mutex-protected
 control counter every time.
+
+**The run's lock.** Each running program has a lock of its own, `runLock` in
+its root VM (`vmRunLock`/`vmRunUnlock`). It guards what the program's threads
+share and what has no lock of its own: the contents of global slots, the text
+screen, the record behind a file variable, and what the builtins named in
+`needs_lock[]` change. It is taken only once a program has a second thread,
+and never kept in a wait: a call that may wait for a file, a pipe or a key
+stands between `vmWaitBegin` and `vmWaitEnd` (`vmOpenFile` and `vmReadFile`
+do both), without the lock, so that the other threads go on and the waiting
+one can be stopped there. Up to 2026-12 one lock, `globals_mutex`, served
+every program of the process, and it was held in such waits. In the apps,
+where all tabs share a process, one program waiting for a FIFO stopped them
+all.
+
+**The end of a run.** `interpretBytecode()` returns for a root program only
+when its threads have stopped (`vmStopWorkers`). A thread that waits is woken
+and stops there, one that writes finishes its write unless the program was
+interrupted. `halt` in any thread ends the program through its root VM.
 
 `THREAD_CREATE` (2-byte entry-point offset operand) spawns a worker against a
 given bytecode offset and pushes the thread id; `THREAD_JOIN` pops a thread
@@ -674,6 +691,8 @@ TaskAwait(task) -> value         ; blocks until done, returns the function's
                                   ; result (nil for a procedure or a task
                                   ; canceled before it ever started)
 TaskDone(task) -> bool           ; non-blocking poll, does not consume
+                                  ; true from a TaskCancel on, when the task
+                                  ; may still take a last step
 TaskCancel(task) -> bool         ; cooperative, via the existing vmThreadCancel
                                   ; atomics -- same "checked at safe points,
                                   ; not preemptive" contract as THREAD_CREATE

@@ -250,10 +250,16 @@ x-row {
     // never what the check runs against.
     let epoch = 1;
 
+    // True while output is written that the page before this one has had. What a program asked
+    // in it has its answer, and another would be read as typing.
+    let answeredBefore = false;
+
     window.exports = {
-      writeB64ForEpoch(writeEpoch, encoded) {
+      writeB64ForEpoch(writeEpoch, encoded, again) {
         if (Number.isFinite(writeEpoch) && writeEpoch === epoch) {
+          answeredBefore = again === true;
           writeBase64(encoded);
+          answeredBefore = false;
         }
       },
 
@@ -472,7 +478,9 @@ x-row {
     };
 
     io.sendString = (text) => {
-      post('sendInput', String(text));
+      if (!answeredBefore) {
+        post('sendInput', String(text));
+      }
     };
 
     io.onTerminalResize = (width, height) => {

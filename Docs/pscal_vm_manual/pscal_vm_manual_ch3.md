@@ -314,7 +314,7 @@ express as cleanly.
 | Hex | Mnemonic | Encoding | Stack Effect | Mechanics |
 |----:|----------|----------|--------------|-----------|
 | 0x5C | `THREAD_CREATE` | `op entry:u32` | `( -- tid )` | Spawn a worker: claim a `Thread` slot (§1.4), give it its own `VM` (own stack/frames, shared globals), start `interpretBytecode()` at bytecode offset `entry`; push the thread id |
-| 0x5D | `THREAD_JOIN` | `op` | `( tid -- result )` | Block on the worker's `resultCond` until `resultReady`; push the thread's result value |
+| 0x5D | `THREAD_JOIN` | `op` | `( tid -- )` | Block on the worker's `resultCond` until its job has ended; the result is dropped. In an Aether program a job that ended with a run-time error stops the program here |
 | 0x5E | `MUTEX_CREATE` | `op` | `( -- mid )` | Allocate a slot in `vm->mutexes[]` (max 64), init a `pthread_mutex_t`; push its id |
 | 0x5F | `RCMUTEX_CREATE` | `op` | `( -- mid )` | As above with `PTHREAD_MUTEX_RECURSIVE` |
 | 0x60 | `MUTEX_LOCK` | `op` | `( mid -- )` | Block until the mutex is acquired |

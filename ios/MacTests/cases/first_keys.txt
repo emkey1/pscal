@@ -1,0 +1,27 @@
+# What is typed as a tab opens is for that tab: before its shell is up, before its terminal has the keyboard,
+# and while the tab before it still has. The same when another tab is chosen.
+type echo first''-keys
+key return
+until 15 first-keys
+absent not found
+menu New Tab
+type echo second''-keys
+key return
+until 15 second-keys
+absent not found
+menu Tab 1
+type echo third''-keys
+key return
+until 5 third-keys
+absent not found
+menu Tab 2
+type echo fourth''-keys
+key return
+until 5 fourth-keys
+absent not found
+# A key that had gone to the tab before stands at its prompt, and makes another command of this one.
+menu Tab 1
+type echo fifth''-keys
+key return
+until 5 fifth-keys
+absent not found

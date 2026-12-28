@@ -1487,7 +1487,9 @@ static void *PSCALRuntimeInputWriterThread(void *arg) {
                 ssize_t wrote = PSCALRuntimeWriteMasterNonBlocking(chunk->session_id, chunk->data, chunk->length);
                 bool should_requeue = false;
                 if (wrote < 0) {
-                    if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                    /* EBADF: there is no such session. This context's own has a number before it has a terminal. */
+                    if (errno == EAGAIN || errno == EWOULDBLOCK ||
+                        (errno == EBADF && chunk->session_id == PSCALRuntimeCurrentSessionId())) {
                         wrote = 0;
                         should_requeue = true;
                     }
@@ -1501,16 +1503,14 @@ static void *PSCALRuntimeInputWriterThread(void *arg) {
                             memmove(chunk->data, chunk->data + wrote, remaining);
                         }
                         chunk->length = remaining;
-                        chunk->next = NULL;
                         pthread_mutex_lock(&s_input_queue_mu);
-                        if (!s_input_queue_shutdown &&
-                            s_input_queue_bytes + remaining <= kInputQueueMaxBytes) {
-                            if (s_input_queue_tail) {
-                                s_input_queue_tail->next = chunk;
-                            } else {
-                                s_input_queue_head = chunk;
+                        if (!s_input_queue_shutdown) {
+                            /* At the front: what is behind it was typed after it. */
+                            chunk->next = s_input_queue_head;
+                            s_input_queue_head = chunk;
+                            if (!s_input_queue_tail) {
+                                s_input_queue_tail = chunk;
                             }
-                            s_input_queue_tail = chunk;
                             s_input_queue_bytes += remaining;
                             pthread_cond_signal(&s_input_queue_cv);
                             pthread_mutex_unlock(&s_input_queue_mu);
@@ -2330,11 +2330,12 @@ void PSCALRuntimeSendSignal(int signo) {
     if (!active && session_id == 0 && shell_pid_hint <= 0) {
         return;
     }
-    auto requestSignal = [&](int sig) -> bool {
-        if (shell_pid_hint > 0 && vprocRequestControlSignalForShell(shell_pid_hint, sig)) {
-            return true;
+    /* Only this tab's shell. What it can't be given is dropped: the shell that prompted last, or a flag
+     * of the whole app, would end another tab's program. */
+    auto requestSignal = [&](int sig) {
+        if (shell_pid_hint > 0) {
+            (void)vprocRequestControlSignalForShell(shell_pid_hint, sig);
         }
-        return vprocRequestControlSignal(sig);
     };
     auto softSignalingDisabled = [&]() -> bool {
         const char *flag = getenv("PSCALI_DISABLE_SOFT_SIGNALING");
@@ -2342,47 +2343,18 @@ void PSCALRuntimeSendSignal(int signo) {
     };
     switch (signo) {
         case SIGINT:
-            if (session_id != 0) {
-                if (PSCALRuntimeSendSignalForSession(session_id, SIGINT)) {
-                    return;
-                }
-                if (softSignalingDisabled()) {
-                    return;
-                }
-                if (!requestSignal(SIGINT)) {
-                    pscalRuntimeRequestSigint();
-                }
-                return;
-            }
-            if (!requestSignal(SIGINT)) {
-                pscalRuntimeRequestSigint();
-            }
-            return;
         case SIGTSTP:
-            if (session_id != 0) {
-                if (PSCALRuntimeSendSignalForSession(session_id, SIGTSTP)) {
-                    return;
-                }
-                if (softSignalingDisabled()) {
-                    return;
-                }
-                if (!requestSignal(SIGTSTP)) {
-                    pscalRuntimeRequestSigtstp();
-                }
+            if (session_id != 0 &&
+                (PSCALRuntimeSendSignalForSession(session_id, signo) || softSignalingDisabled())) {
                 return;
             }
-            if (!requestSignal(SIGTSTP)) {
-                pscalRuntimeRequestSigtstp();
-            }
+            requestSignal(signo);
             return;
         case SIGTERM:
             /* Runtime restarts should request a virtual interrupt instead of
              * delivering host SIGTERM/SIGINT into the app process. */
-            if (session_id != 0 && PSCALRuntimeSendSignalForSession(session_id, SIGINT)) {
-                return;
-            }
-            if (!requestSignal(SIGINT)) {
-                pscalRuntimeRequestSigint();
+            if (session_id == 0 || !PSCALRuntimeSendSignalForSession(session_id, SIGINT)) {
+                requestSignal(SIGINT);
             }
             return;
         case SIGWINCH:

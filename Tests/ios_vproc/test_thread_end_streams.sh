@@ -8,6 +8,8 @@
 #   test_thread_end_streams.sh <exsh>
 set -u
 EXE=${1:?usage: test_thread_end_streams.sh <exsh>}
+EXE=$(cd "$(dirname "$EXE")" && pwd)/$(basename "$EXE") # The cases change directory.
+HERE=$(cd "$(dirname "$0")" && pwd)
 BASE=$(mktemp -d "${TMPDIR:-/tmp}/exsh-thread-streams.XXXXXX") || exit 1
 case "$BASE" in
     */exsh-thread-streams.*) ;;
@@ -33,10 +35,12 @@ setup() {
     printf 'line\n' > "$T/in.txt"
 }
 
-# Stops a shell that hangs after 90 s. The caller's $! is the shell itself.
+# Stops a shell that hangs after 90 s. RUN is what to wait for, SHELL_PID the shell itself.
 start() {
-    ( cd "$T" && PATH_TRUNCATE="$T" HOME="$T" TMPDIR="$T" exec /usr/bin/perl -e 'alarm 90; exec @ARGV' "$EXE" --no-cache t.sh > out.txt 2> err.txt < /dev/null ) &
-    SHELL_PID=$!
+    ( cd "$T" && WITHIN_PID="$T/pid" PATH_TRUNCATE="$T" HOME="$T" TMPDIR="$T" /usr/bin/perl "$HERE/within.pl" 90 "$EXE" --no-cache t.sh > out.txt 2> err.txt < /dev/null ) &
+    RUN=$!
+    while [ ! -s "$T/pid" ] && kill -0 "$RUN" 2>/dev/null; do sleep 0.05; done
+    SHELL_PID=$(cat "$T/pid")
 }
 
 # Waits for the script to reach the mark file, and says how many descriptors the shell has.
@@ -72,7 +76,7 @@ EOF
     : > "$T/go1"
     after=$(count_at mark2)
     : > "$T/go2"
-    wait "$SHELL_PID"
+    wait "$RUN"
     rc=$?
     if [ "$rc" != 0 ] || [ ! -e "$T/mark2" ] || [ "$((after - before))" -gt "$ALLOWED" ]; then
         echo "FAIL $name: $before descriptors, then $after after $ROUNDS rounds, status $rc"
@@ -89,7 +93,7 @@ check() {
     setup
     printf '%s\n' "$script" > "$T/t.sh"
     start
-    wait "$SHELL_PID"
+    wait "$RUN"
     rc=$?
     out=$(cat "$T/out.txt")
     if [ "$rc" != 0 ] || [ "$out" != "$want" ]; then
@@ -156,7 +160,7 @@ while [ "$held" != 0 ] && [ "$i" -lt 50 ]; do
     i=$((i + 1))
 done
 : > "$T/go"
-wait "$SHELL_PID"
+wait "$RUN"
 rc=$?
 out=$(cat "$T/out.txt")
 kill "$READER" 2>/dev/null
@@ -185,7 +189,7 @@ kill $p
 wait $p
 echo "ended $?"' > "$T/t.sh"
 start
-wait "$SHELL_PID"
+wait "$RUN"
 rc=$?
 out=$(cat "$T/out.txt")
 if [ "$rc" != 0 ] || [ "$out" != "reader 0

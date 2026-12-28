@@ -253,12 +253,7 @@ struct TerminalContentView: View {
                             runtime.detachHtermController(controller)
                         },
                         onLoadStateChange: { loaded in
-                            if !loaded {
-                                tabInitLog("TerminalView loadState runtime=\(runtime.runtimeId) loaded=false")
-                                runtime.markHtermUnloaded()
-                            } else {
-                                tabInitLog("TerminalView loadState runtime=\(runtime.runtimeId) loaded=true")
-                            }
+                            tabInitLog("TerminalView loadState runtime=\(runtime.runtimeId) loaded=\(loaded)")
                             DispatchQueue.main.async {
                                 if loaded {
                                     // Startup can report a transient stale hterm grid before
@@ -336,7 +331,7 @@ struct TerminalContentView: View {
         }
         .onChange(of: isVisible) { visible in
             if visible {
-                ensureHtermControllerIfNeeded()
+                attachHtermController()
                 updateTerminalGeometry()
                 startRuntimeIfNeeded()
             } else {
@@ -462,6 +457,14 @@ struct TerminalContentView: View {
         if htermController == nil {
             htermController = runtime.ensureHtermController()
         }
+    }
+
+    /// The page's own view says when it enters a window and when it leaves one. Hidden with its Desktop,
+    /// or behind another tab of its Workspace window, it does neither, so showing it again is said here.
+    private func attachHtermController() {
+        let controller = runtime.ensureHtermController()
+        htermController = controller
+        runtime.attachHtermController(controller)
     }
 
     private func detachHtermControllerIfNeeded() {

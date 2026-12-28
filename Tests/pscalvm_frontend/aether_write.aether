@@ -1,0 +1,5 @@
+// println puts nothing between its arguments. pscalvm put a space between them.
+fn main() -> Void {
+    let n: Int = 4;
+    fx { println(n, n + 1, "ab", true, n > 9, 2.5, "=", n); }
+}

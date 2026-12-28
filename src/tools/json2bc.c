@@ -2,7 +2,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <ctype.h>
+#include <errno.h>
 #include <unistd.h>
 
 #include "tools/ast_json_loader.h"
@@ -27,21 +29,6 @@ static const char* USAGE =
     "                             cosmetic -- aether and shell index strings from 0.\n"
     "  -h, --help                 Show this help and exit.\n";
 
-static char* slurp(FILE* f) {
-    if (!f) return NULL;
-    size_t cap = 4096, len = 0;
-    char* buf = (char*)malloc(cap);
-    if (!buf) return NULL;
-    while (!feof(f)) {
-        if (len + 4096 > cap) { cap *= 2; buf = (char*)realloc(buf, cap); if (!buf) return NULL; }
-        size_t n = fread(buf + len, 1, 4096, f);
-        len += n;
-    }
-    if (len + 1 > cap) { cap += 1; buf = (char*)realloc(buf, cap); if (!buf) return NULL; }
-    buf[len] = '\0';
-    return buf;
-}
-
 static void initSymbolSystemMinimal(void) {
     globalSymbols = createHashTable();
     constGlobalSymbols = createHashTable();
@@ -49,57 +36,172 @@ static void initSymbolSystemMinimal(void) {
     current_procedure_table = procedure_table;
 }
 
-static void predeclare_procedures(AST* node) {
-    if (!node) return;
-
-    // Create procedure/function symbols in the global procedure_table so that
-    // calls can be resolved and implementations compiled. Store a DEEP COPY of
-    // the declaration AST in sym->type_def as expected by freeProcedureTable().
-    if ((node->type == AST_PROCEDURE_DECL || node->type == AST_FUNCTION_DECL) &&
-        node->token && node->token->value) {
-        Symbol* sym = (Symbol*)malloc(sizeof(Symbol));
-        if (sym) {
-            memset(sym, 0, sizeof(Symbol));
-            sym->name = strdup(node->token->value);
-            if (!sym->name) { free(sym); sym = NULL; }
-        }
-        if (sym) {
-            // Normalize to lowercase for lookups
-            for (char* p = sym->name; *p; ++p) *p = (char)tolower((unsigned char)*p);
-            sym->type = (node->type == AST_FUNCTION_DECL) ? node->var_type : TYPE_VOID;
-
-            // Deep copy of the declaration; compiler and cleanup expect ownership
-            sym->type_def = copyAST(node);
-            if (!sym->type_def) {
-                free(sym->name);
-                free(sym);
-            } else {
-                // Basic metadata; arity from parameter groups if present
-                sym->arity = sym->type_def->child_count;
-                sym->is_inline = sym->type_def->is_inline;
-                sym->bytecode_address = -1;
-                sym->locals_count = 0;
-                sym->value = NULL;       // routines have no value payload
-                sym->is_alias = false;
-                sym->is_const = false;
-                sym->is_local_var = false;
-                sym->slot_index = -1;
-                sym->is_defined = true;  // definition present in this translation unit
-
-                // Ensure types are annotated on the copied decl for downstream use
-                annotateTypes(sym->type_def, NULL, sym->type_def);
-
-                hashTableInsert(procedure_table, sym);
-            }
+/* A front end registers these while it parses: the types, and an enumeration's members as constants. */
+static void predeclare_types(AST* node) {
+    if (!node || astNoRoomFor(node)) return;
+    if (node->type == AST_TYPE_DECL) {
+        insertType(node->token->value, node->left);
+    } else if (node->type == AST_ENUM_TYPE) {
+        for (int i = 0; i < node->child_count; i++) {
+            AST* member = node->children[i];
+            if (!member || member->type != AST_ENUM_VALUE) continue;
+            insertGlobalSymbol(member->token->value, TYPE_ENUM, node);
+            Symbol* sym = lookupGlobalSymbol(member->token->value);
+            EnumObj* value = sym && sym->value ? PSCAL_VALUE_PTR(*sym->value, EnumObj) : NULL;
+            if (!value) continue;
+            value->ordinal = member->i_val;
+            sym->is_const = true;
         }
     }
-
-    if (node->left) predeclare_procedures(node->left);
-    if (node->right) predeclare_procedures(node->right);
-    if (node->extra) predeclare_procedures(node->extra);
+    predeclare_types(astOwnLeft(node));
+    predeclare_types(node->right);
+    predeclare_types(node->extra);
     for (int i = 0; i < node->child_count; i++) {
-        predeclare_procedures(node->children[i]);
+        predeclare_types(node->children[i]);
     }
+}
+
+/* Whether something is made of a type that is still open: a name that stands for itself, a class above
+ * itself, a record with a value of its own type inside. No front end lets one through, and what goes into
+ * the parts of such a type never comes out again. A pointer to the type is no part of it. `state` has a
+ * letter for every type of the table: o(pen) or d(one). */
+static const char* made_of_open_type(const AST* node, char* state) {
+    if (!node || astNoRoomFor(node)) return NULL;
+    if (node->type == AST_ARRAY_TYPE) return made_of_open_type(node->right, state);
+    if (node->type == AST_TYPE_DECL) return made_of_open_type(node->left, state);
+    if (node->type == AST_RECORD_TYPE) {
+        for (int i = 0; i < node->child_count; i++) {
+            const AST* field = node->children[i];
+            const char* found = field && field->type == AST_VAR_DECL ? made_of_open_type(field->right, state) : NULL;
+            if (found) return found;
+        }
+        node = node->extra; /* the class above it, which goes by its name */
+    } else if (node->type != AST_TYPE_REFERENCE && node->type != AST_VARIABLE) {
+        return NULL;
+    }
+    if (!node || !node->token || !node->token->value) return NULL;
+    int at = 0;
+    const TypeEntry* entry = type_table;
+    for (; entry && strcasecmp(entry->name, node->token->value) != 0; entry = entry->next) at++;
+    if (!entry || state[at] == 'd') return NULL;
+    if (state[at] == 'o') return entry->name;
+    state[at] = 'o';
+    const char* found = made_of_open_type(entry->typeAST, state);
+    state[at] = 'd';
+    return found;
+}
+
+static bool types_can_be_made(void) {
+    int count = 0;
+    for (const TypeEntry* entry = type_table; entry; entry = entry->next) count++;
+    char* state = calloc((size_t)count + 1, 1);
+    if (!state) return false;
+    const char* found = NULL;
+    int at = 0;
+    for (const TypeEntry* entry = type_table; entry && !found; entry = entry->next, at++) {
+        if (state[at]) continue;
+        state[at] = 'o';
+        found = made_of_open_type(entry->typeAST, state);
+        state[at] = 'd';
+    }
+    free(state);
+    if (found) fprintf(stderr, "pscaljson2bc: the type '%s' is made of itself\n", found);
+    return !found;
+}
+
+/* The program's own constants, which the ones after them and an array's bounds may use. */
+static void predeclare_constants(const AST* root) {
+    const AST* block = root->type == AST_PROGRAM ? root->right : NULL;
+    for (int part = 0; block && block->type == AST_BLOCK && part < block->child_count; part++) {
+        for (int i = 0; i < block->children[part]->child_count; i++) {
+            const AST* node = block->children[part]->children[i];
+            if (node->type != AST_CONST_DECL) continue;
+            Value value = evaluateConstantDeclaration(node->left, node->right ? node->right->var_type : TYPE_UNKNOWN);
+            if (VALUE_TYPE(value) != TYPE_VOID && VALUE_TYPE(value) != TYPE_NIL) {
+                addCompilerConstant(node->token->value, &value, node->token->line);
+            }
+            freeValue(&value);
+        }
+    }
+}
+
+/* What the type of a variable is made of (a record's fields, an array's elements) is not in the JSON.
+ * annotateTypes() finds it, but passes over a node that has a type already, so for Pascal, whose parser
+ * leaves nearly all types to it, those types are taken off. The others' own passes give types that it
+ * would not find again. */
+static void forget_types(AST* node) {
+    if (!node || astNoRoomFor(node)) return;
+    if ((node->type == AST_VARIABLE || node->type == AST_FIELD_ACCESS || node->type == AST_ARRAY_ACCESS ||
+         node->type == AST_DEREFERENCE) &&
+        (node->var_type == TYPE_RECORD || node->var_type == TYPE_ARRAY || node->var_type == TYPE_POINTER)) {
+        node->var_type = TYPE_VOID;
+    }
+    forget_types(astOwnLeft(node));
+    forget_types(node->right);
+    forget_types(node->extra);
+    for (int i = 0; i < node->child_count; i++) forget_types(node->children[i]);
+}
+
+static bool hasBody(const AST* routine) {
+    return routine->type == AST_PROCEDURE_DECL ? routine->right != NULL : routine->extra != NULL;
+}
+
+/* Puts the routines into the global table, so that calls find them and their code is made. The table
+ * owns a copy of each (freeProcedureTable). False when two of them have one name. */
+static bool predeclare_procedures(AST* node) {
+    // The methods a class or an interface lists are declared under their full names elsewhere.
+    if (!node || astNoRoomFor(node) || node->type == AST_RECORD_TYPE || node->type == AST_INTERFACE) return true;
+    bool ok = true;
+
+    if (node->type == AST_PROCEDURE_DECL || node->type == AST_FUNCTION_DECL) {
+        char* name = strdup(node->token->value);
+        for (char* p = name; p && *p; ++p) *p = (char)tolower((unsigned char)*p); // as they are looked up
+        Symbol* sym = name ? hashTableLookup(procedure_table, name) : NULL;
+        bool is_new = !sym;
+        if (sym && hasBody(node) && hasBody(sym->type_def)) {
+            fprintf(stderr, "L%d: Compiler error: '%s' is declared twice, and a call does not say which one it means.\n",
+                    node->token->line, node->token->value);
+            ok = false;
+        } else if (sym && hasBody(node)) { // it was declared ahead
+            freeAST(sym->type_def);
+        } else if (is_new && name) {
+            sym = (Symbol*)calloc(1, sizeof(Symbol));
+        } else {
+            sym = NULL;
+        }
+        if (sym && ok) {
+            sym->name = is_new ? name : sym->name;
+            sym->type = node->type == AST_FUNCTION_DECL ? node->var_type : TYPE_VOID;
+            sym->type_def = copyAST(node);
+            sym->arity = node->child_count;
+            sym->is_inline = node->is_inline;
+            sym->bytecode_address = -1;
+            sym->slot_index = -1;
+            sym->is_defined = true;
+            annotateTypes(sym->type_def, NULL, sym->type_def);
+            if (is_new) hashTableInsert(procedure_table, sym);
+        }
+        if (!sym || !is_new) free(name);
+    }
+
+    ok = predeclare_procedures(astOwnLeft(node)) && ok;
+    ok = predeclare_procedures(node->right) && ok;
+    ok = predeclare_procedures(node->extra) && ok;
+    for (int i = 0; i < node->child_count; i++) {
+        ok = predeclare_procedures(node->children[i]) && ok;
+    }
+    return ok;
+}
+
+static int finish(AST* root, BytecodeChunk* chunk, int status) {
+    freeBytecodeChunk(chunk);
+    freeAST(root);
+    freeProcedureTable();
+    freeTypeTableASTNodes();
+    freeTypeTable();
+    if (globalSymbols) freeHashTable(globalSymbols);
+    if (constGlobalSymbols) freeHashTable(constGlobalSymbols);
+    return status;
 }
 
 int pscaljson2bc_main(int argc, char** argv) {
@@ -138,18 +240,19 @@ int pscaljson2bc_main(int argc, char** argv) {
         else { in_path = argv[i]; }
     }
 
-    FILE* in = stdin;
-    if (in_path && strcmp(in_path, "-") != 0) {
-        in = fopen(in_path, "rb");
-        if (!in) { perror("open input"); JSON2BC_RETURN(EXIT_FAILURE); }
+    bool from_stdin = !in_path || strcmp(in_path, "-") == 0;
+    if (from_stdin) in_path = "<stdin>";
+    char* json = from_stdin ? pscalReadTextStream(stdin, NULL) : pscalReadTextFile(in_path, NULL);
+    if (!json) {
+        fprintf(stderr, "pscaljson2bc: %s: %s\n", in_path, strerror(errno));
+        JSON2BC_RETURN(EXIT_FAILURE);
     }
-    char* json = slurp(in);
-    if (in != stdin) fclose(in);
-    if (!json) { fprintf(stderr, "Failed to read input.\n"); JSON2BC_RETURN(EXIT_FAILURE); }
 
-    AST* root = loadASTFromJSON(json);
+    char problem[200];
+    AST* root = loadASTFromJSON(json, problem, sizeof(problem));
     free(json);
-    if (!root) { fprintf(stderr, "Failed to parse AST JSON.\n");
+    if (!root) {
+        fprintf(stderr, "pscaljson2bc: %s, %s\n", in_path, problem);
         // Best-effort: avoid leaving a stale or partial output file on failure.
         if (out_path && strcmp(out_path, "-") != 0) { unlink(out_path); }
         JSON2BC_RETURN(EXIT_FAILURE); }
@@ -163,22 +266,21 @@ int pscaljson2bc_main(int argc, char** argv) {
     // the body and assigns them slots before use.
     compilerEnableDynamicLocals(1);
 
-    predeclare_procedures(root);
-
+    if (frontendIsPascal()) forget_types(root);
+    predeclare_types(root);
     BytecodeChunk chunk; initBytecodeChunk(&chunk);
-    bool ok = compileASTToBytecode(root, &chunk);
-    if (ok) finalizeBytecode(&chunk);
-    if (!ok) {
-        freeBytecodeChunk(&chunk);
-        freeAST(root);
-        freeProcedureTable();
-        freeTypeTableASTNodes();
-        freeTypeTable();
-        if (globalSymbols) freeHashTable(globalSymbols);
-        if (constGlobalSymbols) freeHashTable(constGlobalSymbols);
-        if (out_path && strcmp(out_path, "-") != 0) { unlink(out_path); }
-        JSON2BC_RETURN(EXIT_FAILURE);
+    bool ok = types_can_be_made();
+    if (ok) {
+        predeclare_constants(root);
+        ok = predeclare_procedures(root);
+        annotateTypes(root, NULL, root); // what a node's type is made of, which the JSON does not say
+        ok = ok && compileASTToBytecode(root, &chunk);
     }
+    if (!ok) {
+        if (out_path && strcmp(out_path, "-") != 0) { unlink(out_path); }
+        JSON2BC_RETURN(finish(root, &chunk, EXIT_FAILURE));
+    }
+    finalizeBytecode(&chunk);
 
     // Write bytecode to output, preserving metadata so the VM can load it.
     // VM 2.0 Phase 2b (plan §5.7): this must happen BEFORE linking below --
@@ -186,25 +288,15 @@ int pscaljson2bc_main(int argc, char** argv) {
     // operands), exactly like saveBytecodeToCache()'s contract in each
     // frontend's main.c, so that loadBytecodeFromFile() (which links once
     // itself) doesn't get handed already-linked bytecode and link it again.
-    if (out_path && strcmp(out_path, "-") != 0) {
-        if (!saveBytecodeToFile(out_path, in_path ? in_path : "<stdin>", &chunk)) {
-            fprintf(stderr, "Failed to write bytecode to %s\n", out_path);
-            freeBytecodeChunk(&chunk);
-            freeAST(root);
-            freeProcedureTable();
-            freeTypeTableASTNodes();
-            freeTypeTable();
-            if (globalSymbols) freeHashTable(globalSymbols);
-            if (constGlobalSymbols) freeHashTable(constGlobalSymbols);
-            JSON2BC_RETURN(EXIT_FAILURE);
-        }
-    } else {
-        FILE* out = stdout;
-        if (chunk.count > 0 && chunk.code) {
-            size_t written = fwrite(chunk.code, 1, (size_t)chunk.count, out);
-            if (written != (size_t)chunk.count) {
-                fprintf(stderr, "Short write: wrote %zu of %d bytes.\n", written, chunk.count);
-            }
+    if (!dump_only) {
+        bool to_file = out_path && strcmp(out_path, "-") != 0;
+        errno = 0;
+        ok = to_file ? saveBytecodeToFile(out_path, in_path, &chunk)
+                     : saveBytecodeToStream(stdout, in_path, &chunk) && fflush(stdout) == 0;
+        if (!ok) {
+            fprintf(stderr, "pscaljson2bc: cannot write %s: %s\n", to_file ? out_path : "the bytecode",
+                    errno ? strerror(errno) : "the file was not written");
+            JSON2BC_RETURN(finish(root, &chunk, EXIT_FAILURE));
         }
     }
 
@@ -215,37 +307,11 @@ int pscaljson2bc_main(int argc, char** argv) {
         char link_err[256];
         if (!pscalLinkGlobalSlots(&chunk, link_err, sizeof(link_err))) {
             fprintf(stderr, "Failed to link global slots: %s\n", link_err);
-            freeBytecodeChunk(&chunk);
-            freeAST(root);
-            freeProcedureTable();
-            freeTypeTableASTNodes();
-            freeTypeTable();
-            if (globalSymbols) freeHashTable(globalSymbols);
-            if (constGlobalSymbols) freeHashTable(constGlobalSymbols);
-            JSON2BC_RETURN(EXIT_FAILURE);
+            JSON2BC_RETURN(finish(root, &chunk, EXIT_FAILURE));
         }
-        const char* disasm_name = in_path ? bytecodeDisplayNameForPath(in_path) : "<stdin>";
-        disassembleBytecodeChunk(&chunk, disasm_name, procedure_table);
-        if (dump_only) {
-            freeBytecodeChunk(&chunk);
-            freeAST(root);
-            freeProcedureTable();
-            freeTypeTableASTNodes();
-            freeTypeTable();
-            if (globalSymbols) freeHashTable(globalSymbols);
-            if (constGlobalSymbols) freeHashTable(constGlobalSymbols);
-            JSON2BC_RETURN(EXIT_SUCCESS);
-        }
+        disassembleBytecodeChunk(&chunk, bytecodeDisplayNameForPath(in_path), procedure_table);
     }
-
-    freeBytecodeChunk(&chunk);
-    freeAST(root);
-    freeProcedureTable();
-    freeTypeTableASTNodes();
-    freeTypeTable();
-    if (globalSymbols) freeHashTable(globalSymbols);
-    if (constGlobalSymbols) freeHashTable(constGlobalSymbols);
-    JSON2BC_RETURN(EXIT_SUCCESS);
+    JSON2BC_RETURN(finish(root, &chunk, EXIT_SUCCESS));
 }
 #undef JSON2BC_RETURN
 

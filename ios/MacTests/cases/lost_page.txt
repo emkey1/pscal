@@ -1,0 +1,53 @@
+# The system can end the process of a terminal's page to get memory, whether the tab shows or not. The page
+# that comes in its place has what was there, and gets what is printed from then on.
+until 15 ⚡
+type clear; echo ke''pt
+key return
+until 5 kept
+js window.marked = 'the first page' => the first page
+losepage 1
+until 15 kept
+until 5 ⚡
+js window.marked => undefined
+type echo ag''ain
+key return
+until 5 again
+# What a program asked the page that went has its answer. A second one would be typed at the prompt.
+type clear; printf '\033]11;?\007'; read -r -s -t 3 -d $'\a' x; echo "answer of ${#x}"
+key return
+until 5 answer of 23
+losepage 1
+until 15 answer of 23
+until 5 ⚡
+wait 1
+absent rgb:
+type echo ag''ain
+key return
+until 5 again
+menu New Mac Shell Tab
+until 15 mac>
+type clear; echo ma''c-kept
+key return
+until 5 mac-kept
+js window.marked = 'the first page' => the first page
+losepage 2
+until 15 mac-kept
+js window.marked => undefined
+type echo ma''c-again
+key return
+until 5 mac-again
+# Behind the other tab, each of them.
+losepage 1
+menu Tab 1
+until 15 kept
+until 5 again
+type echo ba''ck
+key return
+until 5 back
+losepage 2
+menu Tab 2
+until 15 mac-kept
+until 5 mac-again
+type echo ma''c-back
+key return
+until 5 mac-back

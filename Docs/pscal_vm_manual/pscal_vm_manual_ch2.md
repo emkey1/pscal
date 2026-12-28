@@ -412,7 +412,11 @@ serialization. Every frontend can emit its parsed+annotated AST as JSON
 `src/tools/ast_json_loader.c`, linked against `pscal_core_static` — turns
 that JSON back into bytecode using the same `compileASTToBytecode()` +
 `finalizeBytecode()` pipeline every frontend uses, then writes it out
-through the same `saveBytecodeToFile`/`psb3Write` path documented above.
+through the same `saveBytecodeToFile`/`psb3Write` path documented above. The
+loader refuses a tree no frontend writes, with its line and column. The tree is
+one source file's: the code of units and imported modules is not in it (see
+`components/pscal-core/docs/pscaljson2bc.md` for what that rules out). For any
+other language than Pascal pass `--frontend`.
 
 ```
 build/bin/pascal --dump-ast-json prog.pas | build/bin/pscaljson2bc -o prog.bc

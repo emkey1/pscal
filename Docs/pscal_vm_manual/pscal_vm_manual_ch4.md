@@ -420,6 +420,12 @@ stateDiagram-v2
     Completed --> [*] : HttpClose(id) -> curl_easy_cleanup, slot freed
 ```
 
+A session belongs to the run that opened it (`vmRunKey`): in the app, where
+several programs share one process and one pool, another program's number is
+an invalid session. What a run leaves open is closed when it ends, however it
+ends (`vmAtRunEnd`). Ctrl-C breaks off a request, a synchronous one too, and
+ends the program with status 130.
+
 The sync path (`vmBuiltinHttpRequest`) configures the easy handle from
 session state on every call — URL, write callback into a PSCAL `MStream`
 (or a `DualSink` teeing to both a `FILE*` and the stream for
@@ -556,7 +562,9 @@ faithful projection of the sqlite3 C API onto handles. Its table
 distinguishes two handle kinds — connections and prepared statements — and
 `SqliteClose` walks the table to finalize any statements still open against
 the closing database (preventing the classic sqlite3 "unfinalized statement"
-leak from being expressible):
+leak from being expressible). As with HTTP sessions, a handle belongs to the
+run that opened it and is closed when that run ends, which rolls an open
+transaction back:
 
 ```c
 typedef struct {

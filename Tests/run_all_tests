@@ -101,6 +101,11 @@ bash ./run_json2bc_tests.sh
 echo "JSON2BC Tests End"
 
 echo "====================================="
+echo "Running Robustness Tests"
+python3 ./robustness/run.py
+echo "Robustness Tests End"
+
+echo "====================================="
 echo "Running submodule checker tool tests"
 bash ./tools/test_check_submodule_refs.sh
 echo "Submodule checker tool tests End"

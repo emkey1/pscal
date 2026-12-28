@@ -1,0 +1,23 @@
+// The types a program declares, constants made of others, functions used above their declaration,
+// maps and lists, and a Text with a NUL in it.
+type Point { x: Int; y: Int; }
+const RATE: Real = 2.5;
+const DOUBLED: Real = RATE * 2;
+
+fn main() -> Void {
+    let points: Point[] = [Point { x: 1, y: 2 }, Point { x: 3, y: 4 }];
+    let names: Map[Text, Int] = {"a": 1, "b": 2};
+    let total: Int = 0;
+    loop p in points {
+        total = total + area(p);
+    }
+    fx {
+        println("total=", total, " ", DOUBLED, " ", names["b"], " ", length(points));
+        println(points[1].x, points[1].y, "ab"[0], true);
+        println(length("a\0b"));
+    }
+}
+
+fn area(p: Point) -> Int {
+    ret p.x * p.y;
+}

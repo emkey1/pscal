@@ -1197,8 +1197,14 @@ static int parseAsmArrayValue(const char **cursor, Value *value_out) {
     return 1;
 }
 
-/* One case per type core/cache.c's writeValue() serializes: the payloads
- * pscald's emitAsmV2ValuePayload() writes for each. */
+/* A type's AST as pscald writes it, or NULL with the reason printed. */
+static AST *typeFromJson(const char *json, const char *of) {
+    char problem[200];
+    AST *type = loadASTFromJSON(json, problem, sizeof(problem));
+    if (!type) fprintf(stderr, "pscalasm: the type JSON of %s: %s.\n", of, problem);
+    return type;
+}
+
 /* `fields N pack P overlay O [overlay data] (field ...)*`, as pscald's
  * emitAsmV2ValuePayload writes a TYPE_RECORD constant. */
 static int parseAsmRecordValue(const char **cursor, Value *value_out) {
@@ -1275,7 +1281,7 @@ static int parseAsmRecordValue(const char **cursor, Value *value_out) {
             char *json = NULL;
             if (!parseQuotedStringToken(cursor, &json)) { ok = 0; break; }
             /* Like the cache's copy, it lives for the process. */
-            d->type_def = loadASTFromJSONExact(json);
+            d->type_def = typeFromJson(json, d->name ? d->name : "a field");
             free(json);
             if (!d->type_def) { ok = 0; break; }
         }
@@ -1301,6 +1307,8 @@ static int parseAsmRecordValue(const char **cursor, Value *value_out) {
     return 1;
 }
 
+/* One case per type core/cache.c's writeValue() serializes: the payloads
+ * pscald's emitAsmV2ValuePayload() writes for each. */
 static int parseAsmConstantValue(VarType type, const char **cursor, Value *value_out) {
     if (type == TYPE_ARRAY) {
         return parseAsmArrayValue(cursor, value_out);
@@ -1505,7 +1513,7 @@ static int parseAsmConstantValue(VarType type, const char **cursor, Value *value
                     if (!parseQuotedStringToken(cursor, &json)) {
                         return 0;
                     }
-                    base = loadASTFromJSONExact(json);
+                    base = typeFromJson(json, "a nil pointer");
                     free(json);
                     if (!base) {
                         return 0;
@@ -2354,49 +2362,6 @@ static int writeOutputFile(const char *path, const uint8_t *bytes, size_t len) {
     return 1;
 }
 
-static int readAllBytes(FILE *in, char **out_data, size_t *out_len) {
-    char *data = NULL;
-    size_t count = 0;
-    size_t capacity = 0;
-    char buffer[8192];
-
-    while (!feof(in)) {
-        size_t n = fread(buffer, 1, sizeof(buffer), in);
-        if (n > 0) {
-            if (count + n + 1 > capacity) {
-                size_t new_capacity = capacity == 0 ? 16384u : capacity;
-                while (count + n + 1 > new_capacity) {
-                    new_capacity *= 2u;
-                }
-                char *new_data = (char *)realloc(data, new_capacity);
-                if (!new_data) {
-                    free(data);
-                    return 0;
-                }
-                data = new_data;
-                capacity = new_capacity;
-            }
-            memcpy(data + count, buffer, n);
-            count += n;
-        }
-        if (ferror(in)) {
-            free(data);
-            return 0;
-        }
-    }
-
-    if (!data) {
-        data = (char *)malloc(1);
-        if (!data) {
-            return 0;
-        }
-    }
-    data[count] = '\0';
-    *out_data = data;
-    *out_len = count;
-    return 1;
-}
-
 static int ensureAssemblerSymbolTables(void) {
     globalSymbols = createHashTable();
     constGlobalSymbols = createHashTable();
@@ -2618,9 +2583,8 @@ static int assembleAndWritePscalasm2(const ParsedAsmProgram *program,
 
     for (int i = 0; i < program->type_count; ++i) {
         const ParsedTypeEntry *te = &program->types[i];
-        AST *type_ast = loadASTFromJSONExact(te->json);
+        AST *type_ast = typeFromJson(te->json, te->name);
         if (!type_ast) {
-            fprintf(stderr, "pscalasm: failed to parse type JSON for '%s'.\n", te->name);
             goto cleanup;
         }
         insertType(te->name, type_ast);
@@ -2631,9 +2595,8 @@ static int assembleAndWritePscalasm2(const ParsedAsmProgram *program,
         const ParsedGlobalVar *gv = &program->global_vars[i];
         AST *type_def = NULL;
         if (gv->json && gv->json[0]) {
-            type_def = loadASTFromJSONExact(gv->json);
+            type_def = typeFromJson(gv->json, gv->name);
             if (!type_def) {
-                fprintf(stderr, "pscalasm: failed to parse type JSON for global '%s'.\n", gv->name);
                 goto cleanup;
             }
         }
@@ -2730,19 +2693,14 @@ int pscalasm_main(int argc, char **argv) {
         }
     }
 
-    char *input_text = NULL;
-    size_t input_len = 0;
-    if (!readAllBytes(in, &input_text, &input_len)) {
-        if (in != stdin) {
-            fclose(in);
-        }
-        fprintf(stderr, "pscalasm: failed reading input.\n");
-        PSCALASM_RETURN(EXIT_FAILURE);
-    }
-    (void)input_len;
-
+    char *input_text = pscalReadTextStream(in, NULL);
+    int read_error = errno;
     if (in != stdin) {
         fclose(in);
+    }
+    if (!input_text) {
+        fprintf(stderr, "pscalasm: cannot read '%s': %s\n", input_path, strerror(read_error));
+        PSCALASM_RETURN(EXIT_FAILURE);
     }
 
     ParsedAsmProgram parsed;

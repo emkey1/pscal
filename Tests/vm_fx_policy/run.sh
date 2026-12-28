@@ -297,6 +297,28 @@ else
     harness_report PASS "vm_fx_randseed_replay" "a replay repeats the numbers of a program that names RandSeed"
 fi
 
+# --- Case 9: text that an Aether program got is replayed --------------------
+# The journal said of a function that returned Text that it has to run again,
+# so the replay read the file, or the input, as it was by then.
+cat > "$WORK_DIR/reads.aether" <<'AE'
+fn main() -> Void {
+    let whole = "";
+    let lines: Text[] = [];
+    fx { whole = read_file("in.txt"); lines = read_lines("in.txt"); }
+    fx { println(whole, "|", lines.len, "|", lines[1]); println(read_line()); }
+}
+AE
+printf 'grün\nblau\n' > "$WORK_DIR/in.txt"
+(cd "$WORK_DIR" && echo "schön" | "$ROOT_DIR/build/bin/aether" --no-cache --fx-record text.fx reads.aether) > "$WORK_DIR/text.first" 2>&1
+printf 'rot\ngelb\nweiß\n' > "$WORK_DIR/in.txt"
+(cd "$WORK_DIR" && echo "neu" | "$ROOT_DIR/build/bin/aether" --no-cache --fx-replay text.fx reads.aether) > "$WORK_DIR/text.second" 2>&1
+if [ "$(cat "$WORK_DIR/text.first")" = $'grün\nblau\n|2|blau\nschön' ] && cmp -s "$WORK_DIR/text.first" "$WORK_DIR/text.second"; then
+    harness_report PASS "vm_fx_text_replay" "a replay gives back the text that was read"
+else
+    harness_report FAIL "vm_fx_text_replay" "a replay gives back the text that was read" \
+        "recorded:\n$(cat "$WORK_DIR/text.first")\nreplayed:\n$(cat "$WORK_DIR/text.second")"
+fi
+
 harness_summary "vm_fx_policy"
 harness_exit_code
 exit $?

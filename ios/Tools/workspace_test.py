@@ -307,6 +307,37 @@ def wait_for(app, predicate, timeout=20):
     return last
 
 
+def page_has(app, tab, text, timeout=15):
+    """Whether that session's page gets this text, and what the page has: "N rows", and the last of them."""
+    deadline = time.time() + timeout
+    while True:
+        app.send("page-text", tab)
+        shown = wait_for(app, lambda d: d["pageText"], timeout=5)["pageText"]
+        if text in shown or time.time() > deadline:
+            return text in shown, shown
+        time.sleep(0.5)
+
+
+def check_output(app, results, tab, which, meanwhile=None):
+    """A terminal that was out of sight has what was printed meanwhile, and gets what is printed from now on."""
+    if meanwhile:
+        found, shown = page_has(app, tab, meanwhile)
+        results.check("%s has what was printed meanwhile" % which, found, shown[-300:])
+    number = results.passed
+    app.send("type", "%s echo no''w-%d\\n" % (tab, number))
+    found, shown = page_has(app, tab, "now-%d" % number)
+    results.check("%s gets what is printed now" % which, found, shown[-300:])
+
+
+def lose_page(app, results, tab, which):
+    """Until the next page is up nothing may ask: WebKit doesn't answer for one that is gone."""
+    app.send("lose-page", tab)
+    gone = wait_for(app, lambda d: not tab_info(d, tab).get("loaded"))
+    back = wait_for(app, lambda d: tab_info(d, tab).get("loaded"))
+    results.check("%s is lost, and another is loaded" % which, not tab_info(gone, tab).get("loaded")
+                  and tab_info(back, tab).get("loaded"), back)
+
+
 def tab_info(dump, tab_id):
     for tab in dump["tabs"]:
         if tab["id"] == tab_id:
@@ -439,6 +470,7 @@ def run_tests(app, results):
     dump = wait_for(app, lambda d: tab_info(d, other_tab).get("webAttached") and d["selectedId"] == other_tab)
     results.check("selecting a tab shows it", dump and dump["selectedId"] == other_tab
                   and tab_info(dump, other_tab).get("webAttached"), dump)
+    check_output(app, results, other_tab, "a tab shown again", "echo hidden > ~/wt_hidden")
     app.send("close-tab", tab3)
     dump = wait_for(app, lambda d: len(window_info(d, other_win).get("tabs", [])) == 1 and len(d["tabs"]) == 2)
     results.check("closing a tab keeps the window", dump and len(dump["windows"]) == 2
@@ -536,7 +568,14 @@ def run_desktop_tests(app, results, root_tab, root_win):
                   and dump["selectedId"] == other_tab, dump)
     dump = wait_for(app, lambda d: tab_info(d, other_tab).get("webAttached") and tab_info(d, other_tab).get("loaded"))
     results.check("its terminal attaches again", dump and tab_info(dump, other_tab).get("webAttached"), dump)
+    check_output(app, results, other_tab, "a terminal back from another Desktop", "echo hidden > ~/wt_desk_hidden")
     app.screenshot("desktop-2")
+
+    # More than is held for a page that nobody sees. The end of it counts, and has to be there once.
+    app.clear_file("wt_flood")
+    app.send("type", "%s clear; seq 100000000 100300000; echo flooded > ~/wt_flood\\n" % root_tab)
+    flood = app.wait_file("wt_flood", timeout=120)
+    results.check("a hidden session prints 3 MB", flood == "flooded", flood)
 
     app.send("switch", "2")
     dump = wait_for(app, lambda d: d.get("activeDesktop") == 2)
@@ -546,6 +585,27 @@ def run_desktop_tests(app, results, root_tab, root_win):
     dump = wait_for(app, lambda d: d.get("activeDesktop") == 0)
     results.check("selecting a session goes to its Desktop", dump and dump["activeDesktop"] == 0
                   and window_info(dump, root_win).get("focused"), dump)
+    found, shown = page_has(app, root_tab, "\n100300000\n")
+    results.check("the end of a flood is on its page once", found and shown.count("\n100300000\n") == 1, shown[-300:])
+    check_output(app, results, root_tab, "a terminal after a flood")
+    row = next((row for row in page_has(app, root_tab, "")[1].split("\n") if "echo no''w" in row), "")
+    results.check("the prompt after it has the cursor", row and "    " not in row.rstrip(), row)
+
+    # The system can end a page's process, seen or not. The page that comes in its place has what was on it.
+    if "usage" in app.send("lose-page").get("error", ""):
+        for tab in root_tab, other_tab:
+            app.send("type", "%s clear; echo ke''pt-%s\\n" % (tab, tab))
+            page_has(app, tab, "kept-%s" % tab)
+        lose_page(app, results, other_tab, "a page on another Desktop")
+        lose_page(app, results, root_tab, "a page in sight")
+        check_output(app, results, root_tab, "the page after one in sight", "kept-%s" % root_tab)
+        app.send("switch", "1")
+        wait_for(app, lambda d: tab_info(d, other_tab).get("webAttached") and tab_info(d, other_tab).get("loaded"))
+        check_output(app, results, other_tab, "the page after one on another Desktop", "kept-%s" % other_tab)
+        app.send("switch", "0")
+        wait_for(app, lambda d: d.get("activeDesktop") == 0)
+    else:
+        print("not tried, for it takes a Debug build: a page whose process the system ends")
 
     # The Desktops applet is one window, shared by every Desktop.
     app.send("open-tool", "workspaces")
@@ -1298,6 +1358,17 @@ def run_media_tests(app, results):
     results.check("the app answers after all of that", app.dump() is not None)
 
 
+def click_link(app, tab, timeout=10):
+    """Clicks the last link on the page, once the page shows one. Says what became of it."""
+    deadline = time.time() + timeout
+    while True:
+        time.sleep(0.5)
+        app.send("click-link", tab)
+        clicked = wait_for(app, lambda d: d["linkClick"], timeout=5)["linkClick"]
+        if clicked == "clicked" or time.time() > deadline:
+            return clicked
+
+
 def run_terminal_tests(app, results):
     """What a program sees of its terminal from inside the app, as it would on Linux."""
     dump = wait_for(app, lambda d: d.get("mode") == "workspace")
@@ -1342,6 +1413,29 @@ def run_terminal_tests(app, results):
     app.send("frame", "%d %f %f %f %f" % (window["id"], frame[0] / surface[0], frame[1] / surface[1], frame[2] / surface[0], frame[3] / surface[1]))
     text = app.wait_file("wt_winch_same", timeout=15)
     results.check("a resize to the same size sends no signal", ready == "up" and text == "done", text)
+
+    # Where a link leads is up to whatever wrote it. Web pages and mail open at once, the rest is asked about.
+    with open(script, "w") as handle:
+        handle.write("printf '\\033[H\\033[2J\\033]8;;%s\\033\\\\a link\\033]8;;\\033\\\\\\n' \"$1\"; echo up > ~/wt_link\n")
+    opened = app.dump()["links"]
+    for address, asks in (("https://example.com/page", False), ("mailto:someone@example.com", False),
+                          ("file:///etc/hosts", True), ("x-other-app://do?this=1", True)):
+        app.clear_file("wt_link")
+        app.wait_file("wt_link", root, "exsh ~/wt_winch.sh '%s'" % address)
+        clicked = click_link(app, root)
+        if asks:
+            state = wait_for(app, lambda d: address in d["asked"], timeout=10)
+            results.check("a link to %s is asked about" % address, state and address in state["asked"] and state["links"] == opened,
+                          state and (clicked, state["asked"], state["links"]))
+            app.screenshot("link-question")
+            app.send("dismiss-presented")
+            state = wait_for(app, lambda d: not d["asked"], timeout=10)
+            results.check("and Cancel leaves it", state and state["links"] == opened, state and (state["asked"], state["links"]))
+        else:
+            opened = opened + [address]
+            state = wait_for(app, lambda d: d["links"] == opened, timeout=10)
+            results.check("a link to %s opens at once" % address, state and state["links"] == opened and not state["asked"],
+                          state and (clicked, state["asked"], state["links"]))
 
     # Ctrl-Z and Ctrl-C through the host's own calls, which now send key bytes.
     # On its own line: an interactive shell abandons the rest of a list on Ctrl-C, as bash does.

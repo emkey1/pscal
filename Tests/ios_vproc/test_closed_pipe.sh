@@ -8,6 +8,8 @@
 #   test_closed_pipe.sh <exsh>
 set -u
 EXE=${1:?usage: test_closed_pipe.sh <exsh>}
+EXE=$(cd "$(dirname "$EXE")" && pwd)/$(basename "$EXE") # The cases change directory.
+HERE=$(cd "$(dirname "$0")" && pwd)
 BASE=$(mktemp -d "${TMPDIR:-/tmp}/exsh-closed-pipe.XXXXXX") || exit 1
 case "$BASE" in
     */exsh-closed-pipe.*) ;;
@@ -30,7 +32,7 @@ check() {
     printf 'int main() {\n    int i;\n    for (i = 0; i < 20000; i++) {\n        printf("line %%d\\n", i);\n    }\n    printf("done\\n");\n    return 0;\n}\n' > "$T/some.clike"
     mkfifo "$T/f"
     printf '%s\n' "$script" > "$T/t.sh"
-    ( cd "$T" && PATH_TRUNCATE="$T" HOME="$T" TMPDIR="$T" exec /usr/bin/perl -e 'alarm 90; exec @ARGV' "$EXE" --no-cache t.sh > out.txt 2> err.txt < /dev/null )
+    ( cd "$T" && PATH_TRUNCATE="$T" HOME="$T" TMPDIR="$T" /usr/bin/perl "$HERE/within.pl" 90 "$EXE" --no-cache t.sh > out.txt 2> err.txt < /dev/null )
     rc=$?
     out=$(cat "$T/out.txt")
     if [ "$rc" != "$want_rc" ] || [ "$out" != "$want" ]; then

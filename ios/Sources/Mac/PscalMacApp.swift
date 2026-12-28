@@ -185,6 +185,7 @@ final class PscalMacAppDelegate: NSObject, NSApplicationDelegate {
         // event, and SDL does that all the time a program's window is open. Every click in the
         // app's other windows was lost then, and one more after the program had ended.
         UserDefaults.standard.register(defaults: ["NSGestureRecognizerCancelOnDetectedTrackingLoop": false])
+        MainActor.assumeIsolated { KeysAhead.start() }
         openInitialTabs()
 #if DEBUG
         MacSelfTest.startIfAsked()

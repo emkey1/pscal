@@ -272,6 +272,8 @@ jobs:
         with:
           files: |
             ios/**
+            Tests/ios_vproc/**
+            Tests/run_ios_vproc_tests.sh
             src/ios/**
             src/smallclue/**
             components/pscal-core/**
@@ -295,6 +297,10 @@ jobs:
           curl -fsSL -o /tmp/curl-8.24.0.tar.xz https://curl.se/download/curl-8.24.0.tar.xz
           echo "${expected}  /tmp/curl-8.24.0.tar.xz" | shasum -a 256 -c -
           tar -xJf /tmp/curl-8.24.0.tar.xz -C third-party/
+      # What the apps have for a kernel: tasks, signals, descriptors and the terminal, held to what Linux does.
+      - name: Test the apps' process and terminal layer
+        if: steps.ios-changed.outputs.any_changed == 'true'
+        run: bash Tests/run_ios_vproc_tests.sh
       - name: Build iOS simulator static libs
         if: steps.ios-changed.outputs.any_changed == 'true'
         env:

@@ -145,6 +145,7 @@ cc -DPSCAL_TARGET_IOS=1 \
    -pthread \
    "${INCLUDE_DIRS[@]}" \
    "${ROOT}/Tests/ios_vproc/test_nextvi_bracketed_paste_regression.c" \
+   "${CORE}/src/common/stack_guard.c" \
    "${NEXTVI_OBJ}" \
    -o "${OUT_NEXTVI_PASTE}"
 

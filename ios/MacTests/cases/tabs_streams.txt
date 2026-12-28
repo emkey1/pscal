@@ -1,0 +1,21 @@
+# A tab's redirections are its own: what another tab runs meanwhile must not keep them open.
+until 15 ⚡
+type cd mactest; rm -f p got; mkfifo p; clear
+key return
+menu New Tab
+wait 2
+until 15 ⚡
+menu Tab 1
+wait 0.5
+type cat p > got & { sleep 4; echo x; } > p; wait; echo ended-$?
+key return
+wait 1
+menu Tab 2
+wait 0.5
+type sleep 12; echo slept
+key return
+wait 1
+menu Tab 1
+until 6 ended-0
+menu Tab 2
+until 15 slept

@@ -1,0 +1,3 @@
+type Part{s:Int=0}fn i(n:Int)->Int
+fn fill(p:Part,a:Int,b:Int)->Void{}fn main()->Int{let lo=new Part let hi:Part=new t()par{fill(lo,0,0)
+fill(hi,0,0)}par i in 0..3{}let s:Int[]let d:Int[]let t=lo ret 7}

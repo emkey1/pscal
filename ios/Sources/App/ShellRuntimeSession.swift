@@ -152,6 +152,12 @@ final class ShellRuntimeSession: ObservableObject {
     private let outputHandlerGroup = DispatchGroup()
     let htermController: HtermTerminalController
     private var htermAttached = false
+    /// What came while the page didn't show, for when it does again.
+    private var missedOutput: [Data] = []
+    private var missedBytes = 0
+    private let missedMaxBytes = 2 * 1024 * 1024
+    /// The page needs the whole screen: it's a new one, or more came than is held for it.
+    private var pageIsBehind = true
     private var viewVisible = false
     private let metricsLogger: TerminalSessionMetricsLogger
 #if PSCAL_MAC_HOST_SHELL
@@ -197,6 +203,7 @@ final class ShellRuntimeSession: ObservableObject {
         self.htermController = HtermTerminalController.makeOnMainThread()
         self.metricsLogger = TerminalSessionMetricsLogger(sessionKind: sessionLogLabel, sessionId: sessionId)
         _ = terminalBuffer
+        htermController.onPageLost = { [weak self] in self?.pageWasLost() }
         if !managedByTabManager {
             Self.registerStandaloneSession(self)
         }
@@ -233,8 +240,7 @@ final class ShellRuntimeSession: ObservableObject {
             }
             Self.logHterm("Hterm[\(controller.instanceId)]: attach \(self.sessionLogLabel) session=\(self.sessionId)")
             self.htermAttached = true
-            self.drainAttachedOutputToTerminalLocked()
-            self.reloadHtermFromTerminalStateLocked()
+            self.bringPageUpToDateLocked()
             self.updateSessionOutputPauseLocked()
             self.recordMetricsLocked(reason: "attach", force: true)
             // The Mac's shell isn't a session of the runtime: its size goes by updateTerminalSize.
@@ -258,7 +264,6 @@ final class ShellRuntimeSession: ObservableObject {
             self.recordMetricsLocked(reason: "detach", force: true)
             DispatchQueue.main.async {
                 controller.setResizeSessionId(0)
-                controller.discardPendingOutput()
             }
         }
     }
@@ -552,6 +557,7 @@ final class ShellRuntimeSession: ObservableObject {
                 self.scheduleAttachedFlushLocked()
                 self.recordMetricsLocked(reason: "attached-queue")
             } else {
+                self.holdForPageLocked(data)
                 self.terminalBuffer.append(data: data) { [weak self] in
                     self?.recordMetrics(reason: "terminal-append")
                     self?.scheduleRender()
@@ -649,6 +655,7 @@ final class ShellRuntimeSession: ObservableObject {
             return
         }
         for index in attachedOutputHead..<attachedOutputChunks.count {
+            holdForPageLocked(attachedOutputChunks[index])
             terminalBuffer.append(data: attachedOutputChunks[index])
         }
         attachedOutputChunks.removeAll(keepingCapacity: true)
@@ -657,9 +664,35 @@ final class ShellRuntimeSession: ObservableObject {
         attachedFlushScheduled = false
     }
 
-    private func reloadHtermFromTerminalStateLocked() {
-        let snapshotData = terminalBuffer.vt100SnapshotData(includeScrollback: true)
-        htermController.reloadFromSnapshot(snapshotData)
+    private func holdForPageLocked(_ data: Data) {
+        guard !pageIsBehind else { return }
+        missedOutput.append(data)
+        missedBytes += data.count
+        if missedBytes > missedMaxBytes {
+            missedOutput.removeAll()
+            missedBytes = 0
+            pageIsBehind = true
+        }
+    }
+
+    /// Only what the page hasn't had: it keeps the rest, with more of its history than this copy has.
+    private func bringPageUpToDateLocked() {
+        if pageIsBehind {
+            pageIsBehind = false
+            htermController.reloadFromSnapshot(terminalBuffer.vt100SnapshotData(includeScrollback: true),
+                                               replacingScrollback: true)
+        } else {
+            missedOutput.forEach { htermController.enqueueOutput($0) }
+        }
+        missedOutput.removeAll()
+        missedBytes = 0
+    }
+
+    private func pageWasLost() {
+        outputQueue.async {
+            self.pageIsBehind = true
+            if self.htermAttached { self.bringPageUpToDateLocked() }
+        }
     }
 
     private func updateSessionOutputPauseLocked() {

@@ -22,18 +22,27 @@ The handler copies the chunk and puts it on the session's serial queue
 (`ShellRuntimeSession.consumeOutput`; the first tab does the same in
 `PscalRuntimeBootstrap`). While a terminal page is attached, chunks are gathered for a short
 interval and flushed together: once to the page (stage 4) and once to `TerminalBuffer`, the
-app's own emulator. `TerminalBuffer` exists so that a page that is not attached, or that had
-to be reloaded, can be given the screen and scrollback again (`reloadFromSnapshot`), so all
-output is interpreted twice. If the gathered bytes pass a high-water mark the session asks
-stage 2 to pause, and lets it go again below a low-water mark.
+app's own emulator, so all output is interpreted twice. If the gathered bytes pass a
+high-water mark the session asks stage 2 to pause, and lets it go again below a low-water
+mark.
+
+A page out of sight gets nothing. What comes meanwhile is held, up to 2 MB, and sent when
+the page shows again. Of more than that the page gets `TerminalBuffer`'s screen and
+scrollback instead (`reloadFromSnapshot`), which counts every character as one cell; the page
+has the widths, so a snapshot has no blanks at the end of a row and puts the cursor behind
+the text before it rather than in a column. The system can end a page's process, seen or not
+(`onPageLost`). The new page gets the snapshot, or in a tab of the app's own shell the last
+2 MB of output. That is output the first page has had, so a color a program asked for in it
+(OSC 4, 10 to 12) is not answered again: the answer would be typed at the prompt.
 
 ## 4. The terminal page (WKWebView)
 `HtermTerminalController.enqueueOutput` adds the bytes to a backlog on the main thread.
 `deliverOutput` sends one chunk at a time, of up to 128 KB, as
-`exports.writeB64ForEpoch(epoch, base64)` through `evaluateJavaScript`, and sends the next
-only when the page has answered. The epoch lets the page drop a chunk queued before a
-reload. Nothing is sent until the page has loaded and its grid has been measured, so output
-is never laid out for a size the page doesn't have.
+`exports.writeB64ForEpoch(epoch, base64, again)` through `evaluateJavaScript`, and sends
+the next only when the page has answered. The epoch lets the page drop a chunk queued
+before a reload; `again` marks output that an earlier page has had. Nothing is sent
+until the page has loaded and its grid has been measured, so output is never laid out
+for a size the page doesn't have.
 
 ## Keys go the other way
 A key from the page or the hardware keyboard goes to `PSCALRuntimeSendInput`, which writes

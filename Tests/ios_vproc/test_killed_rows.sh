@@ -5,6 +5,8 @@
 #   test_killed_rows.sh <exsh>
 set -u
 EXE=${1:?usage: test_killed_rows.sh <exsh>}
+EXE=$(cd "$(dirname "$EXE")" && pwd)/$(basename "$EXE") # The cases change directory.
+HERE=$(cd "$(dirname "$0")" && pwd)
 BASE=$(mktemp -d "${TMPDIR:-/tmp}/exsh-killed-rows.XXXXXX") || exit 1
 case "$BASE" in
     */exsh-killed-rows.*) ;;
@@ -27,7 +29,7 @@ check() {
     printf '%s\n' "$script" > "$T/t.sh"
     local out rc
     # To a file: a frontend left running holds a pipe, and it may write there by itself much later.
-    (cd "$T" && PATH_TRUNCATE="$T" HOME="$T" TMPDIR="$T" /usr/bin/perl -e 'alarm 30; exec @ARGV' "$EXE" --no-cache t.sh > out.txt 2>/dev/null < /dev/null)
+    (cd "$T" && PATH_TRUNCATE="$T" HOME="$T" TMPDIR="$T" /usr/bin/perl "$HERE/within.pl" 30 "$EXE" --no-cache t.sh > out.txt 2>/dev/null < /dev/null)
     rc=$?
     out=$(cat "$T/out.txt")
     if [ "$rc" != 0 ] || [ "$out" != "$want" ]; then

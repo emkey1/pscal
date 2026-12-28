@@ -170,12 +170,9 @@ static void printJsonString(FILE *out, const char *text) {
 }
 
 /* One AST as compact JSON holding every field core/cache.c's writeAst()
- * stores, which pscalasm reads back with loadASTFromJSONExact() into the node
- * writeAst would write again. dumpASTJSON() is for reading: it leaves out
- * is_virtual, i_val on all but numbers and enum values, and by_ref outside
- * parameter lists, and a Pascal interface type that lost those failed after a
- * round trip with "Unable to initialise interface table". var_type_id is
- * there because FLOAT and DOUBLE share the name REAL. */
+ * stores, which pscalasm reads back with loadASTFromJSON() into the node
+ * writeAst would write again. var_type_id is there because FLOAT and DOUBLE
+ * share the name REAL. */
 static void printAstJsonExact(FILE *out, const AST *node) {
     if (!node) {
         fputs("null", out);

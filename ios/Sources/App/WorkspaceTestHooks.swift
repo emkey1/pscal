@@ -45,6 +45,12 @@ import AppKit
 ///   text-scale <id> <step>         Cmd+= (1), Cmd+- (-1) or Cmd+0 (0) for that window's applet
 ///   opens-at-launch <0|1>          Settings' Open at Launch
 ///   dismiss-presented              dismiss whatever sheet or alert is on top
+///   click-link <tab>               click the last link on that session's page; the dump's `links` has
+///                                  what was opened, `asked` the text of the question that is up, and
+///                                  `linkClick` says whether there was a link to click
+///   page-text <tab>                the last rows of that session's page, scrolled out of sight or not,
+///                                  in the dump's `pageText`, after how many rows it has
+///   lose-page <tab>                what the system does to that session's page when it needs the memory
 ///   open-file <tool> <path>        what `ws open` does with a path
 ///   browser-go <window> <address>  types an address in the Browser and taps Go
 ///   fm-navigate <id> <path>        go to a folder in that File Manager
@@ -70,6 +76,8 @@ import AppKit
 enum WorkspaceTestHooks {
     private static let notificationName = "com.pscal.PSCAL.workspace-test"
     private static var installed = false
+    private static var linkClick = ""
+    private static var pageText = ""
 
     private static var directory: URL {
 #if os(macOS)
@@ -323,6 +331,46 @@ enum WorkspaceTestHooks {
                 top = next
             }
             top?.dismiss(animated: false)
+#if os(macOS)
+            if let window = root.mainWindow, let sheet = window.attachedSheet {
+                window.endSheet(sheet, returnCode: .cancel)
+            }
+#endif
+        case "click-link":
+            guard let tab = TerminalTabManager.shared.tabs.first(where: { String($0.id) == args.first }),
+                  let page = htermController(tab)?.webView else {
+                return ["ok": false, "error": "usage: click-link <tab>"]
+            }
+            linkClick = ""
+            page.evaluateJavaScript("""
+                (() => {
+                    const links = [...term.document_.querySelectorAll('.uri-node')];
+                    links.at(-1)?.click();
+                    return links.length ? 'clicked' : 'no link';
+                })()
+                """) { found, error in
+                linkClick = found as? String ?? error.map(String.init(describing:)) ?? "no answer"
+            }
+        case "page-text":
+            guard let tab = TerminalTabManager.shared.tabs.first(where: { String($0.id) == args.first }),
+                  let page = htermController(tab)?.webView else {
+                return ["ok": false, "error": "usage: page-text <tab>"]
+            }
+            pageText = ""
+            page.evaluateJavaScript("""
+                (() => {
+                    const rows = term.getRowCount();
+                    return `${rows} rows\\n` + term.getRowsText(Math.max(0, rows - 200), rows);
+                })()
+                """) { found, error in
+                pageText = found as? String ?? error.map(String.init(describing:)) ?? "no answer"
+            }
+#if DEBUG
+        case "lose-page":
+            guard let tab = TerminalTabManager.shared.tabs.first(where: { String($0.id) == args.first }), losePage(of: tab) else {
+                return ["ok": false, "error": "usage: lose-page <tab>"]
+            }
+#endif
         case "open-file":
             let pieces = rest.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
             guard let workspace, pieces.count == 2, WorkspaceToolRegistry.isAvailable(pieces[0]) else {
@@ -444,7 +492,7 @@ enum WorkspaceTestHooks {
         }
     }
 
-    private static func htermController(_ tab: TerminalTabManager.Tab) -> HtermTerminalController? {
+    static func htermController(_ tab: TerminalTabManager.Tab) -> HtermTerminalController? {
         switch tab.kind {
         case .shell(let runtime):
             return runtime.htermControllerIfCreated()
@@ -489,6 +537,15 @@ enum WorkspaceTestHooks {
     }
 
 #if DEBUG
+    /// Ends its process from outside, as the system does. WebKit says nothing of an end that the app asked it for,
+    /// and doesn't offer the process's number, so only a test build looks for it.
+    static func losePage(of tab: TerminalTabManager.Tab) -> Bool {
+        let number = "_webProcessIdentifier"
+        guard let page = htermController(tab)?.webView, page.responds(to: Selector((number))),
+              let process = page.value(forKey: number) as? Int32, process > 0 else { return false }
+        return kill(process, SIGKILL) == 0
+    }
+
     /// For a test inside the app.
     static var state: [String: Any] { dump() }
 #endif
@@ -505,6 +562,10 @@ enum WorkspaceTestHooks {
             "selectedId": String(manager.selectedId),
             "tabs": manager.tabs.map(tabDescriptor),
             "keyInputFocused": terminalHasKeyboard(root),
+            "links": TerminalLink.openedForTesting,
+            "linkClick": linkClick,
+            "pageText": pageText,
+            "asked": questionShown(over: root),
         ]
         guard let workspace = root.workspace else { return result }
         let front = workspace.frontmostWindow()
@@ -545,6 +606,14 @@ enum WorkspaceTestHooks {
     }
 
 #if canImport(UIKit)
+    private static func questionShown(over root: TerminalRootViewController) -> String {
+        var top = root.presentedViewController
+        while let next = top?.presentedViewController {
+            top = next
+        }
+        return (top as? UIAlertController)?.message ?? ""
+    }
+
     private static func isLandscape(_ root: TerminalRootViewController) -> Bool {
         root.view.window?.windowScene?.interfaceOrientation.isLandscape ?? false
     }
@@ -568,6 +637,13 @@ enum WorkspaceTestHooks {
     private static var uprightFrame: CGRect?
 
     private static func isLandscape(_ root: TerminalRootViewController) -> Bool { uprightFrame != nil }
+
+    private static func questionShown(over root: TerminalRootViewController) -> String {
+        func texts(_ view: NSView) -> [String] {
+            ((view as? NSTextField).map { [$0.stringValue] } ?? []) + view.subviews.flatMap(texts)
+        }
+        return (root.mainWindow?.attachedSheet?.contentView).map(texts)?.joined(separator: "\n") ?? ""
+    }
 
     private static func terminalHasKeyboard(_ root: TerminalRootViewController) -> Bool {
         root.mainWindow?.firstResponder is HtermMacContainerView

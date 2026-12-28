@@ -45,6 +45,56 @@ the name was set) and may be called as a statement. Renaming a thread drops its
 old name, and `ThreadLookup` of a name no thread has (`ThreadLookup('nope')`)
 returns -1.
 
+## When a thread stops with a run-time error
+
+A run-time error ends the thread it happens in. Its message goes to standard error
+at once, and the main program and the other threads go on. `WaitForThread` gives 1
+for that thread and `ThreadGetStatus` false.
+
+The program does not then end as if all had gone well. When it reaches its end, its
+exit status is the one the error would have had in the main program: 1 in CLike and
+Rea, and in Pascal the error's number, such as 200 for a division by zero, or 1 for
+an error Free Pascal has no number for. The first error counts. A status the program
+gives itself is kept: `halt(n)` and `exit(n)`, 0 included, a nonzero result of
+CLike's `main`, and a nonzero `ExitCode` in Pascal.
+
+- In Aether, a branch of `par` that stops ends the whole program, with status 1.
+- In Pascal, an exception that no `try` in its thread takes ends the whole program,
+  with status 217.
+- A builtin run as a task (`ThreadSpawnBuiltin`, `ThreadPoolSubmit`, Aether's
+  `task_spawn`) reports through its own status only, and a thread that was cancelled
+  has not failed. Neither changes the exit status.
+- exsh ends with the status of its last command, as any shell does.
+
+## How a program with threads ends
+
+A program is over when its main part reaches its end, not when its last thread does.
+Threads that still run are stopped then, wherever they are: one that waits for a file,
+a pipe, a socket, a key, a channel or another thread waits no longer. Only a write that
+has begun is finished first. If that is a write to a full pipe, the program ends when
+somebody reads it.
+
+- `halt` ends the whole program in whatever thread it is called, with its status. The
+  first `halt` counts.
+- Ctrl-C ends the program and all its threads at once, writes to a pipe included, and the
+  exit status is 130.
+- An HTTP session or a SQLite database that the program left open is closed. Ctrl-C ends
+  a request or a query that is under way.
+
+## What threads share
+
+- **Global variables.** An assignment is never seen half done. `n := n + 1` is a read and
+  a write, though, so two threads that count in one variable lose some: put a mutex around it.
+- **Standard input and output.** One `writeln` or `printf` comes out in one piece, in the
+  order in which the threads made the calls, in the iOS and Mac apps as anywhere else.
+- **Files.** Several threads can use one file variable. `close` in one waits until a read
+  or write in another is done.
+- **Sockets.** Several threads can wait in `socketaccept` or `socketreceive` on one socket.
+  Each connection or message goes to one of them.
+
+A thread that waits holds nobody else up: the others go on, open files and print. The two
+ends of a FIFO can be two threads of one program.
+
 ## Submitting builtins from Pascal
 
 `ThreadPoolSubmit(Builtin, Args..., Options)` and `ThreadSpawnBuiltin` take the

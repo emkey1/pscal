@@ -1,0 +1,34 @@
+// A method call holds its receiver twice, which the tree writes once.
+class Counter {
+  int n;
+  void init() { myself.n = 0; }
+  Counter add(int by) { myself.n = myself.n + by; return myself; }
+  int value() { return myself.n; }
+}
+
+const int FIRST = 3;
+const int SECOND = FIRST + 4;
+
+int sum(int limit) {
+  int total = 0;
+  for (int i = 0; i < limit; i = i + 1) {
+    if (i == 2) continue;
+    if (i > 5) break;
+    total = total + i;
+  }
+  return total;
+}
+
+Counter c = new Counter();
+c.init();
+c.add(1);
+c.add(5);
+writeln(c.value(), sum(10), FIRST, SECOND);
+str s = "abc";
+s.insert(1, "x");
+writeln(s, true && !false, "tab\tand \"quotes\"");
+switch (SECOND) {
+  case 1: writeln("one"); break;
+  case 7: writeln("seven"); break;
+  default: writeln("other");
+}

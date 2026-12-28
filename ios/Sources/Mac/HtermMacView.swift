@@ -504,6 +504,62 @@ extension HtermMacContainerView: @preconcurrency NSTextInputClient {
     func characterIndex(for point: NSPoint) -> Int { 0 }
 }
 
+/// Keys typed between the choice of a tab and the moment its terminal has the keyboard. SwiftUI brings the new
+/// view some turns of the run loop later: until then the old tab has the keyboard, and then nobody. They wait
+/// for the terminal rather than go to it by another way, because its input method may have a say in them.
+@MainActor
+enum KeysAhead {
+    private static var waiting: [NSEvent] = []
+
+    static var areWaiting: Bool { !waiting.isEmpty }
+
+    static func start() {
+        _ = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            MainActor.assumeIsolated { keep(event) ? nil : event }
+        }
+    }
+
+    /// Whether the key waits. A shortcut doesn't, and none does in Workspace, where the keyboard can be with
+    /// nobody for a reason.
+    static func keep(_ event: NSEvent) -> Bool {
+        guard let window = TerminalRootViewController.shared.mainWindow, event.window === window,
+              window.attachedSheet == nil, TerminalTabManager.shared.keyRouter == nil,
+              !event.modifierFlags.contains(.command),
+              areWaiting || terminalIsToCome(in: window) else { return false }
+        waiting.append(event)
+        if waiting.count == 1 {
+            DispatchQueue.main.async { deliver(in: window, tries: 150) }
+        }
+        return true
+    }
+
+    /// The keyboard is with another tab's terminal than the one in front, or with the window itself.
+    private static func terminalIsToCome(in window: NSWindow) -> Bool {
+        guard let page = TerminalTabManager.shared.selectedController?.webView else { return false }
+        switch window.firstResponder {
+        case let terminal as HtermMacContainerView: return terminal !== page.superview
+        case let web as TerminalWebView: return web !== page
+        case let holder: return holder === window
+        }
+    }
+
+    private static func deliver(in window: NSWindow, tries: Int) {
+        PscalMacAppDelegate.terminalInFront?.requestKeyboardFocus()
+        guard terminalIsToCome(in: window) else {
+            let keys = waiting
+            waiting.removeAll()
+            keys.forEach(window.sendEvent)
+            return
+        }
+        guard tries > 0 else {
+            waiting.removeAll()
+            NSSound.beep()
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { deliver(in: window, tries: tries - 1) }
+    }
+}
+
 /// The terminal as SwiftUI sees it, with the same parameters as on iOS.
 struct HtermTerminalView: NSViewRepresentable {
     let controller: HtermTerminalController

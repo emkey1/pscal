@@ -163,7 +163,7 @@ static bool resolveServicePort(const char *service,
     service_hints.ai_flags &= ~(AI_NUMERICHOST | AI_CANONNAME);
 
     struct addrinfo *tmp = NULL;
-    int rc = sys(NULL, service, &service_hints, &tmp);
+    int rc = pscalHostsSystemLookup(sys, sys_free, NULL, service, &service_hints, &tmp);
     if (rc != 0 || !tmp) {
         if (tmp) {
             sys_free(tmp);
@@ -360,7 +360,7 @@ int pscalHostsGetAddrInfo(const char *node, const char *service,
             return EAI_FAIL;
         }
         struct addrinfo *tmp = NULL;
-        int rc = sys(node, service, hints, &tmp);
+        int rc = pscalHostsSystemLookup(sys, sys_free, node, service, hints, &tmp);
         if (rc != 0) {
             return rc;
         }
@@ -381,7 +381,7 @@ int pscalHostsGetAddrInfo(const char *node, const char *service,
         return EAI_FAIL;
     }
     struct addrinfo *tmp = NULL;
-    int rc = sys(node, service, hints, &tmp);
+    int rc = pscalHostsSystemLookup(sys, sys_free, node, service, hints, &tmp);
     if (rc != 0) {
         return rc;
     }

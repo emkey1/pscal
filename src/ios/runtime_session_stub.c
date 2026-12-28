@@ -79,8 +79,4 @@ PSCALRuntimeContext *PSCALRuntimeGetCurrentRuntimeContext(void) {
 void PSCALRuntimeSetCurrentRuntimeContext(PSCALRuntimeContext *ctx) {
     (void)ctx;
 }
-
-__attribute__((weak))
-void pscalRuntimeRequestSigint(void) {
-}
 #endif

@@ -7,6 +7,8 @@
 #   test_kill_vm_reader.sh <exsh>
 set -u
 EXE=${1:?usage: test_kill_vm_reader.sh <exsh>}
+EXE=$(cd "$(dirname "$EXE")" && pwd)/$(basename "$EXE") # The cases change directory.
+HERE=$(cd "$(dirname "$0")" && pwd)
 BASE=$(mktemp -d "${TMPDIR:-/tmp}/exsh-kill-vm.XXXXXX") || exit 1
 case "$BASE" in
     */exsh-kill-vm.*) ;;
@@ -31,7 +33,7 @@ check() {
     printf '%s\n' "$script" > "$T/t.sh"
     local out rc
     # To a file: a pipe would wait for anything the script left behind.
-    (cd "$T" && PATH_TRUNCATE="$T" HOME="$T" TMPDIR="$T" /usr/bin/perl -e 'alarm 20; exec @ARGV' "$EXE" --no-cache t.sh > out.txt 2>/dev/null < /dev/null)
+    (cd "$T" && PATH_TRUNCATE="$T" HOME="$T" TMPDIR="$T" /usr/bin/perl "$HERE/within.pl" 20 "$EXE" --no-cache t.sh > out.txt 2>/dev/null < /dev/null)
     rc=$?
     out=$(cat "$T/out.txt")
     if [ "$rc" != 0 ] || [ "$out" != "$want" ]; then

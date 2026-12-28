@@ -1,13 +1,17 @@
-// A lightweight JSON parser sufficient to consume the AST JSON produced
-// by dumpASTJSON() in src/ast/ast.c and reconstruct the AST, and the exact
-// form pscald writes for pscalasm (see loadASTFromJSONExact).
+// Reads the AST JSON that dumpASTJSON() writes (src/ast/ast.c) back into an AST, and the closer form
+// that pscald writes for pscalasm (printAstJsonExact in src/disassembler/main.c).
 
+#include <errno.h>
+#include <limits.h>
+#include <stdarg.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <ctype.h>
 
 #include "tools/ast_json_loader.h"
+#include "common/frontend_kind.h"
+#include "common/stack_guard.h"
 #include "core/utils.h"    // newToken, varTypeToString etc.
 #include "core/list.h"
 
@@ -15,24 +19,49 @@ typedef struct {
     const char* s;
     size_t i;
     size_t n;
-    int exact;  // loadASTFromJSONExact: take every field as written
+    char problem[160]; // the first thing that is wrong: nothing is read after it
+    size_t at;         // and where that is
 } J;
 
-static void skip_ws(J* j) {
-    while (j->i < j->n) {
-        char c = j->s[j->i];
-        if (c==' '||c=='\t'||c=='\r'||c=='\n') { j->i++; continue; }
-        break;
-    }
+static void failAt(J* j, size_t at, const char* format, ...) {
+    if (j->problem[0]) return;
+    va_list ap;
+    va_start(ap, format);
+    vsnprintf(j->problem, sizeof(j->problem), format, ap);
+    va_end(ap);
+    j->at = at;
 }
 
-static int peek(J* j) { return j->i < j->n ? (unsigned char)j->s[j->i] : -1; }
-static int nextc(J* j) { return j->i < j->n ? (unsigned char)j->s[j->i++] : -1; }
+static bool ok(const J* j) { return !j->problem[0]; }
 
-static int expect(J* j, char c) {
-    skip_ws(j);
-    if (peek(j) == c) { j->i++; return 1; }
-    return 0;
+/* The next character that is not white space, or -1. */
+static int peek(J* j) {
+    while (j->i < j->n && strchr(" \t\r\n", j->s[j->i])) j->i++;
+    return j->i < j->n ? (unsigned char)j->s[j->i] : -1;
+}
+
+static bool take(J* j, char c) {
+    if (!ok(j) || peek(j) != c) return false;
+    j->i++;
+    return true;
+}
+
+static void need(J* j, char c) {
+    if (!take(j, c)) failAt(j, j->i, "a %c is missing", c);
+}
+
+static bool takeWord(J* j, const char* word) {
+    size_t length = strlen(word);
+    if (!ok(j) || peek(j) < 0 || strncmp(j->s + j->i, word, length) != 0) return false;
+    j->i += length;
+    return true;
+}
+
+/* After a member of an object or an array: true when another one follows. */
+static bool another(J* j, char close) {
+    if (!ok(j) || take(j, close)) return false;
+    if (!take(j, ',')) failAt(j, j->i, "a , or a %c is missing", close);
+    return ok(j);
 }
 
 static int hexval(int c) {
@@ -42,464 +71,576 @@ static int hexval(int c) {
     return -1;
 }
 
-static char* parse_string(J* j) {
-    skip_ws(j);
-    if (nextc(j) != '"') return NULL;
-    size_t cap = 64, len = 0;
-    char* out = (char*)malloc(cap);
-    if (!out) return NULL;
-    while (j->i < j->n) {
-        int c = nextc(j);
-        if (c < 0) { free(out); return NULL; }
-        if (c == '"') break;
+/* The four digits of \uXXXX, or -1. */
+static int32_t hex4(const char* s) {
+    int32_t code = 0;
+    for (int i = 0; i < 4; i++) {
+        int digit = hexval(s[i]); // the text ends with a NUL, which is no digit
+        if (digit < 0) return -1;
+        code = code * 16 + digit;
+    }
+    return code;
+}
+
+/* Where the string that starts at j->i ends, past its quotes; 0 when it does not. */
+static size_t stringEnd(J* j) {
+    size_t end = j->i + 1;
+    while (end < j->n && j->s[end] != '"') end += j->s[end] == '\\' ? 2 : 1;
+    if (end < j->n) return end + 1;
+    failAt(j, j->i, "this string has no end");
+    return 0;
+}
+
+/* A string (malloc'd), or NULL with the problem noted. */
+static char* parseText(J* j, size_t* text_length) {
+    if (!ok(j)) return NULL;
+    if (peek(j) != '"') {
+        failAt(j, j->i, "a string is missing");
+        return NULL;
+    }
+    size_t end = stringEnd(j);
+    // What an escape stands for is never longer than the escape.
+    char* out = end ? (char*)malloc(end - j->i) : NULL;
+    if (!out) {
+        failAt(j, j->i, "out of memory");
+        return NULL;
+    }
+    size_t length = 0;
+    for (j->i++; ok(j) && j->i < end - 1;) {
+        char c = j->s[j->i++];
         if (c == '\\') {
-            int e = nextc(j);
-            if (e < 0) { free(out); return NULL; }
-            switch (e) {
-                case '"': c = '"'; break;
-                case '\\': c = '\\'; break;
-                case '/': c = '/'; break;
+            size_t escape = j->i - 1;
+            c = j->s[j->i++];
+            switch (c) {
+                case '"': case '\\': case '/': break;
                 case 'b': c = '\b'; break;
                 case 'f': c = '\f'; break;
                 case 'n': c = '\n'; break;
                 case 'r': c = '\r'; break;
                 case 't': c = '\t'; break;
                 case 'u': {
-                    // Parse \uXXXX. For simplicity, store as UTF-8 for BMP or replace with '?'.
-                    int h1 = hexval(nextc(j));
-                    int h2 = hexval(nextc(j));
-                    int h3 = hexval(nextc(j));
-                    int h4 = hexval(nextc(j));
-                    if (h1<0||h2<0||h3<0||h4<0) { free(out); return NULL; }
-                    unsigned code = (h1<<12)|(h2<<8)|(h3<<4)|h4;
-                    char buf[4]; size_t bl = 0;
-                    if (code < 0x80) { buf[0] = (char)code; bl = 1; }
-                    else if (code < 0x800) { buf[0] = 0xC0 | (code>>6); buf[1] = 0x80 | (code&0x3F); bl=2; }
-                    else { buf[0]=0xE0|(code>>12); buf[1]=0x80|((code>>6)&0x3F); buf[2]=0x80|(code&0x3F); bl=3; }
-                    for (size_t k=0;k<bl;k++) {
-                        if (len+1 >= cap) { cap*=2; out=(char*)realloc(out,cap); if(!out) return NULL; }
-                        out[len++] = buf[k];
+                    int32_t code = hex4(j->s + j->i);
+                    if (code < 0) {
+                        failAt(j, escape, "\\u needs four hexadecimal digits");
+                        continue;
                     }
+                    j->i += 4;
+                    // Two of them for a character past U+FFFF.
+                    if (code >= 0xD800 && code < 0xDC00 && j->s[j->i] == '\\' && j->s[j->i + 1] == 'u') {
+                        int32_t low = hex4(j->s + j->i + 2);
+                        if (low >= 0xDC00 && low < 0xE000) {
+                            code = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
+                            j->i += 6;
+                        }
+                    }
+                    char utf8[5];
+                    size_t bytes = encodeUtf8Codepoint((uint32_t)code, utf8);
+                    memcpy(out + length, utf8, bytes);
+                    length += bytes;
                     continue;
                 }
-                default: c = '?'; break;
+                default:
+                    failAt(j, escape, "there is no \\%c", c);
+                    continue;
             }
         }
-        if (len+1 >= cap) { cap*=2; out=(char*)realloc(out,cap); if(!out) return NULL; }
-        out[len++] = (char)c;
+        out[length++] = c;
     }
-    if (len+1 >= cap) { cap*=2; out=(char*)realloc(out,cap); if(!out) return NULL; }
-    out[len] = '\0';
+    if (!ok(j)) {
+        free(out);
+        return NULL;
+    }
+    out[length] = '\0';
+    if (text_length) *text_length = length;
+    j->i = end;
     return out;
 }
 
-static long long parse_integer(J* j) {
-    skip_ws(j);
-    int sign = 1; if (peek(j) == '-') { sign = -1; j->i++; }
-    long long v = 0; int any=0;
-    while (j->i < j->n && isdigit((unsigned char)j->s[j->i])) { v = v*10 + (j->s[j->i]-'0'); j->i++; any=1; }
-    return any ? sign*v : 0;
-}
+static char* parseString(J* j) { return parseText(j, NULL); }
 
-static int parse_bool(J* j, int* out) {
-    skip_ws(j);
-    if (j->i+4 <= j->n && strncmp(j->s+j->i, "true", 4)==0) { *out=1; j->i+=4; return 1; }
-    if (j->i+5 <= j->n && strncmp(j->s+j->i, "false", 5)==0) { *out=0; j->i+=5; return 1; }
-    return 0;
-}
-
-static int parse_null(J* j) {
-    skip_ws(j);
-    if (j->i+4 <= j->n && strncmp(j->s+j->i, "null", 4)==0) { j->i+=4; return 1; }
-    return 0;
-}
-
-/* The three lookups below walk their enum up to its last member (TOKEN_GOTO,
- * AST_GOTO, TYPE_CHANNEL in core/types.h and core/var_type.h). Each stopped
- * short once members were appended after it, so a name past the old bound
- * silently fell back to the default. */
-static TokenType tokenTypeFromString(const char* s) {
-    for (int t = TOKEN_PROGRAM; t <= TOKEN_GOTO; t++) {
-        if (strcmp(tokenTypeToString((TokenType)t), s) == 0) return (TokenType)t;
+static long long parseInteger(J* j, long long least, long long most) {
+    if (!ok(j)) return 0;
+    char* end = NULL;
+    (void)peek(j);
+    errno = 0;
+    long long value = strtoll(j->s + j->i, &end, 10);
+    if (end == j->s + j->i) {
+        failAt(j, j->i, "a whole number is missing");
+    } else if (errno != 0 || value < least || value > most) {
+        failAt(j, j->i, "this number is out of range");
     }
-    // Fallback
-    return TOKEN_IDENTIFIER;
+    j->i = (size_t)(end - j->s);
+    return value;
 }
 
-static ASTNodeType astTypeFromString(const char* s) {
-    for (int t = AST_NOOP; t <= AST_GOTO; t++) {
-        if (strcmp(astTypeToString((ASTNodeType)t), s) == 0) return (ASTNodeType)t;
-    }
-    return AST_NOOP;
+static bool parseBool(J* j) {
+    if (takeWord(j, "true")) return true;
+    if (!takeWord(j, "false") && !takeWord(j, "null")) failAt(j, j->i, "true or false is missing");
+    return false;
 }
 
-/* This one stopped at TYPE_THREAD, so UNICODESTRING, WIDECHAR, TASK and
- * CHANNEL loaded as UNKNOWN: an Aether record's Text field lost its type in any
- * AST that went through JSON, which is how pscalasm rebuilds a chunk's types. */
-static VarType varTypeFromString(const char* s) {
-    for (int t = TYPE_UNKNOWN; t <= TYPE_CHANNEL; t++) {
-        if (strcmp(varTypeToString((VarType)t), s) == 0) return (VarType)t;
-    }
-    return TYPE_UNKNOWN;
-}
-
-static AST* parse_ast_node(J* j);
-
-static void set_child_index(AST* parent, int index, AST* child) {
-    // Ensure capacity and assign by index (used for BLOCK declarations/body)
-    while (parent->child_count < index) {
-        addChild(parent, NULL);
-    }
-    if (parent->child_count == index) {
-        addChild(parent, child);
-    } else {
-        parent->children[index] = child;
-        if (child) child->parent = parent;
-    }
-}
-
-static AST* parse_ast_object(J* j) {
-    if (!expect(j, '{')) return NULL;
-    ASTNodeType node_type = AST_NOOP;
-    Token* tok = NULL;
-    VarType vtype = TYPE_UNKNOWN;
-    long long vtype_id = -1;
-    int have_vtype = 0;
-    int by_ref = 0, is_inline = 0, is_global_scope = 0, is_virtual = 0;
-    int i_val = 0;
-    // Children to set after creating node
-    AST* left = NULL; AST* right = NULL; AST* extra = NULL; AST* third = NULL;
-    AST* program_name_node = NULL; AST* main_block = NULL;
-    List* unit_list = NULL;
-    // temp vectors for children
-    AST** kids = NULL; int kids_count = 0, kids_cap = 0;
-    AST* decls = NULL; AST* body = NULL;
-
-    while (1) {
-        skip_ws(j);
-        if (expect(j, '}')) break;
-        char* key = parse_string(j);
-        if (!key) { free(kids); return NULL; }
-        if (!expect(j, ':')) { free(key); free(kids); return NULL; }
-        if (strcmp(key, "node_type") == 0) {
-            char* v = parse_string(j);
-            if (!v) { free(key); free(kids); return NULL; }
-            node_type = astTypeFromString(v);
-            free(v);
-        } else if (strcmp(key, "token") == 0) {
-            if (!expect(j, '{')) { free(key); free(kids); return NULL; }
-            char* ttype = NULL; char* tvalue = NULL; char* tdisplay = NULL;
-            while (1) {
-                skip_ws(j);
-                if (expect(j, '}')) break;
-                char* k2 = parse_string(j);
-                if (!k2) { free(key); free(kids); return NULL; }
-                if (!expect(j, ':')) { free(k2); free(key); free(kids); return NULL; }
-                if (strcmp(k2, "type") == 0) {
-                    ttype = parse_string(j);
-                } else if (strcmp(k2, "value") == 0) {
-                    tvalue = parse_string(j);
-                } else if (strcmp(k2, "display") == 0) {
-                    free(tdisplay);
-                    tdisplay = parse_string(j);
-                } else {
-                    // unknown field; skip value generically
-                    if (peek(j) == '"') {
-                        char* tmp = parse_string(j); free(tmp);
-                    } else if (peek(j) == '{') {
-                        int depth=1; nextc(j);
-                        while (j->i<j->n && depth) {
-                            int c=nextc(j);
-                            if(c=='{') depth++;
-                            else if(c=='}') depth--;
-                        }
-                    } else if (peek(j) == '[') {
-                        int depth=1; nextc(j);
-                        while (j->i<j->n && depth) {
-                            int c=nextc(j);
-                            if(c=='[') depth++;
-                            else if(c==']') depth--;
-                        }
-                    } else if (parse_null(j)) {
-                        /* nothing */
-                    } else {
-                        (void)parse_integer(j);
-                    }
-                }
-                skip_ws(j); (void)expect(j, ',');
-                skip_ws(j);
-            }
-            if (ttype || tvalue) {
-                TokenType tt = ttype ? tokenTypeFromString(ttype) : TOKEN_IDENTIFIER;
-                tok = newToken(tt, tvalue ? tvalue : NULL, 0, 0);
-                if (tok && tdisplay && tdisplay[0]) tok->display = pscalInternName(tdisplay);
-            }
-            free(ttype); free(tvalue); free(tdisplay);
-        } else if (strcmp(key, "var_type_annotated") == 0) {
-            char* v = parse_string(j); vtype = v ? varTypeFromString(v) : TYPE_UNKNOWN; free(v);
-            have_vtype = 1;
-        } else if (strcmp(key, "by_ref") == 0) {
-            int b; if (parse_bool(j,&b)) by_ref = b; else (void)parse_null(j);
-        } else if (strcmp(key, "var_type_id") == 0) {
-            // Numeric, so it can say FLOAT: FLOAT and DOUBLE share the name REAL.
-            vtype_id = parse_integer(j);
-            have_vtype = 1;
-        } else if (strcmp(key, "is_inline") == 0) {
-            int b; if (parse_bool(j,&b)) is_inline = b; else (void)parse_null(j);
-        } else if (strcmp(key, "is_virtual") == 0) {
-            int b; if (parse_bool(j,&b)) is_virtual = b; else (void)parse_null(j);
-        } else if (strcmp(key, "i_val") == 0) {
-            i_val = (int)parse_integer(j);
-        } else if (strcmp(key, "is_global_scope") == 0) {
-            int b; if (parse_bool(j,&b)) is_global_scope = b; else (void)parse_null(j);
-        } else if (strcmp(key, "left") == 0) {
-            if (parse_null(j)) left = NULL; else left = parse_ast_node(j);
-        } else if (strcmp(key, "right") == 0) {
-            if (parse_null(j)) right = NULL; else right = parse_ast_node(j);
-        } else if (strcmp(key, "extra") == 0) {
-            if (parse_null(j)) extra = NULL; else extra = parse_ast_node(j);
-        } else if (strcmp(key, "children") == 0) {
-            if (!expect(j, '[')) { free(key); free(kids); return NULL; }
-            while (1) {
-                skip_ws(j);
-                if (expect(j, ']')) break;
-                AST* c = parse_ast_node(j);
-                if (kids_count+1 >= kids_cap) {
-                    kids_cap = kids_cap ? kids_cap*2 : 4;
-                    kids = (AST**)realloc(kids, kids_cap*sizeof(AST*));
-                    if (!kids) return NULL;
-                }
-                kids[kids_count++] = c;
-                skip_ws(j); (void)expect(j, ',');
-            }
-        } else if (strcmp(key, "program_name_node") == 0) {
-            program_name_node = parse_ast_node(j);
-        } else if (strcmp(key, "main_block") == 0) {
-            main_block = parse_ast_node(j);
-        } else if (strcmp(key, "third") == 0) {
-            // Some frontends emit a 'third' pointer (e.g., ternary). Treat it like 'extra'.
-            if (parse_null(j)) third = NULL; else third = parse_ast_node(j);
-        } else if (strcmp(key, "uses_clauses") == 0) {
-            if (!expect(j, '[')) { free(key); free(kids); return NULL; }
-            while (1) {
-                skip_ws(j);
-                if (expect(j, ']')) break;
-                AST* c = parse_ast_node(j);
-                if (kids_count+1 >= kids_cap) {
-                    kids_cap = kids_cap ? kids_cap*2 : 4;
-                    kids = (AST**)realloc(kids, kids_cap*sizeof(AST*));
-                    if (!kids) return NULL;
-                }
-                kids[kids_count++] = c;
-                skip_ws(j); (void)expect(j, ',');
-            }
-        } else if (strcmp(key, "declarations") == 0) {
-            if (parse_null(j)) decls = NULL; else decls = parse_ast_node(j);
-        } else if (strcmp(key, "body") == 0) {
-            if (parse_null(j)) body = NULL; else body = parse_ast_node(j);
-        } else if (strcmp(key, "unit_list") == 0) {
-            if (!expect(j, '[')) { free(key); free(kids); return NULL; }
-            unit_list = createList();
-            while (1) {
-                skip_ws(j);
-                if (expect(j, ']')) break;
-                char* s = parse_string(j);
-                if (s) { listAppend(unit_list, s); free(s); }
-                skip_ws(j); (void)expect(j, ',');
-            }
-        } else {
-            // Unknown field: skip a generic JSON value
-            skip_ws(j);
-            int p = peek(j);
-            if (p == '"') { char* tmp = parse_string(j); free(tmp); }
-            else if (p == '{') {
-                int depth=1; nextc(j); while (j->i<j->n && depth){ int c=nextc(j); if(c=='{')depth++; else if(c=='}')depth--; }
-            } else if (p == '[') {
-                int depth=1; nextc(j); while (j->i<j->n && depth){ int c=nextc(j); if(c=='[')depth++; else if(c==']')depth--; }
-            } else if (!parse_null(j)) {
-                (void)parse_integer(j);
-            }
+/* The value of a field this reader has no use for. */
+static void skipValue(J* j) {
+    (void)peek(j);
+    size_t start = j->i, open = 0;
+    while (j->i < j->n) {
+        char c = j->s[j->i];
+        if (c == '"') {
+            size_t end = stringEnd(j);
+            if (!end) return;
+            j->i = end;
+            continue;
         }
-        free(key);
-        skip_ws(j);
-        (void)expect(j, ',');
+        if (c == '{' || c == '[') open++;
+        else if (open == 0 && (c == ',' || c == '}' || c == ']')) break;
+        else if (c == '}' || c == ']') open--;
+        j->i++;
     }
+    if (j->i == start || open > 0) failAt(j, start, "a value is missing");
+}
 
-    // Some front ends (e.g. the C-like one) serialize function declarations
-    // with the function body stored in the "right" field rather than "extra"
-    // (which is what the Pascal compiler expects).  This leads to missing
-    // bodies during bytecode compilation and, in older builds, crashes.  Detect
-    // this layout and normalize it by moving the body to `extra` if needed.
-    if (!j->exact && node_type == AST_FUNCTION_DECL && extra == NULL && right &&
-        right->type == AST_COMPOUND) {
-        extra = right;
-        right = NULL;
-    }
+/* The lookups below ask for every number there could be, so that a member added to one of the enums
+ * is found without a change here. They used to name the last member, which three times was no longer
+ * the last: an Aether record's Text field, a map and a Currency came back as UNKNOWN. */
+#define MOST_ENUM_MEMBERS 256
 
-    AST* node = newASTNode(node_type, tok);
-    if (tok) { freeToken(tok); tok = NULL; }
-    if (vtype_id >= TYPE_UNKNOWN && vtype_id <= TYPE_CHANNEL) vtype = (VarType)vtype_id;
-    // Exact mode keeps a stated UNKNOWN; without one, newASTNode's VOID stays.
-    if (j->exact ? have_vtype : vtype != TYPE_UNKNOWN) setTypeAST(node, vtype);
-    node->by_ref = by_ref;
-    node->is_inline = is_inline;
-    node->is_virtual = is_virtual;
-    node->is_global_scope = is_global_scope;
-    node->i_val = i_val;
-    if (unit_list && node->type == AST_USES_CLAUSE) node->unit_list = unit_list; else if (unit_list) freeList(unit_list);
-
-    if (program_name_node) setLeft(node, program_name_node);
-    if (main_block) setRight(node, main_block);
-    if (left) setLeft(node, left);
-    if (right) setRight(node, right);
-    if (extra) setExtra(node, extra);
-    if (!extra && third) setExtra(node, third);
-    if (node->type == AST_BLOCK) {
-        if (decls) set_child_index(node, 0, decls);
-        if (body) set_child_index(node, 1, body);
-    }
-    // Normalize single-name VAR_DECL nodes (as produced by clike) to the
-    // Pascal shape: names as children, type on right. When token holds the
-    // declared identifier and there are no children yet, create a child node
-    // for the name and clear the VAR_DECL's own token to avoid confusion.
-    if (!j->exact && node->type == AST_VAR_DECL && node->token && node->child_count == 0) {
-        Token* nameTok = newToken(node->token->type,
-                                  node->token->value ? node->token->value : NULL,
-                                  node->token->line,
-                                  node->token->column);
-        AST* nameNode = newASTNode(AST_VARIABLE, nameTok);
-        if (nameTok) freeToken(nameTok);
-        addChild(node, nameNode);
-        // The node's 'right' already points to a type node when present in input.
-        freeToken(node->token);
-        node->token = NULL;
-    }
-    for (int i = 0; i < kids_count; i++) {
-        addChild(node, kids[i]);
-    }
-    free(kids);
-
-    // Normalize cross-frontend differences:
-    // - clike uses 'exit([code])' to terminate the program; map it to the VM's
-    //   'halt' builtin so an optional exit code is supported. This avoids the
-    //   Pascal compiler's 'exit' semantics (function-exit) and related errors.
-    if (!j->exact && node->type == AST_PROCEDURE_CALL && node->token && node->token->value) {
-        if (strcasecmp(node->token->value, "exit") == 0) {
-            free(node->token->value);
-            node->token->value = strdup("halt");
+/* False when no token type has that name. */
+static bool tokenTypeFromString(const char* name, TokenType* type) {
+    if (strncmp(name, "INVALID_TOKEN", 13) == 0) return false; // what a number without a type is called
+    for (int t = 0; t < MOST_ENUM_MEMBERS; t++) {
+        if (strcmp(tokenTypeToString((TokenType)t), name) == 0) {
+            *type = (TokenType)t;
+            return true;
         }
     }
+    return false;
+}
 
-    // Ensure string literal contents use actual characters, not backslash escapes.
-    // Some producers double-escape within JSON; defensively unescape here.
-    if (!j->exact && node->type == AST_STRING && node->token && node->token->value) {
-        char* s = node->token->value;
-        char* w = s; // write index
-        for (char* r = s; *r; ++r) {
-            if (*r == '\\') {
-                r++;
-                if (!*r) break;
-                switch (*r) {
-                    case 'n': *w++ = '\n'; break;
-                    case 'r': *w++ = '\r'; break;
-                    case 't': *w++ = '\t'; break;
-                    case 'b': *w++ = '\b'; break;
-                    case 'f': *w++ = '\f'; break;
-                    case '"': *w++ = '"'; break;
-                    case '\\': *w++ = '\\'; break;
-                    case 'u': {
-                        // Basic \uXXXX handling (BMP only). If malformed, write literally.
-                        int h1 = hexval(*(r+1));
-                        int h2 = hexval(*(r+2));
-                        int h3 = hexval(*(r+3));
-                        int h4 = hexval(*(r+4));
-                        if (h1>=0 && h2>=0 && h3>=0 && h4>=0) {
-                            unsigned code = (h1<<12)|(h2<<8)|(h3<<4)|h4;
-                            r += 4;
-                            if (code < 0x80) { *w++ = (char)code; }
-                            else if (code < 0x800) { *w++ = (char)(0xC0 | (code>>6)); *w++ = (char)(0x80 | (code & 0x3F)); }
-                            else { *w++ = (char)(0xE0 | (code>>12)); *w++ = (char)(0x80 | ((code>>6)&0x3F)); *w++ = (char)(0x80 | (code&0x3F)); }
-                        } else {
-                            // Write literally if malformed
-                            *w++ = '\\';
-                            *w++ = 'u';
-                        }
-                        break;
-                    }
-                    default:
-                        // Unknown escape; keep as-is (drop backslash)
-                        *w++ = *r;
-                        break;
+static bool astTypeFromString(const char* name, ASTNodeType* type) {
+    if (strcmp(name, astTypeToString((ASTNodeType)(MOST_ENUM_MEMBERS - 1))) == 0) return false; // likewise
+    for (int t = 0; t < MOST_ENUM_MEMBERS; t++) {
+        if (strcmp(astTypeToString((ASTNodeType)t), name) == 0) {
+            *type = (ASTNodeType)t;
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Here it is: TYPE_UNKNOWN's. */
+static bool varTypeFromString(const char* name, VarType* type) {
+    for (int t = TYPE_UNKNOWN; t < MOST_ENUM_MEMBERS; t++) {
+        if (strcmp(varTypeToString((VarType)t), name) == 0) {
+            *type = (VarType)t;
+            return true;
+        }
+    }
+    return false;
+}
+
+/* The parts a node cannot do without. The compiler takes them for granted, since every parser of ours
+ * makes them. */
+enum { TOKEN = 1, LEFT = 2, RIGHT = 4, EXTRA = 8, CHILD = 16 };
+static const struct {
+    ASTNodeType type;
+    int parts;
+} kNeeded[] = {
+    { AST_CONST_DECL, TOKEN | LEFT },
+    { AST_TYPE_DECL, TOKEN | LEFT },
+    { AST_VAR_DECL, CHILD },
+    { AST_ASSIGN, LEFT | RIGHT },
+    { AST_BINARY_OP, TOKEN | LEFT | RIGHT },
+    { AST_UNARY_OP, TOKEN | LEFT },
+    { AST_TERNARY, LEFT | RIGHT | EXTRA },
+    { AST_NUMBER, TOKEN },
+    { AST_STRING, TOKEN },
+    { AST_VARIABLE, TOKEN },
+    { AST_IF, LEFT },
+    { AST_WHILE, LEFT },
+    { AST_REPEAT, RIGHT },
+    { AST_FOR_TO, LEFT | RIGHT | CHILD },
+    { AST_FOR_DOWNTO, LEFT | RIGHT | CHILD },
+    { AST_EXPR_STMT, LEFT },
+    { AST_PROCEDURE_DECL, TOKEN },
+    { AST_FUNCTION_DECL, TOKEN },
+    { AST_CASE, LEFT },
+    { AST_CASE_BRANCH, RIGHT },
+    { AST_BLOCK, CHILD },
+    { AST_FIELD_ACCESS, TOKEN | LEFT },
+    { AST_ARRAY_TYPE, RIGHT },
+    { AST_ARRAY_ACCESS, LEFT | CHILD },
+    { AST_BOOLEAN, TOKEN },
+    { AST_FORMATTED_EXPR, TOKEN | LEFT },
+    { AST_TYPE_REFERENCE, TOKEN },
+    { AST_TYPE_IDENTIFIER, TOKEN },
+    { AST_TYPE_ASSERT, LEFT },
+    { AST_SUBRANGE, LEFT | RIGHT },
+    { AST_ENUM_VALUE, TOKEN },
+    { AST_THREAD_SPAWN, LEFT },
+    { AST_THREAD_JOIN, LEFT },
+    { AST_DEREFERENCE, LEFT },
+    { AST_ADDR_OF, LEFT },
+    { AST_LABEL_DECL, TOKEN },
+    { AST_LABEL, TOKEN | LEFT },
+    { AST_GOTO, TOKEN },
+};
+
+/* The name of a part that `node` needs and does not have, or NULL. */
+static const char* missingPart(const AST* node) {
+    int parts = 0;
+    for (size_t i = 0; i < sizeof(kNeeded) / sizeof(kNeeded[0]); i++) {
+        if (kNeeded[i].type == node->type) parts = kNeeded[i].parts;
+    }
+    if ((parts & TOKEN) && !node->token) return "token";
+    if ((parts & LEFT) && !node->left) return "left";
+    if ((parts & RIGHT) && !node->right) return "right";
+    if ((parts & EXTRA) && !node->extra) return "extra";
+    if ((parts & CHILD) && node->child_count == 0) return "children";
+    return NULL;
+}
+
+/* A record's fields and a class's methods have numbers of 16 bits in the bytecode. */
+#define MOST_SLOTS 65535
+
+/* Whether every child of `node` is of that type. */
+static bool allChildrenAre(const AST* node, ASTNodeType type) {
+    for (int i = 0; i < node->child_count; i++) {
+        if (node->children[i]->type != type) return false;
+    }
+    return true;
+}
+
+/* What is wrong with a node that has all its parts, or NULL. These too the compiler takes for granted. */
+static const char* oddShape(const AST* node) {
+    switch (node->type) {
+        case AST_STRING: // i_val is its length, for one with a NUL in it
+            if (node->i_val < 0 || (size_t)node->i_val > node->token->length) return "\"i_val\" is not its length";
+            break;
+        case AST_BLOCK:
+            if (node->child_count != 2 || !allChildrenAre(node, AST_COMPOUND)) return "its two parts have to be COMPOUND nodes";
+            break;
+        case AST_ARRAY_TYPE:
+            if (!allChildrenAre(node, AST_SUBRANGE)) return "its children have to be SUBRANGE nodes";
+            break;
+        case AST_VAR_DECL:
+            if (!allChildrenAre(node, AST_VARIABLE)) return "its children have to be VARIABLE nodes";
+            break;
+        case AST_CASE:
+            if (!allChildrenAre(node, AST_CASE_BRANCH)) return "its children have to be CASE_BRANCH nodes";
+            for (int i = 0; node->i_val != AST_CASE_C_SWITCH && i < node->child_count; i++) {
+                if (!node->children[i]->left) return "one of its branches has no label";
+            }
+            break;
+        case AST_PROCEDURE_DECL:
+        case AST_FUNCTION_DECL:
+            if (node->i_val < -1 || node->i_val > MOST_SLOTS) return "\"i_val\" is not a method's number";
+            break;
+        case AST_RECORD_TYPE:
+            if (node->i_val < 0 || node->i_val > MOST_SLOTS) return "\"i_val\" is not a number of fields";
+            for (int i = 0; node->i_val > 0 && i < node->child_count; i++) {
+                const AST* fields = node->children[i];
+                for (int k = 0; fields->type == AST_VAR_DECL && k < fields->child_count; k++) {
+                    int slot = fields->children[k]->i_val;
+                    if (slot < 0 || slot >= node->i_val) return "a field's \"i_val\" is not its number";
                 }
+            }
+            break;
+        default:
+            break;
+    }
+    return NULL;
+}
+
+/* What the fields of one node have given so far. They stand in any order, so the node is made when
+ * all of them are known. */
+typedef struct {
+    ASTNodeType type;
+    Token* token;
+    VarType var_type;
+    bool has_var_type;
+    bool has_var_type_id;
+    bool by_ref, is_const_param, is_inline, is_virtual, is_forward_decl, is_global_scope;
+    bool left_is_first_child; // a method call's receiver, which is written once
+    int i_val;
+    unsigned char pas_checks;
+    AST *left, *right, *extra;
+    AST *declarations, *body; // a BLOCK's two children
+    AST** children;
+    int child_count, child_capacity;
+    List* units;
+} Parts;
+
+static AST* parseNode(J* j);
+
+static void parseNodeInto(J* j, AST** part, const char* name) {
+    if (*part) {
+        failAt(j, j->i, "\"%s\" is given twice", name);
+        return;
+    }
+    *part = parseNode(j);
+}
+
+static Token* parseToken(J* j) {
+    if (takeWord(j, "null")) return NULL;
+    TokenType type = TOKEN_IDENTIFIER;
+    char *value = NULL, *display = NULL;
+    int line = 0;
+    size_t start = j->i, length = 0;
+    need(j, '{');
+    if (!take(j, '}')) {
+        do {
+            (void)peek(j);
+            size_t at = j->i;
+            char* key = parseString(j);
+            need(j, ':');
+            if (!ok(j)) {
+                /* It is noted. */
+            } else if (strcmp(key, "type") == 0) {
+                char* name = parseString(j);
+                if (name && !tokenTypeFromString(name, &type)) failAt(j, at, "there is no token type %.60s", name);
+                free(name);
+            } else if (strcmp(key, "value") == 0) {
+                free(value);
+                value = parseText(j, &length);
+            } else if (strcmp(key, "display") == 0) {
+                free(display);
+                display = takeWord(j, "null") ? NULL : parseString(j);
+            } else if (strcmp(key, "line") == 0) {
+                line = (int)parseInteger(j, 0, INT32_MAX);
             } else {
-                *w++ = *r;
+                skipValue(j);
             }
+            free(key);
+        } while (another(j, '}'));
+    }
+    if (!value) failAt(j, start, "a token needs a \"value\"");
+    Token* token = ok(j) ? newToken(type, value, line, 0) : NULL;
+    if (token && token->length < length) { // a NUL in it
+        free(token->value);
+        token->value = value;
+        token->length = length;
+        value = NULL;
+    }
+    if (token && display && display[0]) token->display = pscalInternName(display);
+    free(value);
+    free(display);
+    return token;
+}
+
+static void parseChildren(J* j, Parts* parts) {
+    need(j, '[');
+    if (!ok(j) || take(j, ']')) return;
+    do {
+        AST* child = parseNode(j);
+        if (!child) {
+            failAt(j, j->i, "a child cannot be null");
+            return;
         }
-        *w = '\0';
-        // Update stored length if any users rely on token length
-        node->token->length = (int)strlen(node->token->value);
+        if (parts->child_count == parts->child_capacity) {
+            int capacity = parts->child_capacity ? parts->child_capacity * 2 : 4;
+            AST** grown = (AST**)realloc(parts->children, (size_t)capacity * sizeof(AST*));
+            if (!grown) {
+                freeAST(child);
+                failAt(j, j->i, "out of memory");
+                return;
+            }
+            parts->children = grown;
+            parts->child_capacity = capacity;
+        }
+        parts->children[parts->child_count++] = child;
+    } while (another(j, ']'));
+}
+
+static void parseUnits(J* j, Parts* parts) {
+    need(j, '[');
+    if (!ok(j) || take(j, ']')) return;
+    if (!parts->units) parts->units = createList();
+    do {
+        char* name = parseString(j);
+        if (name) listAppend(parts->units, name);
+        free(name);
+    } while (another(j, ']'));
+}
+
+/* A field's value; `at` is where the field starts. */
+static void parseField(J* j, Parts* parts, const char* key, size_t at) {
+    if (strcmp(key, "node_type") == 0) {
+        char* name = parseString(j);
+        if (name && !astTypeFromString(name, &parts->type)) failAt(j, at, "there is no node type %.60s", name);
+        free(name);
+    } else if (strcmp(key, "token") == 0) {
+        if (parts->token) freeToken(parts->token);
+        parts->token = parseToken(j);
+    } else if (strcmp(key, "var_type_annotated") == 0) {
+        char* name = parseString(j);
+        VarType type = TYPE_UNKNOWN;
+        if (name && !varTypeFromString(name, &type)) failAt(j, at, "there is no type %.60s", name);
+        free(name);
+        if (!parts->has_var_type_id) parts->var_type = type;
+        parts->has_var_type = true;
+    } else if (strcmp(key, "var_type_id") == 0) {
+        // For what the name cannot say: FLOAT and DOUBLE share REAL.
+        long long type = parseInteger(j, TYPE_UNKNOWN, MOST_ENUM_MEMBERS - 1);
+        if (type != TYPE_UNKNOWN && strcmp(varTypeToString((VarType)type), varTypeToString(TYPE_UNKNOWN)) == 0) {
+            failAt(j, at, "there is no type %lld", type);
+        }
+        parts->var_type = (VarType)type;
+        parts->has_var_type = parts->has_var_type_id = true;
+    } else if (strcmp(key, "by_ref") == 0) {
+        parts->by_ref = parseBool(j);
+    } else if (strcmp(key, "is_const_param") == 0) {
+        parts->is_const_param = parseBool(j);
+    } else if (strcmp(key, "is_inline") == 0) {
+        parts->is_inline = parseBool(j);
+    } else if (strcmp(key, "is_virtual") == 0) {
+        parts->is_virtual = parseBool(j);
+    } else if (strcmp(key, "is_forward_decl") == 0) {
+        parts->is_forward_decl = parseBool(j);
+    } else if (strcmp(key, "is_global_scope") == 0) {
+        parts->is_global_scope = parseBool(j);
+    } else if (strcmp(key, "i_val") == 0) {
+        parts->i_val = (int)parseInteger(j, INT32_MIN, INT32_MAX);
+    } else if (strcmp(key, "pas_checks") == 0) {
+        parts->pas_checks = (unsigned char)parseInteger(j, 0, UCHAR_MAX);
+    } else if (strcmp(key, "left") == 0 || strcmp(key, "program_name_node") == 0) {
+        parseNodeInto(j, &parts->left, key);
+    } else if (strcmp(key, "left_is_first_child") == 0) {
+        parts->left_is_first_child = parseBool(j);
+    } else if (strcmp(key, "right") == 0 || strcmp(key, "main_block") == 0) {
+        parseNodeInto(j, &parts->right, key);
+    } else if (strcmp(key, "extra") == 0) {
+        parseNodeInto(j, &parts->extra, key);
+    } else if (strcmp(key, "children") == 0 || strcmp(key, "uses_clauses") == 0) {
+        parseChildren(j, parts);
+    } else if (strcmp(key, "declarations") == 0) {
+        parseNodeInto(j, &parts->declarations, key);
+    } else if (strcmp(key, "body") == 0) {
+        parseNodeInto(j, &parts->body, key);
+    } else if (strcmp(key, "unit_list") == 0) {
+        parseUnits(j, parts);
+    } else {
+        skipValue(j);
+    }
+}
+
+static void freeParts(Parts* parts) {
+    AST* nodes[] = { parts->left, parts->right, parts->extra, parts->declarations, parts->body };
+    for (size_t i = 0; i < sizeof(nodes) / sizeof(nodes[0]); i++) freeAST(nodes[i]);
+    for (int i = 0; i < parts->child_count; i++) freeAST(parts->children[i]);
+    free(parts->children);
+    if (parts->token) freeToken(parts->token);
+    if (parts->units) freeList(parts->units);
+}
+
+/* The levels below a node that has these parts. */
+static int levelsBelow(const Parts* parts) {
+    const AST* nodes[] = { parts->left, parts->right, parts->extra, parts->declarations, parts->body };
+    int levels = 0;
+    for (size_t i = 0; i < sizeof(nodes) / sizeof(nodes[0]); i++) {
+        if (nodes[i] && nodes[i]->depth > levels) levels = nodes[i]->depth;
+    }
+    for (int i = 0; i < parts->child_count; i++) {
+        if (parts->children[i]->depth > levels) levels = parts->children[i]->depth;
+    }
+    return levels;
+}
+
+static AST* parseObject(J* j) {
+    size_t start = j->i;
+    if (pscalStackLow()) {
+        failAt(j, start, PSCAL_NESTED_TOO_DEEPLY);
+        return NULL;
+    }
+    Parts parts = { .type = AST_NOOP, .var_type = TYPE_UNKNOWN };
+    need(j, '{');
+    if (!take(j, '}')) {
+        do {
+            (void)peek(j);
+            size_t at = j->i;
+            char* key = parseString(j);
+            need(j, ':');
+            if (ok(j)) parseField(j, &parts, key, at);
+            free(key);
+        } while (another(j, '}'));
+    }
+    if (parts.type != AST_BLOCK && (parts.declarations || parts.body)) {
+        failAt(j, start, "only a BLOCK has \"declarations\" and a \"body\"");
+    }
+    if (!parts.declarations != !parts.body) failAt(j, start, "a BLOCK needs both \"declarations\" and \"body\"");
+    if (parts.left_is_first_child && !parts.left) failAt(j, start, "\"left_is_first_child\" needs a \"left\"");
+    // The other compilers put a receiver among the arguments themselves.
+    if (parts.left_is_first_child && !frontendIsRea() && !frontendIsAether()) {
+        failAt(j, start, "a method call as Rea and Aether have it, which needs --frontend rea or --frontend aether");
+    }
+    // Half of what a tree may have, as from a parser: the compiler puts nodes of its own in.
+    if (levelsBelow(&parts) >= pscalTreeDepthLimit() / 2) failAt(j, start, PSCAL_NESTED_TOO_DEEPLY);
+    if (!ok(j)) {
+        freeParts(&parts);
+        return NULL;
+    }
+
+    AST* node = newASTNode(parts.type, parts.token);
+    if (parts.has_var_type) setTypeAST(node, parts.var_type);
+    node->by_ref = parts.by_ref;
+    node->is_const_param = parts.is_const_param;
+    node->is_inline = parts.is_inline;
+    node->is_virtual = parts.is_virtual;
+    node->is_forward_decl = parts.is_forward_decl;
+    node->is_global_scope = parts.is_global_scope;
+    node->i_val = parts.i_val;
+    node->pas_checks = parts.pas_checks;
+    if (node->type == AST_USES_CLAUSE) {
+        node->unit_list = parts.units;
+        parts.units = NULL;
+    }
+    setLeft(node, parts.left);
+    setRight(node, parts.right);
+    setExtra(node, parts.extra);
+    if (parts.left_is_first_child) addChild(node, parts.left);
+    if (parts.declarations || parts.body) {
+        addChild(node, parts.declarations);
+        addChild(node, parts.body);
+    }
+    for (int i = 0; i < parts.child_count; i++) addChild(node, parts.children[i]);
+    free(parts.children);
+    if (parts.token) freeToken(parts.token);
+    if (parts.units) freeList(parts.units);
+
+    const char* missing = missingPart(node);
+    const char* odd = missing ? NULL : oddShape(node);
+    if (missing) failAt(j, start, "a node of the type %s needs \"%s\"", astTypeToString(node->type), missing);
+    if (odd) failAt(j, start, "a node of the type %s: %s", astTypeToString(node->type), odd);
+    if (!ok(j)) {
+        freeAST(node);
+        return NULL;
     }
     return node;
 }
 
-static AST* parse_ast_node(J* j) {
-    skip_ws(j);
-    if (peek(j) == '{') return parse_ast_object(j);
-    if (parse_null(j)) return NULL;
-    // Unexpected
+static AST* parseNode(J* j) {
+    if (takeWord(j, "null") || !ok(j)) return NULL;
+    if (peek(j) == '{') return parseObject(j);
+    failAt(j, j->i, j->i < j->n ? "a node is missing" : "the text ends in the middle");
     return NULL;
 }
 
-AST* loadASTFromJSONExact(const char* json_text) {
-    if (!json_text) return NULL;
-    J j = { json_text, 0, strlen(json_text), 1 };
-    skip_ws(&j);
-    return parse_ast_node(&j);
-}
-
-AST* loadASTFromJSON(const char* json_text) {
-    if (!json_text) return NULL;
-    J j = { json_text, 0, strlen(json_text), 0 };
-    skip_ws(&j);
-    AST* root = parse_ast_node(&j);
-    if (root && root->type == AST_PROGRAM && !root->right && root->child_count > 0) {
-        AST* decls = newASTNode(AST_COMPOUND, NULL);
-        decls->children = root->children;
-        decls->child_count = root->child_count;
-        decls->child_capacity = root->child_count;
-        for (int i = 0; i < decls->child_count; i++) {
-            if (decls->children[i]) {
-                decls->children[i]->parent = decls;
+AST* loadASTFromJSON(const char* json_text, char* problem, size_t problem_size) {
+    J j = { .s = json_text ? json_text : "", .n = json_text ? strlen(json_text) : 0 };
+    AST* root = parseNode(&j);
+    if (ok(&j) && peek(&j) >= 0) failAt(&j, j.i, "there is more after the tree");
+    if (ok(&j) && !root) failAt(&j, 0, "there is no tree");
+    if (ok(&j)) return root;
+    freeAST(root);
+    if (problem && problem_size > 0) {
+        int line = 1, column = 1;
+        for (size_t i = 0; i < j.at && i < j.n; i++) {
+            column++;
+            if (j.s[i] == '\n') {
+                line++;
+                column = 1;
             }
         }
-        root->children = NULL;
-        root->child_count = 0;
-        root->child_capacity = 0;
-
-        int hasMain = 0;
-        for (int i = 0; i < decls->child_count; i++) {
-            AST* c = decls->children[i];
-            if (c && (c->type == AST_FUNCTION_DECL || c->type == AST_PROCEDURE_DECL) &&
-                c->token && c->token->value && strcmp(c->token->value, "main") == 0) {
-                hasMain = 1;
-                break;
-            }
-        }
-
-        AST* body = newASTNode(AST_COMPOUND, NULL);
-        if (hasMain) {
-            Token* mainTok = newToken(TOKEN_IDENTIFIER, "main", 0, 0);
-            AST* call = newASTNode(AST_PROCEDURE_CALL, mainTok);
-            freeToken(mainTok);
-            addChild(body, call);
-        }
-
-        AST* block = newASTNode(AST_BLOCK, NULL);
-        block->is_global_scope = true;
-        addChild(block, decls);
-        addChild(block, body);
-        root->right = block;
-        block->parent = root;
+        snprintf(problem, problem_size, "line %d, column %d: %s", line, column, j.problem);
     }
-    return root;
+    return NULL;
 }

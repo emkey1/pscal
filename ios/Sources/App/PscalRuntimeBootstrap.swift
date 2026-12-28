@@ -328,6 +328,8 @@ final class PscalRuntimeBootstrap: ObservableObject, @unchecked Sendable {
     let runtimeId: Int
 
     private var started = false
+    /// From the start until the shell has its session. What is typed meanwhile waits for it.
+    private var shellIsStarting = false
     private let stateQueue = DispatchQueue(label: "com.pscal.runtime.state")
     private let stateQueueKey = DispatchSpecificKey<UInt8>()
     private let launchQueue = DispatchQueue(label: "com.pscal.runtime.launch", qos: .userInitiated)
@@ -367,12 +369,16 @@ final class PscalRuntimeBootstrap: ObservableObject, @unchecked Sendable {
     private var htermReadyFlag: Bool = false
     private var pendingHtermOutput: [Data] = []
     private var pendingHtermBytes: Int = 0
-    private let pendingHtermMaxBytes: Int = 512 * 1024
+    /// Its pieces are the last ones of `htermHistoryOutput`, so holding as much costs nothing more.
+    private let pendingHtermMaxBytes: Int = 2 * 1024 * 1024
+    /// More came than is held for a page that doesn't show, and the page needs the whole screen.
+    private var htermPageIsBehind: Bool = false
     private var htermHistoryOutput: [Data] = []
     private var htermHistoryBytes: Int = 0
     private var htermHistoryHead: Int = 0
     private let htermHistoryMaxBytes: Int = 2 * 1024 * 1024
     private var htermHistoryNeedsReplay: Bool = true
+    private var htermPageWasLost: Bool = false
     private var shellPgid: Int = 0
     
     // THROTTLING VARS
@@ -396,6 +402,7 @@ final class PscalRuntimeBootstrap: ObservableObject, @unchecked Sendable {
         let (previous, tabId) = stateQueue.sync { () -> (UInt64, UInt64) in
             let previous = self.sessionId
             self.sessionId = sessionId
+            self.shellIsStarting = false
             return (previous, self.tabId)
         }
         if previous == sessionId {
@@ -448,17 +455,26 @@ final class PscalRuntimeBootstrap: ObservableObject, @unchecked Sendable {
             controller.enqueueOutput(data)
             return
         }
-        if pendingHtermBytes >= pendingHtermMaxBytes {
-            return
-        }
+        guard !htermPageIsBehind else { return }
         pendingHtermOutput.append(data)
         pendingHtermBytes += data.count
+        if pendingHtermBytes > pendingHtermMaxBytes {
+            pendingHtermOutput.removeAll()
+            pendingHtermBytes = 0
+            htermPageIsBehind = true
+        }
     }
 
     private func flushPendingHtermOutputIfReady() {
         guard htermReadyFlag, let controller = outputHtermController else { return }
         if htermHistoryNeedsReplay {
             replayHtermHistory(controller: controller)
+            return
+        }
+        if htermPageIsBehind {
+            htermPageIsBehind = false
+            controller.reloadFromSnapshot(terminalBuffer.vt100SnapshotData(includeScrollback: true),
+                                          replacingScrollback: true)
             return
         }
         guard !pendingHtermOutput.isEmpty else { return }
@@ -503,13 +519,20 @@ final class PscalRuntimeBootstrap: ObservableObject, @unchecked Sendable {
         } else {
             tabInitLog("runtime=\(runtimeId) replay history empty")
         }
-        if htermHistoryBytes > 0 {
+        if htermPageWasLost {
+            htermPageWasLost = false
+            var history = Data(capacity: htermHistoryBytes)
+            htermHistoryOutput[htermHistoryHead...].forEach { history.append($0) }
+            // What has waited since the page went is the end of it.
+            controller.reloadFromSnapshot(history, shownBefore: max(0, history.count - pendingHtermBytes))
+        } else {
             for idx in htermHistoryHead..<htermHistoryOutput.count {
                 controller.enqueueOutput(htermHistoryOutput[idx])
             }
         }
         pendingHtermOutput.removeAll()
         pendingHtermBytes = 0
+        htermPageIsBehind = false
         htermHistoryNeedsReplay = false
     }
 
@@ -519,6 +542,7 @@ final class PscalRuntimeBootstrap: ObservableObject, @unchecked Sendable {
         htermHistoryHead = 0
         pendingHtermOutput.removeAll()
         pendingHtermBytes = 0
+        htermPageIsBehind = false
     }
 
     /// Set before `start()`: the shell runs this one command line and ends, with no prompt and
@@ -654,6 +678,7 @@ final class PscalRuntimeBootstrap: ObservableObject, @unchecked Sendable {
         }
         let controller = HtermTerminalController.makeOnMainThread()
         tabInitLog("runtime=\(runtimeId) create hterm controller=\(controller.instanceId)")
+        controller.onPageLost = { [weak self] in self?.markHtermUnloaded() }
         htermController = controller
         outputDrainQueue.sync { [weak self] in
             self?.outputHtermController = controller
@@ -709,6 +734,7 @@ final class PscalRuntimeBootstrap: ObservableObject, @unchecked Sendable {
         let shouldStart = stateQueue.sync { () -> Bool in
             guard !started else { return false }
             started = true
+            shellIsStarting = true
             return true
         }
         guard shouldStart else {
@@ -807,8 +833,11 @@ final class PscalRuntimeBootstrap: ObservableObject, @unchecked Sendable {
                 guard let base = buffer.baseAddress else { return }
                 let stackSize: size_t = numericCast(self.runtimeStackSizeBytes)
                 self.withRuntimeContext {
-                    _ = PSCALRuntimeLaunchExshWithStackSize(argc, base, stackSize)
-                    
+                    // The shell has ended by then, or it never started.
+                    if PSCALRuntimeLaunchExshWithStackSize(argc, base, stackSize) < 0 {
+                        self.withState { self.shellIsStarting = false }
+                    }
+
                     // FIX: Ensure PTY knows the window size immediately after launch.
                     let metrics = self.withState { self.activeGeometry }
                     let cols = Int32(metrics.columns)
@@ -919,6 +948,9 @@ final class PscalRuntimeBootstrap: ObservableObject, @unchecked Sendable {
     private func sendToSession(_ bytes: [UInt8]) {
         inputQueue.async { [weak self] in
             guard let self else { return }
+            while self.withState({ self.shellIsStarting }) {
+                usleep(5000)
+            }
             self.withRuntimeContext {
                 let chunkSize = 512
                 var offset = 0
@@ -1335,6 +1367,7 @@ final class PscalRuntimeBootstrap: ObservableObject, @unchecked Sendable {
 
     func markHtermUnloaded() {
         outputDrainQueue.async {
+            self.htermPageWasLost = true
             if !self.htermReadyFlag {
                 self.htermHistoryNeedsReplay = true
                 tabInitLog("runtime=\(self.runtimeId) mark hterm unloaded (already not ready)")

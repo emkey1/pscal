@@ -1,0 +1,24 @@
+# Links a program writes: a web page and mail open at once, any other address is asked about first.
+until 15 ⚡
+type sh mactest/links.sh
+key return
+until 10 a link to click
+wait 1
+click 2 0
+links 1 https://example.com/page
+click 2 1
+links 2 mailto:someone@example.com
+click 2 2
+desk shot ask
+desk press Cancel
+links 2 mailto:someone@example.com
+click 2 2
+desk press Open
+links 3 file:///etc/hosts
+click 2 3
+desk press Open
+links 4 x-other-app://do
+# The terminal still has the keyboard.
+type echo still-$((40+2))
+key return
+until 5 still-42
