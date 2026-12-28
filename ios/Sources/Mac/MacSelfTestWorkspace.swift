@@ -180,6 +180,9 @@ extension MacSelfTest {
         guard let identifier = named.first else { return }
         await waitUntil { deskView(identifier) != nil }
         guard let view = deskView(identifier), let window = view.window else { return check(false, "desk \(verb) \(argument): not there") }
+        // A hand can't click a menu that the window server hasn't shown yet. AppKit gives such a click to the window that
+        // is seen in its place. Behind another app's windows nothing is seen, and then it doesn't.
+        if NSApp.isActive { await waitUntil { window.occlusionState.contains(.visible) } }
         let place = named.count > 1 ? named[1].split(separator: ",").compactMap { Double($0) } : []
         let inside = place.count == 2 ? CGPoint(x: view.bounds.width * place[0], y: view.isFlipped ? place[1] : view.bounds.height - place[1])
                                       : CGPoint(x: view.bounds.midX, y: view.bounds.midY)
