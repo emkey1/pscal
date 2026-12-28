@@ -20,6 +20,8 @@
 //   menu TITLE     picks a menu item by its title
 //   click COLUMN ROW   the mouse button on that cell of the terminal, from 0
 //   links N ADDRESS    N links have been opened so far, and ADDRESS was the last
+//   clip TEXT      puts TEXT on the clipboard, which is the test's own and not the user's;
+//                  ?TEXT says what must be on it, and ? alone that it is empty
 //   losepage N     ends the process of tab N's page, as the system does when it needs the memory,
 //                  and waits for the next page
 //   resize W H
@@ -85,6 +87,8 @@ enum MacSelfTest {
             return
         }
         watchOrdering()
+        // The user's clipboard keeps what is on it.
+        HtermMacContainerView.pasteboard = .withUniqueName()
         Task { @MainActor in
             for line in script.split(separator: "\n") where !line.hasPrefix("#") {
                 await run(String(line))
@@ -97,6 +101,7 @@ enum MacSelfTest {
     /// From the run loop, as a menu's Quit is. Called straight from the script's task, the main
     /// queue stands still, and an app that saves a draft before it goes never hears that it's saved.
     private static func quit() {
+        HtermMacContainerView.pasteboard.releaseGlobally()
         RunLoop.main.perform { MainActor.assumeIsolated { NSApp.terminate(nil) } }
     }
 
@@ -299,7 +304,9 @@ enum MacSelfTest {
             check(good(), line + (good() ? "" : " status \(String(describing: hostStatus))\n" + hostText))
 #endif
         case "clip": // Puts text on the test's own clipboard, or with ? says what must be on it.
-            if argument.hasPrefix("?") {
+            if HtermMacContainerView.pasteboard.name == .general {
+                check(false, "clip: this is the user's clipboard")
+            } else if argument.hasPrefix("?") {
                 let want = argument.dropFirst().trimmingCharacters(in: .whitespaces)
                 await pause(0.3)
                 let got = HtermMacContainerView.pasteboard.string(forType: .string) ?? "(nothing)"
