@@ -5,6 +5,7 @@
  *   HELD_THREADS_LOCKS=TOOL:N  the threads of that tool are also held where they go to take a lock, one time in N
  *   HELD_THREADS_START=MS      every thread begins so many milliseconds late
  *   HELD_THREADS_CANCEL=MS     every pthread_cancel takes so many milliseconds before it does anything
+ *   HELD_THREADS_NAPS=N        usleep and nanosleep last N times as long. On a Mac's slow cores it is three times.
  *   HELD_THREADS_ENDED=FILE    the use of a thread that has ended goes to that file, with the calls that led there, and
  *                              nothing else happens. Otherwise it ends the process, or some other thread that has the
  *                              old one's handle by now, or nothing.
@@ -24,6 +25,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #ifdef PROGRAM
@@ -40,6 +42,7 @@ int main(int argc, char **argv) {
 
 static uint32_t start_ms;
 static uint32_t cancel_ms;
+static uint32_t naps_times;
 
 /* Not a sleep: that would be one more place where a cancel ends the thread. */
 static void holdFor(uint32_t ms) {
@@ -242,6 +245,27 @@ static int heldLock(pthread_mutex_t *lock) {
     return pthread_mutex_lock(lock);
 }
 
+/* ---- naps that last too long ---- */
+
+static int heldNanosleep(const struct timespec *nap, struct timespec *left) {
+    if (naps_times < 2 || !nap) {
+        return nanosleep(nap, left);
+    }
+    const uint64_t ns = ((uint64_t)nap->tv_sec * 1000000000u + (uint64_t)nap->tv_nsec) * naps_times;
+    const struct timespec longer = {(time_t)(ns / 1000000000u), (long)(ns % 1000000000u)};
+    const int rc = nanosleep(&longer, left);
+    if (rc != 0 && left) {
+        const uint64_t rest = ((uint64_t)left->tv_sec * 1000000000u + (uint64_t)left->tv_nsec) / naps_times;
+        *left = (struct timespec){(time_t)(rest / 1000000000u), (long)(rest % 1000000000u)};
+    }
+    return rc;
+}
+
+static int heldUsleep(useconds_t us) {
+    const struct timespec nap = {(time_t)(us / 1000000u), (long)(us % 1000000u) * 1000};
+    return naps_times < 2 ? usleep(us) : heldNanosleep(&nap, NULL);
+}
+
 #define INSTEAD_OF(theirs, ours) \
     __attribute__((used, section("__DATA,__interpose"))) \
     static const struct { const void *now, *before; } interpose_##theirs = { (const void *)ours, (const void *)theirs }
@@ -254,6 +278,8 @@ INSTEAD_OF(pthread_detach, heldDetach);
 INSTEAD_OF(pthread_join, heldJoin);
 INSTEAD_OF(sigwait, heldSigwait);
 INSTEAD_OF(pthread_mutex_lock, heldLock);
+INSTEAD_OF(nanosleep, heldNanosleep);
+INSTEAD_OF(usleep, heldUsleep);
 
 __attribute__((constructor)) static void loaded(void) {
     unsetenv("DYLD_INSERT_LIBRARIES"); /* A test may look at the environment. */
@@ -265,6 +291,8 @@ __attribute__((constructor)) static void loaded(void) {
     start_ms = ms ? (uint32_t)atoi(ms) : 0;
     ms = getenv("HELD_THREADS_CANCEL");
     cancel_ms = ms ? (uint32_t)atoi(ms) : 0;
+    const char *times = getenv("HELD_THREADS_NAPS");
+    naps_times = times ? (uint32_t)atoi(times) : 1;
     const char *file = getenv("HELD_THREADS_ENDED");
     if (file && pthread_key_create(&known_key, knownLeaves) == 0) {
         ended_file = strdup(file);

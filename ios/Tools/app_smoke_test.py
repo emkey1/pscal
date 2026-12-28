@@ -831,6 +831,9 @@ TESTS: List[Tuple[str, str, Union[None, str, Callable[[Optional[str]], bool]]]] 
     # A signal cancelled micro's thread inside Go's code, and that ended the app.
     ("micro_ended_by_a_signal", f"timeout -s TERM 1 micro smoke/m.txt; echo $? {R}; timeout -s KILL 1 micro smoke/m.txt; echo $? {A}", "124\n137\n"),
     ("micro_version", f"micro -version | grep -c Version {R}", "1\n"),
+    # top counted the naps in which it waits for a key, and each lasts longer than it should: 4.3 seconds for these 3.
+    ("top_keeps_its_time", f"t=${{EPOCHREALTIME/./}}; top -d 1 -n 4 > /dev/null; t=$(( (${{EPOCHREALTIME/./}} - t) / 1000 )); "
+        f"if [ $t -ge 3000 ] && [ $t -lt 4000 ]; then echo in time; else echo $t ms; fi {R}; unset t", "in time\n"),
     # No program starts from a file here: the shell reads the first line. It took the script for one of its own.
     ("first_line_names_a_tool", f"printf '%s\\n' '#!/usr/bin/awk -f' 'BEGIN {{ print ARGV[1] }}' > smoke/first; chmod +x smoke/first; smoke/first one {R}", "one\n"),
     # A socket's number is a host descriptor, so socketSetBlocking stays the host's fcntl.

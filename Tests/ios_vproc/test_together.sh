@@ -27,8 +27,9 @@ NAMES=()
 # process.
 #   HELD=1 start ...: with threads held up now and then, as on a busy machine (held_threads.c).
 #   HELD=TOOL:N start ...: that tool's threads also where they take a lock, one time in N.
+#   HELD=1 NAPS=N start ...: with short sleeps that last N times as long, as on a Mac's slow cores.
 start() {
-    local name=$1 script=$2 want=$3 files=${4:-} held=${HELD:-}
+    local name=$1 script=$2 want=$3 files=${4:-} held=${HELD:-} naps=${NAPS:-1}
     [ "$ONLY" = "  " ] || case $ONLY in *" $name "*) ;; *) return ;; esac
     NAMES+=("$name")
     local T="$BASE/$name"
@@ -46,7 +47,7 @@ start() {
         # To a file: a pipe would wait for anything the script left behind.
         # The library's name goes in through env: the system drops it where it runs perl.
         PATH_TRUNCATE="$T" HOME="$T" TMPDIR="$T" /usr/bin/perl "$HERE/within.pl" 60 \
-            ${held:+/usr/bin/env DYLD_INSERT_LIBRARIES="$BASE/held.dylib" HELD_THREADS_LOADED="$BASE/$name.held" HELD_THREADS_LOCKS="$held"} \
+            ${held:+/usr/bin/env DYLD_INSERT_LIBRARIES="$BASE/held.dylib" HELD_THREADS_LOADED="$BASE/$name.held" HELD_THREADS_LOCKS="$held" HELD_THREADS_NAPS="$naps"} \
             "$EXE" --no-cache t.sh > "$BASE/$name.out" 2>&1 < /dev/null
         echo $? > "$BASE/$name.rc"
         [ -z "$held" ] || [ -e "$BASE/$name.held" ] || echo "the library was not loaded" >> "$BASE/$name.out"
@@ -223,9 +224,10 @@ after 254
 a subshell again
 0'
 
-# Its first commands would never end by themselves while it waits for a process.
-start refused_pipeline '
-( ulimit -u 8; eval "sleep 50 | sleep 50 | sleep 50 | sleep 50 | sleep 50 | sleep 50 | sleep 50 | sleep 50 | cat"; echo not reached )
+# Its first commands don't end while it waits for a process, 15 seconds in all. It counted naps, so on slow cores that
+# took 45.
+HELD=1 NAPS=3 start refused_pipeline '
+( ulimit -u 8; eval "sleep 35 | sleep 35 | sleep 35 | sleep 35 | sleep 35 | sleep 35 | sleep 35 | sleep 35 | cat"; echo not reached )
 echo "after $?"
 ps > list; grep -c " task$" list
 exit 0' 't.sh: line 2: fork: retry: Resource temporarily unavailable
@@ -235,6 +237,22 @@ t.sh: line 2: fork: retry: Resource temporarily unavailable
 t.sh: line 2: fork: Resource temporarily unavailable
 after 254
 0'
+
+# What waits for a time looks at the clock, however long its naps are. Delay took 6 seconds for these 2, and top the same.
+HELD=1 NAPS=3 start waits_by_the_clock '
+echo "uses crt; begin Delay(2000); end." > d.pas
+took() {
+    local t=${EPOCHREALTIME/./}
+    "$@" > /dev/null
+    t=$(( (${EPOCHREALTIME/./} - t) / 1000 ))
+    if [ $t -ge 2000 ] && [ $t -lt 5000 ]; then echo "$1 in time"; else echo "$1 took $t ms"; fi
+}
+took sleep 2
+took pascal d.pas
+took top -b -d 1 -n 3
+exit 0' 'sleep in time
+pascal in time
+top in time'
 
 # Here they do, so there is room for the others in the end.
 start crowded_pipeline '
