@@ -57,3 +57,16 @@ jobs:
           RUN_SDL: "1"
         run: |
           xvfb-run -s "-screen 0 1024x768x24" timeout 60s build/bin/clike components/clike/examples/sdl/smoke
+
+      # Every other job builds without SDL and leaves out the tests that draw.
+      - name: Run the suites of Pascal and CLike
+        if: ${{ !cancelled() }}
+        env:
+          SDL_VIDEODRIVER: x11
+          SDL_AUDIODRIVER: dummy
+          RUN_SDL: "1"
+        run: |
+          status=0
+          xvfb-run -s "-screen 0 1280x1024x24" Tests/run_pascal_tests.sh || status=1
+          xvfb-run -s "-screen 0 1280x1024x24" Tests/run_clike_tests.sh || status=1
+          exit $status

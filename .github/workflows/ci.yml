@@ -12,6 +12,10 @@ permissions:
   contents: read
   actions: read   # tools/ci_apps_to_check.sh asks which commit passed last
 
+# The tests that open sockets do so on the machine itself (127.0.0.1); without this the suites leave them out.
+env:
+  RUN_NET_TESTS: 1
+
 jobs:
   submodule-ref-guard:
     runs-on: ubuntu-latest

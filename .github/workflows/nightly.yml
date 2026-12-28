@@ -14,6 +14,10 @@ permissions:
   contents: read
   actions: read
 
+# The tests that open sockets do so on the machine itself (127.0.0.1); without this the suites leave them out.
+env:
+  RUN_NET_TESTS: 1
+
 jobs:
   moved:
     runs-on: ubuntu-latest

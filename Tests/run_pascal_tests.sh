@@ -5,4 +5,6 @@
 # target keep working over the same fixtures. Env (e.g. REA_SKIP_TESTS) passes through.
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# SDLFeaturesTest writes with a font of this repository.
+export PSCAL_FONT_PATH="${PSCAL_FONT_PATH:-$ROOT_DIR/fonts/Roboto/static}"
 exec env PASCAL_BIN="$ROOT_DIR/build/bin/pascal" bash "$ROOT_DIR/components/pascal/tests/run.sh" "$@"
