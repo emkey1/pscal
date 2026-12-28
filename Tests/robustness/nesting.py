@@ -46,6 +46,8 @@ SHAPES = {
         "procedures": (lambda n: "program t;\n" + numbered("procedure p#;\n", n) + "begin end;\n" * n +
                        "begin writeln(1) end.\n", "1"),
         "array type": (lambda n: pascal("writeln(1)", "x: " + "array[0..0] of " * n + "integer;"), "1"),
+        # A sum goes deeper once it is worked out than when it is read: that finds the end of the stack first.
+        "array type with sums": (lambda n: pascal("writeln(1)", "x: " + ("array[0..0" + "+0" * 40 + "] of ") * n + "integer;"), "1"),
         "record type": (lambda n: pascal("writeln(1)", "x: " + "record a: " * n + "integer" + " end" * n + ";"), "1"),
         "string sum": (lambda n: pascal("s := 'a'" + "+'b'" * n + "; writeln(length(s))", "s: ansistring;"), "101"),
         "array constant": (lambda n: "program t;\nconst c: array[0..0] of integer = " + "(" * n + "1" + ")" * n +
@@ -107,6 +109,7 @@ SHAPES = {
         "unknown field": (lambda n: "class A { int x; }\nA p = new A();\np" + ".a" * n + " = 1; writeln(1);\n", None),
         "array type": (lambda n: "int" + "[1]" * n + " a; writeln(1);\n", None),
         "array": (lambda n: "int[] a = " + "[" * n + "1" + "]" * n + "; writeln(1);\n", None),
+        "arrays in blocks": (lambda n: ("{ int a[1" + "+0" * 40 + "]; ") * n + "}" * n + " writeln(1);\n", "1"),
         "type arguments": (lambda n: "class A<T> { int x; }\n" + "A<" * n + "int" + ">" * n + " a; writeln(1);\n", None),
     },
     "aether": {
