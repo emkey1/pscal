@@ -133,6 +133,15 @@ until the gate).
   and tracing keep the VM. iOS gets stubs.
 - A library carries the binary's build id and the program's hash, and any
   other binary or program refuses it.
+- The library's file name is a hash of the code and of everything else the C
+  depends on: the constants, the routines, and the types with their fields and
+  bounds. (Until 2026-12-28 it covered the code and the constants' types only,
+  so a program whose record field or array size had changed could run with the
+  library of the version before. `Tests/native_cache` guards it.)
+- `PSCAL_NATIVE_LOG=FILE` adds a line to the file for each program run with
+  `--native`: `native`, `VM: not compiled` or `VM: not loaded`.
+  `Tests/run_native_tests.sh` runs the five front ends' own suites translated,
+  and fails if any program ran in the VM.
 - The one-instruction path is a second compile of the dispatch function, so
   the VM itself pays nothing for it.
 - Builtin calls go straight to the VM's own code (`vmCallBuiltinOp`, shared

@@ -176,10 +176,12 @@ def main():
     parser.add_argument("--bin", default=os.environ.get("PSCAL_BIN_DIR") or os.path.join(ROOT, "build", "bin"))
     parser.add_argument("--app-shell")
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
-    parser.add_argument("--patience", type=float, default=1, help="times the time limits, for a slow build")
+    parser.add_argument("--patience", type=float, default=1,
+                        help="times the time limits, for a slow build (or $ROBUSTNESS_PATIENCE, whichever is more)")
     parser.add_argument("--list", action="store_true")
     parser.add_argument("names", nargs="*")
     options = parser.parse_args()
+    options.patience = max(options.patience, float(os.environ.get("ROBUSTNESS_PATIENCE") or 0))
     # A script's background job, which ignores Ctrl-C, hands that on to all it starts.
     signal.signal(signal.SIGINT, signal.default_int_handler)
     options.bin = os.path.abspath(options.bin)
