@@ -95,6 +95,8 @@ jobs:
       - name: Build
         run: cmake --build build --parallel "$(nproc)"
       - name: Test
+        env:
+          TEST_TIMEOUT: 120 # seconds for one program: a Debug build is six times slower
         run: ctest --test-dir build --parallel "$(nproc)" --output-on-failure --no-tests=error
 
   # The front ends' own suites again, with every program translated to C and compiled (--native).
