@@ -198,6 +198,13 @@ def main():
         print("\n".join(case.name for case in cases))
         return 0
 
+    # With --app-shell the tools are the shell's own.
+    tools = set() if options.app_shell else {command[0] for case in cases for command in case.commands or [[case.tool]] if not command[0].startswith("./")}
+    absent = sorted(tool for tool in tools if not os.path.exists(os.path.join(options.bin, tool)))
+    if absent:
+        print("robustness: %s has no %s. Build what is missing, or name the cases to run." % (options.bin, ", ".join(absent)))
+        return 1
+
     failed = 0
     with concurrent.futures.ThreadPoolExecutor(options.jobs) as pool:
         for case, (wrong, output) in zip(cases, pool.map(lambda case: judge(case, options), cases)):

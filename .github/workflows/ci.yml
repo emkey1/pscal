@@ -104,8 +104,7 @@ jobs:
               build_targets.extend(target_mapping.get(name, []))
 
           if run_ctest:
-              build_targets.append("pscaljson2bc")
-              build_targets.append("pscalvm")
+              build_targets.extend(["pscaljson2bc", "pscalvm", "pscald", "pscalasm"])
 
           # Remove duplicates while preserving order
           unique_targets: list[str] = []
