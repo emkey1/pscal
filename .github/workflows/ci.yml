@@ -148,6 +148,7 @@ jobs:
           EXSH_TEST_TIMEOUT: 120
           EXSH_TERMINAL_PATIENCE: 3
           ROBUSTNESS_PATIENCE: 3
+          IOS_HOST_PATIENCE: 3
         run: Tests/run_exsh_ios_host_tests.sh
 
   # The iOS app: built for the simulator, looked at, and worked from the inside. A Release build, as people get it.
@@ -180,6 +181,8 @@ jobs:
           SDK_NAME: iphonesimulator
           CONFIGURATION: Release
         run: bash ios/Tools/ensure_static_libs.sh
+      - name: Run micro's tests as the app has it, several editors in one process
+        run: bash ios/Tools/build_micro_embed_archive.sh --test
       - name: Build the iOS app
         run: |
           set -euo pipefail

@@ -1,11 +1,11 @@
 name: Mac jobs without a machine
 
 # GitHub is short of Macs. A job that has waited 15 minutes for one ends as cancelled, and that happened to almost half of
-# them. When such jobs are all that a run of CI on main lacks, this starts them again, four times at most.
+# them. When such jobs are all that a run on main lacks, this starts them again, four times at most.
 
 on:
   workflow_run:
-    workflows: [CI]
+    workflows: [CI, nightly]
     types: [completed]
     branches: [main]
 

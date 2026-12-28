@@ -63,6 +63,28 @@ jobs:
       - name: Run every suite
         run: Tests/run_sanitized_tests.sh --parallel "$(nproc)"
 
+  # The apps' shell and tools with their threads held up now and then, as on a busy machine. That finds races which a run at
+  # full speed never shows.
+  held-threads:
+    needs: moved
+    if: needs.moved.outputs.run == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+      - name: Install bash
+        run: brew install bash
+      - name: Test the apps' shell and tools with held threads
+        env:
+          IOS_HOST_TEST_HELD: 1
+          EXSH_TEST_TIMEOUT: 120
+          EXSH_TERMINAL_PATIENCE: 3
+          ROBUSTNESS_PATIENCE: 3
+          IOS_HOST_PATIENCE: 3
+        run: Tests/run_exsh_ios_host_tests.sh
+
   # Programs with windows, sound and 3D, which the other jobs build without.
   graphics:
     needs: moved
