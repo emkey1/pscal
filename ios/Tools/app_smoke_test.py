@@ -25,6 +25,7 @@ or stopped making progress; 2 the run could not be set up.
 from __future__ import annotations
 
 import argparse
+import atexit
 import base64
 import gzip
 import hashlib
@@ -174,6 +175,7 @@ def start_web() -> None:
     if WEB_STATE:
         return
     home = Path(tempfile.mkdtemp(prefix="smoke-web-"))
+    atexit.register(shutil.rmtree, home, ignore_errors=True)
     WEB_STATE["home"] = home
     config = home / "tls.cnf"
     config.write_text("[req]\ndistinguished_name=dn\nx509_extensions=ext\nprompt=no\n[dn]\nCN=127.0.0.1\n"
