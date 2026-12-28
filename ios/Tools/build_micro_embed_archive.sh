@@ -12,13 +12,18 @@ TARGET_GOOS=""
 TARGET_GOARCH=""
 TARGET_SDK=""
 TARGET_TRIPLE=""
+RUN_TESTS=0
+TEST_ARGS=()
 
 usage() {
   cat <<USAGE
 Usage: $(basename "$0") --output-lib PATH --output-header PATH
        [--go-bin PATH] --goos GOOS --goarch GOARCH --sdk SDK --target TARGET
+       $(basename "$0") --test [--go-bin PATH] [ARGUMENT OF go test]...
 
-Builds the embedded micro archive used by iOS/iPadOS PSCAL builds.
+Builds the embedded micro archive used by iOS/iPadOS PSCAL builds. With --test it runs
+micro's tests on this Mac instead, as the app has it: several editors in one process, with
+the same terminal library.
 
 Required:
   --output-lib PATH      Output archive path (.a)
@@ -67,7 +72,16 @@ while [[ $# -gt 0 ]]; do
       usage
       exit 0
       ;;
+    --test)
+      RUN_TESTS=1
+      shift
+      ;;
     *)
+      if [[ "${RUN_TESTS}" == 1 ]]; then
+        TEST_ARGS+=("$1")
+        shift
+        continue
+      fi
       echo "[micro-embed] error: unknown argument '$1'" >&2
       usage >&2
       exit 2
@@ -75,7 +89,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-if [[ -z "${OUTPUT_LIB}" || -z "${OUTPUT_HEADER}" || -z "${TARGET_GOOS}" || -z "${TARGET_GOARCH}" || -z "${TARGET_SDK}" || -z "${TARGET_TRIPLE}" ]]; then
+if [[ "${RUN_TESTS}" == 0 ]] && [[ -z "${OUTPUT_LIB}" || -z "${OUTPUT_HEADER}" || -z "${TARGET_GOOS}" || -z "${TARGET_GOARCH}" || -z "${TARGET_SDK}" || -z "${TARGET_TRIPLE}" ]]; then
   echo "[micro-embed] error: missing required arguments" >&2
   usage >&2
   exit 2
@@ -118,14 +132,16 @@ if [[ -z "${GO_BIN}" || ! -x "${GO_BIN}" ]]; then
   exit 1
 fi
 
-CC_PATH="$(xcrun --sdk "${TARGET_SDK}" --find clang 2>/dev/null || true)"
-SDK_PATH="$(xcrun --sdk "${TARGET_SDK}" --show-sdk-path 2>/dev/null || true)"
-if [[ -z "${CC_PATH}" || -z "${SDK_PATH}" ]]; then
-  echo "[micro-embed] error: failed to resolve clang/sdk for ${TARGET_SDK}" >&2
-  exit 1
-fi
+if [[ "${RUN_TESTS}" == 0 ]]; then
+  CC_PATH="$(xcrun --sdk "${TARGET_SDK}" --find clang 2>/dev/null || true)"
+  SDK_PATH="$(xcrun --sdk "${TARGET_SDK}" --show-sdk-path 2>/dev/null || true)"
+  if [[ -z "${CC_PATH}" || -z "${SDK_PATH}" ]]; then
+    echo "[micro-embed] error: failed to resolve clang/sdk for ${TARGET_SDK}" >&2
+    exit 1
+  fi
 
-mkdir -p "$(dirname "${OUTPUT_LIB}")" "$(dirname "${OUTPUT_HEADER}")"
+  mkdir -p "$(dirname "${OUTPUT_LIB}")" "$(dirname "${OUTPUT_HEADER}")"
+fi
 
 build_root="${ROOT_DIR}/build/go-micro-embed"
 gopath="${build_root}/gopath"
@@ -188,6 +204,13 @@ apply_tcell_ios_patch() {
     fi
   )
 }
+
+if [[ "${RUN_TESTS}" == 1 ]]; then
+  apply_tcell_ios_patch
+  cd "${MICRO_DIR}"
+  exec "${go_env_base[@]}" "${GO_BIN}" test -tags pscal_embed -timeout 180s \
+    ${TEST_ARGS[@]+"${TEST_ARGS[@]}"} ./cmd/... ./internal/...
+fi
 
 tmp_header="${OUTPUT_LIB%.a}.h"
 

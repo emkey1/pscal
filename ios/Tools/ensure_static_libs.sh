@@ -203,6 +203,7 @@ verify_required_artifacts() {
     require_symbol_in_archive "${core_archive}" "nextvi_main_entry"
     require_symbol_in_archive "${core_archive}" "pscal_micro_main_entry"
     require_symbol_in_archive "${core_archive}" "pscal_micro_go_main_entry"
+    require_symbol_in_archive "${core_archive}" "pscal_micro_go_hang_up"
 
     if /usr/bin/grep -q "nextvi" "${root_dir}/src/smallclue/src/micro_app.c"; then
         echo "[ios] error: src/smallclue/src/micro_app.c references nextvi; micro fallback is forbidden" >&2

@@ -828,6 +828,11 @@ TESTS: List[Tuple[str, str, Union[None, str, Callable[[Optional[str]], bool]]]] 
     # vi's F_FULLFSYNC after a write reached whichever host descriptor had the slot's
     # number and failed there, so the file never got one. Only a trace shows that.
     ("vi_write", f"EXINIT='w! smoke/vo.txt:q!' vi -s smoke/d.txt < /dev/null > /dev/null 2>&1; echo $? {R}; cat smoke/vo.txt {A}", "0\nb\na\nc\n"),
+    # A signal cancelled micro's thread inside Go's code, and that ended the app.
+    ("micro_ended_by_a_signal", f"timeout -s TERM 1 micro smoke/m.txt; echo $? {R}; timeout -s KILL 1 micro smoke/m.txt; echo $? {A}", "124\n137\n"),
+    ("micro_version", f"micro -version | grep -c Version {R}", "1\n"),
+    # No program starts from a file here: the shell reads the first line. It took the script for one of its own.
+    ("first_line_names_a_tool", f"printf '%s\\n' '#!/usr/bin/awk -f' 'BEGIN {{ print ARGV[1] }}' > smoke/first; chmod +x smoke/first; smoke/first one {R}", "one\n"),
     # A socket's number is a host descriptor, so socketSetBlocking stays the host's fcntl.
     ("socket_set_blocking", f"pascal smoke/sock.pas {R}", "0\n0\n"),
     # A socket's number could also be a slot's. Poll then asked about the slot, a file that is

@@ -308,11 +308,13 @@ def wait_for(app, predicate, timeout=20):
 
 
 def page_has(app, tab, text, timeout=15):
-    """Whether that session's page gets this text, and what the page has: "N rows", and the last of them."""
+    """Whether that session's page gets this text, and what the page has: "N rows", and the last of them without
+    the blanks at their ends."""
     deadline = time.time() + timeout
     while True:
         app.send("page-text", tab)
         shown = wait_for(app, lambda d: d["pageText"], timeout=5)["pageText"]
+        shown = "\n".join(row.rstrip(" ") for row in shown.split("\n"))
         if text in shown or time.time() > deadline:
             return text in shown, shown
         time.sleep(0.5)
@@ -1457,11 +1459,13 @@ def run_terminal_tests(app, results):
     app.send("type", "%s kill %%1\\n" % root)
 
     # What is typed behind the keys that end an editor is for the shell, even all at once.
-    # Each is opened once first: that can take seconds, and what is typed before it is up is not for it.
+    # What is typed before its screen is up is not for it, and on a busy machine that takes seconds.
+    screen_has = {"vi": "\n~\n~\n", "micro": "| ft:"}
     for editor, leave in (("vi", ":q!\\n"), ("micro", "\x11")):
         app.clear_file("wt_warm")
         app.send("type", "%s cd ~; %s\\n" % (root, editor))
-        time.sleep(10)
+        found, shown = page_has(app, root, screen_has[editor], timeout=60)
+        results.check("%s is up" % editor, found, shown[-300:])
         app.send("type", "%s %s" % (root, leave))
         time.sleep(1)
         app.send("type", "%s echo up > ~/wt_warm\\n" % root)
@@ -1471,7 +1475,7 @@ def run_terminal_tests(app, results):
                               ("wt_micro", "micro wt_keep.txt", "\x11"), ("wt_micro_n", "micro wt_keep.txt", "two\x11n")):
         app.clear_file(name)
         app.send("type", "%s cd ~; %s\\n" % (root, start))
-        time.sleep(3)
+        page_has(app, root, screen_has[start.split()[0]], timeout=30)
         app.send("type", "%s %secho kept > ~/%s; cat wt_keep.txt >> ~/%s\\n" % (root, keys, name, name))
         text = app.wait_file(name, timeout=8)
         results.check("%s: what is typed as it ends reaches the shell" % name, text == "kept\none", text)
@@ -1504,6 +1508,122 @@ def run_terminal_tests(app, results):
     wait_for(app, lambda d: d.get("mode") == "workspace")
 
 
+def open_tab(app):
+    before = {tab["id"] for tab in app.dump()["tabs"]}
+    app.send("open-terminal")
+    dump = wait_for(app, lambda d: {tab["id"] for tab in d["tabs"]} - before)
+    new = {tab["id"] for tab in dump["tabs"]} - before if dump else set()
+    return new.pop() if new else None
+
+
+def close_tab(app, tab):
+    app.send("close-tab", tab)
+    wait_for(app, lambda d: not tab_info(d, tab))
+
+
+def run_editor_tests(app, results):
+    """micro and vi in tabs of their own. Every open micro is in the app's own process and in one Go runtime,
+    so what happens to one of them must reach neither the app nor the micro of another tab."""
+    def lives(after):
+        time.sleep(1)
+        alive = app.dump() is not None
+        results.check("the app lives after %s" % after, alive)
+        return alive
+
+    def answers(tab, name, command="echo up"):
+        """What COMMAND prints in the shell of that tab, which has its terminal back."""
+        app.clear_file(name)
+        return app.wait_file(name, tab, "%s > ~/%s" % (command, name), timeout=20)
+
+    def shows(tab, text, what):
+        found, shown = page_has(app, tab, text)
+        results.check(what, found, shown[-400:])
+        return found
+
+    folders = {}
+    for name, mask in (("ed_one", "077"), ("ed_two", "022")):
+        folder = os.path.join(app.home, name)
+        shutil.rmtree(folder, ignore_errors=True)
+        os.makedirs(folder)
+        with open(os.path.join(folder, "a.txt"), "w") as handle:
+            handle.write("the text of %s\n" % name)
+        tab = open_tab(app)
+        ready = answers(tab, name + "_ready", "cd ~/%s && umask %s && echo up" % (name, mask))
+        results.check("a tab for %s" % name, ready == "up", ready)
+        folders[name] = (tab, folder)
+    one, two = folders["ed_one"][0], folders["ed_two"][0]
+    for name, (tab, _) in folders.items():
+        app.send("type", "%s micro a.txt\\r" % tab)
+        shows(tab, "the text of %s" % name, "micro shows the file in %s" % name)
+
+    # A new file goes where the editor of its tab was started, with the mask of that shell.
+    for name, mode in (("ed_one", 0o600), ("ed_two", 0o644)):
+        tab, folder = folders[name]
+        app.send("type", "%s \x05" % tab)
+        page_has(app, tab, "\n>", timeout=5)
+        app.send("type", "%s save new.txt\\r" % tab)
+        made = os.path.join(folder, "new.txt")
+        for _ in range(40):
+            if os.path.exists(made):
+                break
+            time.sleep(0.25)
+        got = oct(os.stat(made).st_mode & 0o777) if os.path.exists(made) else "no file"
+        results.check("micro in %s saves a new file there" % name, got == oct(mode), got)
+
+    # One Ctrl-q ends each, and the first is no matter for the second.
+    for name, other in (("ed_one", "ed_two"), ("ed_two", None)):
+        tab = folders[name][0]
+        app.send("type", "%s \x11" % tab)
+        back = answers(tab, name + "_back")
+        results.check("Ctrl-q leaves micro in %s" % name, back == "up", back)
+        if not lives("micro in %s was left" % name):
+            return
+        if other:
+            shows(folders[other][0], "the text of %s" % other, "micro in %s goes on" % other)
+
+    # A kill, from another tab.
+    for number, signal_name in ((15, "TERM"), (9, "KILL")):
+        app.send("type", "%s sh -c 'echo $$ > ~/ed_pid; exec micro a.txt'\\r" % two)
+        shows(two, "the text of ed_two", "micro is open for SIG%s" % signal_name)
+        answers(one, "ed_kill", "kill -%s $(cat ~/ed_pid); echo $?" % signal_name)
+        status = answers(two, "ed_status", "echo $?")
+        results.check("SIG%s ends micro" % signal_name, status == str(128 + number), status)
+        if not lives("micro was killed by SIG%s" % signal_name):
+            return
+
+    # Its tab is closed: what was typed isn't lost.
+    app.send("type", "%s micro a.txt\\r" % one)
+    shows(one, "the text of ed_one", "micro is open in the tab to be closed")
+    app.send("type", "%s unsaved: " % one)
+    shows(one, "unsaved: the text", "micro has text that isn't in the file")
+    close_tab(app, one)
+    if not lives("a tab with micro was closed"):
+        return
+    app.send("type", "%s micro ../ed_one/a.txt\\r" % two)
+    shows(two, "[r]ecover, [i]gnore", "micro tells of the text it kept")
+    app.send("type", "%s r\\r" % two)
+    shows(two, "unsaved: the text of ed_one", "micro has that text again")
+    app.send("type", "%s \x13" % two)
+    time.sleep(1)
+    app.send("type", "%s \x11" % two)
+    back = answers(two, "ed_two_back", "cat ~/ed_one/a.txt")
+    results.check("and saves it", back == "unsaved: the text of ed_one", back)
+
+    app.send("type", "%s vi a.txt\\r" % two)
+    shows(two, "the text of ed_two", "vi is open in the tab to be closed")
+    close_tab(app, two)
+    if not lives("a tab with vi was closed"):
+        return
+    three = open_tab(app)
+    results.check("a third tab", answers(three, "ed_three_ready") == "up")
+    app.send("type", "%s vi ~/ed_two/a.txt\\r" % three)
+    shows(three, "the text of ed_two", "vi opens the file that was open in it")
+    app.send("type", "%s :q!\\r" % three)
+    back = answers(three, "ed_three_back")
+    results.check("vi is left", back == "up", back)
+    close_tab(app, three)
+
+
 def run_inert_control(app, results):
     """A launch without the variable must not answer. SIMCTL_CHILD_ variables stay in the
     environment until the simulator shuts down, so this needs a shutdown first."""
@@ -1520,7 +1640,7 @@ def run_inert_control(app, results):
 
 
 PARTS = {"windows": run_tests, "files": run_file_tests, "media": run_media_tests, "terminal": run_terminal_tests,
-         "inert": run_inert_control}
+         "editors": run_editor_tests, "inert": run_inert_control}
 
 
 def main():

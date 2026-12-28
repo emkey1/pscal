@@ -59,6 +59,26 @@ Use this exact sequence for future editors (`foo`, etc.):
    - `iphonesimulator`
    - `macosx` (Mac Catalyst path)
 
+## Several Micro Editors in One Process
+
+Each tab can have a `micro` open, and all of them are goroutines of the app's one Go runtime. Upstream takes the process
+for its own, so what belongs to one editor must not be left in anything the process has only once:
+
+1. Micro's package variables belong to the *bound* editor. Whoever touches them holds `pscalScreenBindMu` and has its editor
+   bound (`pscalBindRuntimeStateLocked`, `pscalCaptureRuntimeStateLocked`). A new package variable that holds state of an
+   editor goes into both.
+2. A goroutine that outlives a key press keeps its own editor's channel (`screen.Redrawer`, `BindDrawChan`). The package's
+   may be another editor's by then.
+3. The environment, `HOME`, the working directory and the umask are the tab's, not the process's: `pscalLookupEnv`,
+   `shell.HostCommand` for whatever micro runs, and `pscal_micro_editor_bound` before a relative name is opened.
+4. A thread inside Go code is never cancelled: that ends the app. While an editor runs, a kill of its task waits
+   (`vprocKillsWait`), and `pscal_micro_go_hang_up` tells the editor to leave. It writes its backups first.
+5. An editor leaves by `panic(pscalExitPanic{code})`, never by `os.Exit`. Questions and messages that upstream prints before
+   its screen is up go through `pscalAsk` and `pscalPrint`.
+
+`ios/Tools/build_micro_embed_archive.sh --test` runs the tests of all this on a Mac, and the part `editors` of
+`ios/Tools/workspace_test.py` works two editors in the app.
+
 ## Build-Time Enforcement (Must Fail)
 
 Current enforced checks in `ios/Tools/ensure_static_libs.sh`:
@@ -66,7 +86,7 @@ Current enforced checks in `ios/Tools/ensure_static_libs.sh`:
 1. Required static archives must exist.
 2. `libpscal_core_static.a` must export `nextvi_main_entry`.
 3. `libpscal_core_static.a` must export `pscal_micro_main_entry`.
-4. `libpscal_core_static.a` must export `pscal_micro_go_main_entry`.
+4. `libpscal_core_static.a` must export `pscal_micro_go_main_entry` and `pscal_micro_go_hang_up`.
 5. `src/smallclue/src/micro_app.c` must not reference `nextvi`.
 6. iOS static-lib ensure phase must run every build (not only when outputs are missing) so source edits cannot be masked by stale archives.
 
@@ -93,7 +113,9 @@ Any failure above is a hard build error.
 - Build gate fails if `src/smallclue/src/micro_app.c` references `nextvi`.
 - iOS/iPadOS/Catalyst static builds now include an embedded `libpscal_micro_embed.a` archive built from `third-party/micro`.
 
-## Current Field Status (2026-03-01)
+## Field Status of 2026-03-01
+
+Kept for its history. `micro` has drawn, taken Return and followed the window's size since then.
 
 - `micro` no longer fails bridge initialization on second launch in the same tab (re-entry regression fixed).
 - PTY bridge behavior remains sensitive to host PTY availability; shim PTY fallback is enabled by default and can be disabled with `PSCALI_MICRO_ALLOW_SHIM_PTY=0` for diagnostics.
