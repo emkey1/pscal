@@ -237,6 +237,15 @@ corpus substitution_file_job
 corpus bash_parity_redirect_targets
 corpus bash_parity_pipestatus_not
 corpus bash_parity_trap_debug_function
+# `eval`, `.` and a trap run in a task of their own, and `wait` there didn't find the script's jobs.
+corpus bash_parity_wait_inside
+corpus bash_parity_trap_ignored_programs
+corpus bash_parity_trap_list
+# A shell that timeout or xargs starts leaves the jobs of the one above alone.
+corpus bash_parity_wait_beside_tools
+# echo looked for its output once for each character.
+corpus bash_parity_long_echo
+corpus bash_parity_readonly_locals
 corpus command_v_applets_ios
 corpus compiler_dump_ios
 corpus fstat_regular_file_ios

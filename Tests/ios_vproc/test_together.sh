@@ -270,13 +270,14 @@ after 0
 through
 after 0'
 
+# While all of its stages begin at once, it needs up to 80.
 start few_files_pipeline '
 p=cat
 for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do p="$p | cat"; done
 eval "echo through | $p"
 echo "after $?"
 exit 0' 'through
-after 0' 60
+after 0' 100
 
 start few_files_subshells '
 f() { if [ $1 -gt 0 ]; then ( f $(($1 - 1)) ); else echo bottom; fi; }

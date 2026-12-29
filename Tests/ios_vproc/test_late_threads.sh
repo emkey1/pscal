@@ -63,6 +63,26 @@ exit 0' '143 timeout touch
 143 sh -c "echo > $0" &
 f*'
 
+# The system's loader has an open of its own, where a cancel acts too, and one that does ends the whole process. OpenSSL looks
+# itself up when it is first used. With each lock 1 ms late the kill comes in there.
+start killed_while_a_library_loads HELD_THREADS_BEGIN=200:1 '
+for run in "md5sum /dev/zero" "sha256sum /dev/zero" "ssh-keygen -q -t rsa -b 16384 -N x -f k"; do
+    for pause in 0.1 0.2 0.3; do
+        $run > /dev/null 2>&1 &
+        v=$!; sleep $pause; kill $v; wait $v
+        echo "$? $run"
+    done
+done
+exit 0' '143 md5sum /dev/zero
+143 md5sum /dev/zero
+143 md5sum /dev/zero
+143 sha256sum /dev/zero
+143 sha256sum /dev/zero
+143 sha256sum /dev/zero
+143 ssh-keygen -q -t rsa -b 16384 -N x -f k
+143 ssh-keygen -q -t rsa -b 16384 -N x -f k
+143 ssh-keygen -q -t rsa -b 16384 -N x -f k'
+
 # A front end runs on a second thread, which begins half a second after the first. The kill comes in between.
 start killed_between_its_threads HELD_THREADS_START=500 '
 printf "program late;\nvar f: text;\nbegin\n  assign(f, paramstr(1)); rewrite(f); writeln(f); close(f);\n  writeln(1)\nend.\n" > late.pas

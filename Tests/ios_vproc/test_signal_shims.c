@@ -136,7 +136,49 @@ static void assert_pthread_sigmask_uses_vproc_mask(void) {
     vprocDestroy(vp);
 }
 
+/* The system's loader opens files with an open of its own, where a cancel acts too, and one that does ends the whole process:
+ * without the shim this test gets no further. It has to look the path up, or it opens nothing. */
+static void *load_with_a_kill_pending(void *arg) {
+    pthread_cancel(pthread_self());
+    (void)dlopen("/System/Library/Frameworks/IOKit.framework/IOKit", RTLD_NOW);
+    return arg; /* Not reached: the kill acts once the library is there. */
+}
+
+static void assert_a_kill_waits_for_the_loader(void) {
+    pthread_t thread;
+    void *result = NULL;
+    int through = 0;
+    assert(pthread_create(&thread, NULL, load_with_a_kill_pending, &through) == 0);
+    assert(pthread_join(thread, &result) == 0);
+    assert(result == PTHREAD_CANCELED);
+}
+
+static int g_ended_pid = 0;
+static int g_ended_count = 0;
+
+static void note_end(int pid) {
+    g_ended_pid = pid;
+    g_ended_count++;
+}
+
+/* What the app holds for a program, its window say, goes when that ends, so someone has to hear of it. */
+static void assert_the_end_of_a_task_is_told(void) {
+    vprocOnTaskEnd(note_end);
+    VProc *vp = vprocCreate(NULL);
+    assert(vp);
+    assert(g_ended_count == 0);
+    vprocMarkExit(vp, 0);
+    assert(g_ended_count == 1);
+    assert(g_ended_pid == vprocPid(vp));
+    vprocOnTaskEnd(NULL);
+    int status = 0;
+    (void)waitpid(vprocPid(vp), &status, 0);
+    vprocDestroy(vp);
+}
+
 int main(void) {
+    assert_a_kill_waits_for_the_loader();
+    assert_the_end_of_a_task_is_told();
     assert_sigaction_and_kill_route_through_vproc();
     assert_sigprocmask_blocks_and_unblocks_pending();
     assert_signal_and_raise_route_through_vproc();

@@ -508,6 +508,10 @@ TESTS: List[Tuple[str, str, Union[None, str, Callable[[Optional[str]], bool]]]] 
     ("job_words_nounset", f"{{ set -u; : $jwn & wait $!; x=$?; set +u; echo \"st $x\" {R}; }} 2>/dev/null; echo next {A}", "st 1\nnext\n"),
     ("job_words_status", f"sh -c 'exit 7' $(true) & wait $!; echo \"st $?\" {R}", "st 7\n"),
     ("job_words_kill", f"sleep $(echo 30) & jp=$!; sleep 0.1; kill $jp; wait $jp; echo \"st $?\" {R}; unset jp", "st 143\n"),
+    # The rows run in a sourced file: `wait` must find a job from there, from an eval, and after a tool has run a script.
+    ("job_wait_inside", f"(sleep 0.5; exit 4) & jp=$!; eval 'wait $jp'; echo \"eval $?\" {R}; (sleep 0.5; exit 5) & eval 'wait -n'; echo \"next $?\" {A}; "
+                        f"(sleep 0.5; exit 6) & jp=$!; timeout 9 sh -c 'sleep 0.1 & wait'; command wait $jp; echo \"command $?\" {A}; unset jp",
+     "eval 4\nnext 5\ncommand 6\n"),
     ("job_words_kill_expanding", f"true $(sleep 30) & jp=$!; sleep 0.1; kill $jp; wait $jp; echo \"st $?\" {R}; unset jp", "st 143\n"),
     ("job_words_pid", f"echo $BASHPID > smoke/jwp & jp=$!; wait; [ \"$(cat smoke/jwp)\" = \"$jp\" ] && echo same {R}; unset jp", "same\n"),
     ("job_words_nested_sh_pid", f"sh -c 'echo $$' $(true) > smoke/jwp & jp=$!; wait; [ \"$(cat smoke/jwp)\" = \"$jp\" ] && echo same {R}; unset jp", "same\n"),
@@ -676,6 +680,28 @@ TESTS: List[Tuple[str, str, Union[None, str, Callable[[Optional[str]], bool]]]] 
     # SDL_image and SDL_mixer, by the two calls programs make: a PNG into a texture, a WAV into a chunk and played.
     ("sdl_image_load", f"pascal smoke/sdlimg.pas {R}; sleep 3", "texture loaded\n"),
     ("sdl_sound_load", f"pascal smoke/sdlsnd.pas {R}", "sound loaded\nplayed\n"),
+    # What a program has open goes with it, however it ends. SDL caught TERM and INT, so neither ended one with a window or a
+    # sound; and one that was killed at WaitKeyEvent left the app's main thread waiting for the key, so that the next window
+    # in any tab never came.
+    ("sdl_sound_term", f"endsby TERM smoke/sdlplay.pas {R}; pascal smoke/sdlsnd.pas {A}", "143\nsound loaded\nplayed\n"),
+    ("sdl_window_term", f"for s in TERM INT KILL; do endsby $s smoke/sdlwait.pas {A}; builtin GetMaxX {A}; done; pascal smoke/sdlopen.pas {A}; sleep 2",
+     "143\n0\n130\n0\n137\n0\nwidth 199\n"),
+    # Neither was a window closed that a program had left open, unless it was Pascal's: the terminal stayed behind it.
+    ("sdl_window_left", f"clike --no-cache smoke/sdlleft.clike {R}; builtin GetMaxX {A}; sleep 2", "left\n0\n"),
+    # Nor is another program's end, error, CloseGraph or ReadKey about this one's window and sound: any Pascal program's end closed both,
+    # any runtime error the window, and the keys came from the window.
+    ("sdl_neighbours", f"rm -f smoke/side.*; pascal smoke/sdlside.pas > smoke/side.out 2>&1 & waitfile smoke/side.out; pascal smoke/hello.pas > /dev/null; "
+                       f"pascal smoke/sdldiv.pas > /dev/null 2>&1; pascal smoke/sdlclose0.pas {R}; printf x | timeout 5 pascal smoke/sdlkeyin.pas {A}; "
+                       f"touch smoke/side.go; wait; cat smoke/side.out {A}; sleep 2", "closed none\ngot x\nup\nwindow 319 sound TRUE\n"),
+    # Graphics builtins run on the main thread, which has no terminal: what RenderCopy had to say was lost.
+    ("sdl_error_text", f"pascal smoke/sdlerror.pas 2>&1 | grep -c 'GLBegin accepts' {R}; pascal smoke/sdlcopy.pas {A} 2>&1; sleep 2",
+     "1\nRuntime error: Graphics not initialized before RenderCopy.\nwent on\n"),
+    # A shell gives each command a task, but the window is the shell's, or the subshell's.
+    ("sdl_shell_window", f"builtin InitGraph 200 100 s; builtin GetMaxX {R}; (builtin CloseGraph); builtin GetMaxX {A}; builtin CloseGraph; builtin GetMaxX {A}; "
+                         f"(builtin InitGraph 200 100 s; builtin GetMaxX {A}); builtin GetMaxX {A}; sh -c 'builtin InitGraph 200 100 s; builtin GetMaxX' {A}; builtin GetMaxX {A}; sleep 2",
+     "199\n199\n0\n199\n0\n199\n0\n"),
+    ("sdl_shell_sound", f"builtin InitSoundSystem; s=$(builtin LoadSound bounce_hf.wav); builtin PlaySound $s; builtin IsSoundPlaying {R}; (builtin QuitSoundSystem); "
+                        f"builtin PlaySound $s; builtin IsSoundPlaying {A}; builtin StopAllSounds; builtin IsSoundPlaying {A}; builtin QuitSoundSystem", "true\ntrue\nfalse\n"),
     # Aether's SDL demo, as ~/Examples has it: opens a window, draws, closes.
     ("sdl_aether_circles", f"aether --no-cache Examples/aether/sdl/circles.aether {R}; sleep 3",
      "Aether SDL demo: init + draw + present + close, clean.\n"),
@@ -1974,6 +2000,9 @@ TESTS: List[Tuple[str, str, Union[None, str, Callable[[Optional[str]], bool]]]] 
     # Near last: a second tab opens and closes, and the rows after it check this tab's /dev/tty.
     # The hook in the new tab's .exshrc runs smoke/tab.sh when there is one. That tab's exit ends its login.
     ("tab_login", f"printf 'who am i > \"$HOME/smoke/tab.who\"\\nuntil [ -e \"$HOME/smoke/tab.go\" ]; do sleep 0.1; done\\nexit\\n' > smoke/tab.sh; tabadd; waitfile smoke/tab.who; users | wc -w {R}; awk '{{print ($2 ~ /^pts\\/[1-9]/)}}' smoke/tab.who {A}; touch smoke/tab.go; waitusers 1; rm smoke/tab.sh; users | wc -w {A}", "2\n1\n1\n"),
+    # The window that a tab's shell has opened goes when the tab does.
+    ("tab_window", f"rm -f smoke/tab.win; printf '%s\\n' 'builtin InitGraph 200 100 tab' 'builtin GetMaxX > \"$HOME/smoke/tab.win\"' 'exit' > smoke/tab.sh; tabadd; waitfile smoke/tab.win; waitusers 1; "
+                   f"rm smoke/tab.sh; cat smoke/tab.win {R}; builtin GetMaxX {A}; sleep 2", "199\n0\n"),
     # A second tab names its home the same way, and its ssh finds the same ~/.ssh/config.
     ("tab_home_ssh", f"rm -f smoke/tab.hm smoke/tab.hd; mkdir -p ~/.ssh; [ -e ~/.ssh/config ] && mv ~/.ssh/config ~/.ssh/config.smoke-saved; printf 'Host smokehome.invalid\\n  Port 2299\\n' > ~/.ssh/config; printf '%s\\n' 'echo \"$HOME\" > \"$HOME/smoke/tab.hm\"' 'ssh -G smokehome.invalid 2>&1 | grep \"^port \" >> \"$HOME/smoke/tab.hm\"' 'touch \"$HOME/smoke/tab.hd\"' 'exit' > smoke/tab.sh; tabadd; waitfile smoke/tab.hd; cat smoke/tab.hm {R}; waitusers 1; rm -f smoke/tab.sh ~/.ssh/config; [ -e ~/.ssh/config.smoke-saved ] && mv ~/.ssh/config.smoke-saved ~/.ssh/config", "/home\nport 2299\n"),
     # Opening a tab emptied /tmp: each tab's start removed and remade it.
@@ -2116,6 +2145,16 @@ FIXTURES = {
     "raww.clike": 'void w() {\n    keypressed();\n}\nint main() {\n    int t = spawn w();\n    join t;\n    printf("joined\\n");\n    fflush();\n    delay(60000);\n    return 0;\n}\n',
     "sdlimg.pas": "program SdlImg;\nvar t: Integer;\nbegin\n  InitGraph(320, 240, 'smoke');\n  t := LoadImageToTexture('Examples/rea/sdl/terrain_explorer_0001.png');\n  CloseGraph;\n  if t >= 0 then writeln('texture loaded') else writeln('no texture ', t);\nend.\n",
     "sdlsnd.pas": "program SdlSnd;\nvar s: Integer;\nbegin\n  InitSoundSystem;\n  s := LoadSound('bounce_hf.wav');\n  if s >= 0 then writeln('sound loaded') else writeln('no sound ', s);\n  PlaySound(s);\n  Delay(400);\n  FreeSound(s);\n  QuitSoundSystem;\n  writeln('played');\nend.\n",
+    "sdlplay.pas": "program SdlPlay;\nvar s: Integer;\nbegin\n  InitSoundSystem;\n  s := LoadSound('bounce_hf.wav');\n  PlaySound(s);\n  writeln('up');\n  Flush(Output);\n  repeat PlaySound(s); Delay(200) until false;\nend.\n",
+    "sdlwait.pas": "program SdlWait;\nbegin\n  InitGraph(200, 100, 'smoke');\n  writeln('up');\n  Flush(Output);\n  WaitKeyEvent;\nend.\n",
+    "sdlopen.pas": "program SdlOpen;\nbegin\n  InitGraph(200, 100, 'smoke');\n  writeln('width ', GetMaxX);\n  CloseGraph;\nend.\n",
+    "sdlleft.clike": 'int main() {\n    initgraph(200, 100, "smoke");\n    printf("left\\n");\n    return 0;\n}\n',
+    "sdlside.pas": "program SdlSide;\nvar s: Integer;\nbegin\n  InitGraph(320, 240, 'smoke');\n  InitSoundSystem;\n  s := LoadSound('bounce_hf.wav');\n  writeln('up');\n  Flush(Output);\n"
+                   "  repeat Delay(50) until FileExists('smoke/side.go');\n  PlaySound(s);\n  writeln('window ', GetMaxX, ' sound ', IsSoundPlaying);\nend.\n",
+    "sdldiv.pas": "program SdlDiv;\nvar a, b: Integer;\nbegin\n  b := 0;\n  a := 1 div b;\n  writeln(a);\nend.\n",
+    "sdlclose0.pas": "program SdlClose0;\nbegin\n  CloseGraph;\n  writeln('closed none');\nend.\n",
+    "sdlkeyin.pas": "program SdlKeyIn;\nuses crt;\nvar c: Char;\nbegin\n  c := ReadKey;\n  writeln('got ', c);\nend.\n",
+    "sdlcopy.pas": "program SdlCopy;\nbegin\n  RenderCopy(3);\n  writeln('went on');\nend.\n",
     "sdlclose.pas": "program SdlClose;\nbegin\n  InitGraph(320, 240, 'smoke');\n  CloseGraph;\n  writeln('closed');\nend.\n",
     "sdlerror.pas": "program SdlError;\nbegin\n  InitGraph(320, 240, 'smoke');\n  GLBegin('no_such_primitive');\nend.\n",
     "glprims.pas": "program GlPrims;\nbegin\n  InitGraph(320, 240, 'smoke');\n  GLBegin('quad_strip');\n  GLEnd;\n  GLBegin('polygon');\n  GLEnd;\n  CloseGraph;\n  writeln('drawn');\nend.\n",
@@ -2402,6 +2441,8 @@ SETUP = [
     # A tab's login is its own thread's work: wait for it, and a tab that never comes shows in the result.
     'waitusers() { i=0; while [ "$(users | wc -w)" -ne "$1" ] && [ $i -lt 150 ]; do sleep 0.1; i=$((i+1)); done; }',
     'waitfile() { i=0; while [ ! -s "$1" ] && [ $i -lt 150 ]; do sleep 0.1; i=$((i+1)); done; }',
+    # How a program ends that gets a signal once it has said that it is up.
+    'endsby() { rm -f smoke/up; pascal "$2" > smoke/up 2>&1 & p=$!; waitfile smoke/up; sleep 0.5; kill -s "$1" $p; sleep 1; kill -9 $p 2> /dev/null; wait $p; echo $?; }',
     # The same imported names in two directories and the start directory, for the im_ tests.
     "imfiles() { rm -rf smoke/i1 smoke/i2 plib; rm -f imx.* inc.h same.*; for t in 1 2 H; do if [ $t = H ]; then d=.; else d=smoke/i$t; mkdir -p $d; fi; mkdir -p $d/plib; printf \"str who() { return \\\"clike $t\\\"; }\\n\" > $d/imx.clike; printf \"str whoinc() { return \\\"include $t\\\"; }\\n\" > $d/inc.h; printf \"module Imx { export str who() { return \\\"rea $t\\\"; } }\\n\" > $d/imx.rea; printf \"mod Imx { export fn who() -> Text { ret \\\"aether $t\\\"; } }\\n\" > $d/imx.aether; printf \"unit imxu;\\ninterface\\nprocedure who;\\nimplementation\\nprocedure who;\\nbegin\\n  writeln('pascal $t');\\nend;\\nend.\\n\" > $d/plib/imxu.pl; printf \"int main() { printf(\\\"program $t\\\\\\\\n\\\"); return 0; }\\n\" > $d/same.clike; printf 'echo script %s\\n' $t > $d/same.sh; done; cp smoke/inc.clike smoke/i1/inc.clike; }",
 ]

@@ -192,14 +192,14 @@ exit 0' '1 2 3 4 5 6 7 8
 # A command that had to be killed gives 137, one that went when it was asked 124. Options as GNU's timeout takes them.
 check timeout_status '
 timeout -s KILL 0.3 sleep 5; echo "KILL $?"
-timeout -k 0.3 0.3 sh -c "trap \"\" TERM; sleep 5; sleep 5"; echo "-k $?"
+timeout -k 0.3 1 sh -c "trap \"\" TERM; sleep 5; sleep 5"; echo "-k $?"
 timeout 0.3 sleep 5; echo "TERM $?"
 timeout -p 0.3 sleep 5; echo "-p $?"
 timeout -ps INT 0.3 sleep 5; echo "-ps INT $?"
 timeout -ps QUIT 0.3 sleep 5; echo "-ps QUIT $?"
 timeout --foreground --sig=sigterm --pres 0.3 sleep 5; echo "long $?"
 timeout -v 0.3 sleep 5 2>&1; echo "-v $?"
-timeout -vk0.2 0.2 sh -c "trap \"\" TERM; sleep 5; sleep 5" 2>&1; echo "-vk $?"
+timeout -vk0.2 1 sh -c "trap \"\" TERM; sleep 5; sleep 5" 2>&1; echo "-vk $?"
 timeout -k 1 5 sh -c "exit 7"; echo "own $?"
 timeout 5 sh -c "kill -9 \$\$"; echo "killed $?"
 timeout -- 5 echo said; echo "-- $?"

@@ -173,7 +173,10 @@ def counts(text):
 
 
 def counting(name, work, main, status, out, redirect="", **more):
-    return wait(name, "pascal", PASCAL % ("", work, main), status, out, redirect=redirect, files={"late": LATE}, late=counts, **more)
+    text = PASCAL % ("", work, main)
+    told = "while not FileExists('ready')"  # Here the end waits for more lines than the reader has to get, and any pipe holds.
+    assert told in text
+    return wait(name, "pascal", text.replace(told, "while i < 600"), status, out, redirect=redirect, files={"late": LATE}, late=counts, **more)
 
 
 COUNT = "for i := 1 to 100000000 do writeln("

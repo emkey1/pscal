@@ -58,6 +58,13 @@ jobs:
         run: |
           xvfb-run -s "-screen 0 1024x768x24" timeout 60s build/bin/clike components/clike/examples/sdl/smoke
 
+      - name: End programs that draw or sound by a signal
+        if: ${{ !cancelled() }}
+        env:
+          SDL_VIDEODRIVER: x11
+          SDL_AUDIODRIVER: dummy
+        run: xvfb-run -s "-screen 0 1024x768x24" Tests/run_sdl_signal_test.sh build/bin/pascal
+
       # Every other job builds without SDL and leaves out the tests that draw.
       - name: Run the suites of Pascal and CLike
         if: ${{ !cancelled() }}

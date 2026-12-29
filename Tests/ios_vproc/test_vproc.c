@@ -2757,6 +2757,127 @@ static void assert_children_pass_to_parent(void) {
     vprocDestroy(waiter);
 }
 
+/* A `trap ''` in an eval is the shell's, and what is started there finds that signal ignored. It found what was ignored
+ * when the eval began. And `trap '' CHLD` costs the shell none of its children's statuses. */
+static void assert_what_a_shell_ignores_is_handed_on(void) {
+    VProc *shell = vprocCreate(NULL);
+    assert(shell);
+    int shell_pid = vprocPid(shell);
+    vprocActivate(shell);
+    VProc *eval = vprocCreate(NULL);
+    assert(eval);
+    int eval_pid = vprocPid(eval);
+    vprocSetParent(eval_pid, shell_pid);
+    vprocSetNotAProcess(eval_pid);
+    vprocActivate(eval);
+
+    struct sigaction action;
+    memset(&action, 0, sizeof(action));
+    sigemptyset(&action.sa_mask);
+    int status = 0;
+    VProc *programs[2] = {NULL, NULL};
+    for (int i = 0; i < 2; ++i) {
+        const bool ignored = i == 0;
+        action.sa_handler = ignored ? SIG_IGN : SIG_DFL;
+        assert(vprocSigaction(shell_pid, SIGHUP, &action, NULL) == 0);
+        assert((ignored ? vprocIgnoreForOthers(shell_pid, 1 << SIGCHLD) : vprocSigaction(shell_pid, SIGCHLD, &action, NULL)) == 0);
+        programs[i] = vprocCreate(NULL);
+        assert(programs[i]);
+        int pid = vprocPid(programs[i]);
+        vprocSetParent(pid, eval_pid);
+        assert(vprocHandsOnIgnored(pid, SIGHUP) == ignored);
+        assert(vprocHandsOnIgnored(pid, SIGCHLD) == ignored);
+        assert(!vprocHandsOnIgnored(pid, SIGTERM));
+        vprocMarkExit(programs[i], 7);
+        assert(vprocWaitPidShim(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 7);
+    }
+    vprocDeactivate();
+    vprocMarkExit(eval, 0);
+    assert(vprocWaitPidShim(eval_pid, &status, 0) == eval_pid);
+    vprocDeactivate();
+
+    vprocMarkExit(shell, 0);
+    assert(vprocWaitPidShim(shell_pid, &status, 0) == shell_pid);
+    vprocDestroy(programs[1]);
+    vprocDestroy(programs[0]);
+    vprocDestroy(eval);
+    vprocDestroy(shell);
+}
+
+/* `eval`, `.` and a builtin are the shell at work, in a stage of their own: `wait` there finds the jobs that the shell
+ * started, and those of a file that sources the one that waits. It found none, and the job went on alone. */
+static void assert_the_shells_own_stages_wait_for_its_children(void) {
+    VProc *shell = vprocCreate(NULL);
+    VProc *file = vprocCreate(NULL);  /* a sourced file, */
+    VProc *inner = vprocCreate(NULL); /* and an eval in it */
+    VProc *tool = vprocCreate(NULL);
+    VProc *job = vprocCreate(NULL);
+    VProc *files_job = vprocCreate(NULL);
+    assert(shell && file && inner && tool && job && files_job);
+    int shell_pid = vprocPid(shell), file_pid = vprocPid(file), inner_pid = vprocPid(inner), tool_pid = vprocPid(tool);
+    int job_pid = vprocPid(job), files_job_pid = vprocPid(files_job);
+    vprocSetParent(file_pid, shell_pid);
+    vprocSetNotAProcess(file_pid);
+    vprocSetParent(inner_pid, file_pid);
+    vprocSetNotAProcess(inner_pid);
+    vprocSetParent(tool_pid, inner_pid);
+    vprocSetParent(job_pid, shell_pid);
+    vprocSetParent(files_job_pid, file_pid);
+
+    int status = 0;
+    vprocActivate(tool); /* a program of its own: neither job is its child */
+    errno = 0;
+    assert(vprocWaitPidShim(job_pid, &status, WNOHANG) == -1 && errno == ECHILD);
+    assert(vprocWaitPidShim(files_job_pid, &status, WNOHANG) == -1 && errno == ECHILD);
+    assert(vprocWaitPidShim(-1, &status, WNOHANG) == -1 && errno == ECHILD);
+    vprocDeactivate();
+
+    vprocActivate(inner);
+    assert(vprocWaitPidShim(job_pid, &status, WNOHANG) == 0);
+    assert(vprocWaitPidShim(files_job_pid, &status, WNOHANG) == 0);
+    vprocMarkExit(job, 4);
+    assert(vprocSigchldPending(shell_pid)); /* the shell is told, until somebody has waited */
+    assert(vprocWaitPidShim(job_pid, &status, 0) == job_pid && WIFEXITED(status) && WEXITSTATUS(status) == 4);
+    assert(!vprocSigchldPending(shell_pid));
+    vprocMarkExit(files_job, 5);
+    assert(vprocSigchldPending(shell_pid) && !vprocSigchldPending(file_pid));
+    assert(vprocWaitPidShim(-1, &status, 0) == files_job_pid && WIFEXITED(status) && WEXITSTATUS(status) == 5);
+    assert(!vprocSigchldPending(shell_pid));
+    vprocMarkExit(tool, 6);
+    assert(vprocWaitPidShim(-1, &status, 0) == tool_pid && WIFEXITED(status) && WEXITSTATUS(status) == 6);
+    /* It doesn't wait for itself, nor for the file that it is in. */
+    errno = 0;
+    assert(vprocWaitPidShim(-1, &status, WNOHANG) == -1 && errno == ECHILD);
+    vprocDeactivate();
+
+    /* The end of what the file starts is told to the shell, whose trap it is. */
+    VProc *second = vprocCreate(NULL);
+    assert(second);
+    int second_pid = vprocPid(second);
+    vprocSetParent(second_pid, file_pid);
+    vprocSetSigchldBlocked(shell_pid, true);
+    vprocMarkExit(second, 0);
+    assert(vprocSigchldPending(shell_pid) && !vprocSigchldPending(file_pid));
+    vprocSetSigchldBlocked(shell_pid, false);
+    vprocClearSigchldPending(shell_pid);
+
+    vprocActivate(shell);
+    vprocMarkExit(inner, 0);
+    vprocPassChildrenToParent(file_pid);
+    vprocMarkExit(file, 0);
+    assert(vprocWaitPidShim(second_pid, &status, 0) == second_pid);
+    assert(vprocWaitPidShim(inner_pid, &status, 0) == inner_pid);
+    assert(vprocWaitPidShim(file_pid, &status, 0) == file_pid);
+    vprocDeactivate();
+
+    vprocMarkExit(shell, 0);
+    assert(vprocWaitPidShim(shell_pid, &status, 0) == shell_pid);
+    VProc *all[] = {second, files_job, job, tool, inner, file, shell};
+    for (size_t i = 0; i < sizeof(all) / sizeof(all[0]); ++i) {
+        vprocDestroy(all[i]);
+    }
+}
+
 /* A caller sizes its buffer with one call and fills it with the next, and a task can start in
  * between. It loops over what the second call returns, so that must be what the buffer holds. */
 static void assert_snapshot_fits_its_buffer(void) {
@@ -10015,6 +10136,10 @@ int main(void) {
     assert_children_reparent_to_shell();
     fprintf(stderr, "TEST children_pass_to_parent\n");
     assert_children_pass_to_parent();
+    fprintf(stderr, "TEST the_shells_own_stages_wait_for_its_children\n");
+    assert_the_shells_own_stages_wait_for_its_children();
+    fprintf(stderr, "TEST what_a_shell_ignores_is_handed_on\n");
+    assert_what_a_shell_ignores_is_handed_on();
     fprintf(stderr, "TEST sigchld_pending_snapshot\n");
     assert_sigchld_pending_snapshot();
     fprintf(stderr, "TEST sigchld_pending_api\n");
