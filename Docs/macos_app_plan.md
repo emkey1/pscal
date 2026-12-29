@@ -372,9 +372,10 @@ can offer to copy one into the other.
 ## 7. Tests
 
 - **`ios/MacTests/run.sh`** (exists): works a Debug build of the running app from
-  scripts, one per `cases/*.txt`, in a folder of its own. The app sends itself real key events, reads its
-  own screen and takes pictures of its own windows (`MacSelfTest.swift`), so it
-  needs no permissions, but it does need a login session with a display.
+  scripts, one per `cases/*.txt`, in a folder and with settings of its own. The app sends itself real
+  key events, reads its own screen and takes pictures of its own windows (`MacSelfTest.swift`), so it
+  needs no permissions, but it does need a login session with a display. That may be locked; the
+  script wakes it, as clicks miss while it sleeps.
 - **`app_smoke_test.py --platform mac`** (exists): the iOS list, run in the Mac app. It
   starts the app with `open -g -n` in a folder made for the run (`PSCAL_MAC_FOLDER`), so
   a user's own home is left alone, and stops only the copy it started. `dev_location` is

@@ -4,13 +4,13 @@
 #   ios/MacTests/run.sh [--app PSCAL.app] [--work DIR] [--sandbox] [case...]
 #
 # Each case is a cases/*.txt, run in a fresh launch behind whatever is on the screen. It needs a
-# login session with a display, and no permissions. The app's folder is DIR/folder, so the
-# user's own is left alone, with a directory `mactest` in its home made again for each case.
+# login session with a display, which may be locked, and no permissions. The app is a copy with a
+# name of its own, and so with its own settings, none when a case begins. Its folder is DIR/folder,
+# with a directory `mactest` in its home made again for each case. The user's own are left alone.
 # What a case leaves (log, pictures, the screen's text) is in DIR. Exit status: 0 all passed.
 #
-# --sandbox is for a build with PSCAL_MAC_HOST_SHELL=NO, the App Store's. It is run as a copy with
-# a name of its own, so not in the user's container, and is let into DIR and nowhere else besides
-# what the App Store build may do.
+# --sandbox is for a build with PSCAL_MAC_HOST_SHELL=NO, the App Store's. Its copy is let into DIR
+# and nowhere else besides what the App Store build may do, and keeps its settings between cases.
 set -u
 # The cases go in this order everywhere: mount_restart needs what mount left.
 export LC_COLLATE=C
@@ -19,13 +19,14 @@ here="$(cd "$(dirname "$0")" && pwd)"
 app="${here}/../../build/DerivedData-mac/Build/Products/Debug/PSCAL.app"
 work=""
 sandbox=""
+settings=""
 cases=()
 while [ $# -gt 0 ]; do
     case "$1" in
         --app) app="$2"; shift 2 ;;
         --work) work="$2"; shift 2 ;;
         --sandbox) sandbox=1; shift ;;
-        -*) sed -n '2,14p' "$0"; exit 2 ;;
+        -*) sed -n '2,13p' "$0"; exit 2 ;;
         *) cases+=("$1"); shift ;;
     esac
 done
@@ -55,14 +56,32 @@ if [ -n "${sandbox}" ]; then
     # Not with the hardened runtime: signed by nobody, it won't load a Debug build's own library.
     codesign -f -s - --entitlements "${work}/sandboxed/rights" "${copy}" || exit 2
     app="${copy}"
+else
+    # Settings go by the app's name.
+    settings=com.pscal.PSCAL.mactest
+    copy="${work}/app/PSCAL.app"
+    rm -rf "${work}/app" && mkdir -p "${work}/app" && cp -R "${app}" "${copy}" || exit 2
+    /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier ${settings}" "${copy}/Contents/Info.plist" || exit 2
+    codesign -f -s - "${copy}" 2>/dev/null || { echo "can't sign ${copy}" >&2; exit 2; }
+    app="${copy}"
 fi
 folder="${work}/folder"
 mkdir -p "${folder}"
 home="${folder}/Documents/home"
 
+# Wakes the display, and keeps it on until this ends. While it sleeps, macOS leaves a new window at the 90%
+# it opens from, and clicks land beside what they are meant for.
+caffeinate -d -u -w $$ &
+
 failed=0
 sshd=""
-trap '[ -n "${sshd}" ] && kill "${sshd}" 2>/dev/null' EXIT
+finish() {
+    [ -n "${sshd}" ] && kill "${sshd}" 2>/dev/null
+    [ -n "${settings}" ] || return
+    defaults delete "${settings}" 2>/dev/null
+    rm -rf "${work:?}/app"
+}
+trap finish EXIT
 for name in "${cases[@]}"; do
     dir="${work}/${name}"
     rm -rf "${dir}" && mkdir -p "${dir}"
@@ -71,6 +90,8 @@ for name in "${cases[@]}"; do
     mkdir -p "${work}/outside" && rm -rf "${work}/outside" && mkdir -p "${work}/outside/folder/sub"
     echo from-the-mac > "${work}/outside/folder/hello.txt"
     echo secret > "${work}/outside/secret.txt"
+    # A window opens as large as the last one was.
+    [ -n "${settings}" ] && defaults delete "${settings}" 2>/dev/null
     # MotePad's drafts, which an app that was stopped leaves for the next.
     rm -rf "${folder:?}/Library/Application Support"
     mkdir -p "${home}/mactest"
