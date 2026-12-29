@@ -147,6 +147,8 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
             self.reply(200, (WEB_STATE["home"] / "cert.pem").read_bytes())
         elif path == "/pin":
             self.reply(200, WEB_STATE["pin"])
+        elif path == "/echo":
+            self.reply(200, query.encode())
         elif path == "/long":
             if "gzip" in self.headers.get("Accept-Encoding", ""):
                 self.reply(200, gzip.compress(WEB_LONG), encoding="gzip")
@@ -1991,6 +1993,11 @@ TESTS: List[Tuple[str, str, Union[None, str, Callable[[Optional[str]], bool]]]] 
     ("net_http_file", f"rm -f smoke/nl.txt; curl -s -o smoke/nl.txt {WEB}/long; echo \"rc=$?\" {R}; wc -c < smoke/nl.txt {A}; tail -1 smoke/nl.txt {A}", f"rc=0\n{len(WEB_LONG)}\nline 003999 of the long reply\n"),
     ("net_http_gzip", f"curl -s --compressed {WEB}/long | cmp - smoke/nl.txt; echo \"rc=$?\" {R}", "rc=0\n"),
     ("net_http_post", f"curl -s -d 'a=1&b=2' {WEB}/echo {R}; echo {A}", "a=1&b=2\n"),
+    # A search with --data-urlencode ended the app: it took any --data-something for -d, without its value.
+    ("net_http_urlencode", f"curl -sG --data-urlencode 'q=a b&c' --data-urlencode '=100%' --data-urlencode plain {WEB}/echo {R}; echo {A}; "
+                           f"curl -s -d a=1 --data-urlencode name@smoke/d.txt {WEB}/echo {A}; echo {A}; "
+                           f"curl -s --data-nothing x {WEB}/echo > /dev/null 2>&1; echo \"rc=$?\" {A}",
+     "q=a+b%26c&100%25&plain\na=1&name=b%0Aa%0Ac%0A\nrc=2\n"),
     ("net_http_refused", f"curl -s --connect-timeout 5 http://127.0.0.1:1/ > /dev/null 2>&1; echo \"rc=$?\" {R}", "rc=7\n"),
     # The certificate is this run's own and nothing trusts it: curl refuses it, and -k is the way past.
     # The certificate is this run's own, so a pass with it and a refusal without it are both the check at work.
