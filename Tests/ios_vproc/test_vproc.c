@@ -1,6 +1,7 @@
 #include <assert.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <ftw.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
@@ -9222,6 +9223,13 @@ static void assert_destroy_leaves_replaced_stdio_number_alone(void) {
     }
 }
 
+/* What a test has made under /tmp goes with it. */
+static int removeEntry(const char *path, const struct stat *st, int type, struct FTW *at) {
+    (void)st;
+    (void)at;
+    return type == FTW_DP ? (rmdir)(path) : (unlink)(path);
+}
+
 /* The links in /dev and /proc lead to this vproc's slots, past anything the host's descriptors
  * hold, and opening one acts as on Linux: a file is opened again, and nothing lands under the root. */
 static void assert_named_descriptors_act_as_on_linux(void) {
@@ -9405,6 +9413,7 @@ static void assert_named_descriptors_act_as_on_linux(void) {
     vprocDeactivate();
     vprocDestroy(vp);
     setenv("PATH_TRUNCATE", "/tmp", 1);
+    assert(nftw(root, removeEntry, 16, FTW_DEPTH | FTW_PHYS) == 0);
 }
 
 static void *inproc_pipe_read_thread(void *arg) {

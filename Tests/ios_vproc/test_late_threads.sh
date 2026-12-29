@@ -99,6 +99,20 @@ exit 0' '143 timeout ssh -G localhost
 143 vi f &
 one'
 
+# A signal for timeout may come when its command runs, and timeout has only just started it. That ended timeout, which took
+# the command along, whatever that had made of the signal.
+start signalled_as_its_command_began HELD_THREADS_CREATE=timeout:700 '
+for n in 1 2; do
+    : > up
+    timeout 9 sh -c "trap \"echo cleaned; exit 3\" TERM; echo > up; i=0; while [ \$i -lt 60 ]; do sleep 0.05; i=\$((i + 1)); done" &
+    until [ -s up ]; do sleep 0.02; done
+    kill $!; wait $!; echo "status $?"
+done
+exit 0' 'cleaned
+status 3
+cleaned
+status 3'
+
 # The threads of a tool end with it, and here all in the time that the kill takes to reach the next.
 start ends_as_it_is_killed HELD_THREADS_CANCEL=20 '
 mkfifo p

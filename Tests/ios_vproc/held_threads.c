@@ -3,6 +3,7 @@
  * does the same, so a race between two threads that a quick one never shows comes up within a few rounds. More of it
  * by the environment:
  *   HELD_THREADS_LOCKS=TOOL:N  the threads of that tool are also held where they go to take a lock, one time in N
+ *   HELD_THREADS_CREATE=TOOL:MS  a thread of that tool that has started another goes on so many milliseconds later
  *   HELD_THREADS_START=MS      every thread begins so many milliseconds late
  *   HELD_THREADS_BEGIN=N:MS    each of the first N locks that a thread takes comes so many milliseconds late, which
  *                              draws out all that it does while it begins
@@ -42,6 +43,8 @@ int main(int argc, char **argv) {
 
 #else
 
+static char creates_of[32];
+static uint32_t creates_ms;
 static uint32_t start_ms;
 static uint32_t begin_locks;
 static uint32_t begin_ms;
@@ -63,6 +66,13 @@ static void hold(uint32_t one_in) {
     if (arc4random_uniform(one_in) == 0) {
         holdFor(2 + arc4random_uniform(24));
     }
+}
+
+/* A thread has the name of its tool. */
+static bool threadIsOf(const char *tool) {
+    char name[64] = "";
+    return tool[0] != '\0' && pthread_getname_np(pthread_self(), name, sizeof(name)) == 0 &&
+           strncmp(name, tool, strlen(tool)) == 0;
 }
 
 /* ---- threads that have ended ---- */
@@ -244,6 +254,9 @@ static int heldCreate(pthread_t *thread, const pthread_attr_t *attr, void *(*rou
     }
     knownBegins(*thread, state == PTHREAD_CREATE_DETACHED);
     thread_resume(pthread_mach_thread_np(*thread));
+    if (threadIsOf(creates_of)) {
+        holdFor(creates_ms);
+    }
     hold(6);
     return 0;
 }
@@ -261,9 +274,7 @@ static int heldLock(pthread_mutex_t *lock) {
         begin_locks_left--;
         holdFor(begin_ms);
     }
-    char name[64] = "";
-    if (locks_one_in != 0 && pthread_getname_np(pthread_self(), name, sizeof(name)) == 0 &&
-        strncmp(name, locks_of, strlen(locks_of)) == 0) {
+    if (locks_one_in != 0 && threadIsOf(locks_of)) {
         hold(locks_one_in);
     }
     return pthread_mutex_lock(lock);
@@ -310,6 +321,10 @@ __attribute__((constructor)) static void loaded(void) {
     const char *locks = getenv("HELD_THREADS_LOCKS");
     if (locks) {
         sscanf(locks, "%31[^:]:%u", locks_of, &locks_one_in);
+    }
+    const char *creates = getenv("HELD_THREADS_CREATE");
+    if (creates) {
+        sscanf(creates, "%31[^:]:%u", creates_of, &creates_ms);
     }
     const char *ms = getenv("HELD_THREADS_START");
     start_ms = ms ? (uint32_t)atoi(ms) : 0;

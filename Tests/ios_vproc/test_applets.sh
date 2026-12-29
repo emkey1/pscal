@@ -196,6 +196,7 @@ timeout -k 0.3 0.3 sh -c "trap \"\" TERM; sleep 5; sleep 5"; echo "-k $?"
 timeout 0.3 sleep 5; echo "TERM $?"
 timeout -p 0.3 sleep 5; echo "-p $?"
 timeout -ps INT 0.3 sleep 5; echo "-ps INT $?"
+timeout -ps QUIT 0.3 sleep 5; echo "-ps QUIT $?"
 timeout --foreground --sig=sigterm --pres 0.3 sleep 5; echo "long $?"
 timeout -v 0.3 sleep 5 2>&1; echo "-v $?"
 timeout -vk0.2 0.2 sh -c "trap \"\" TERM; sleep 5; sleep 5" 2>&1; echo "-vk $?"
@@ -211,6 +212,7 @@ exit 0' "KILL 137
 TERM 124
 -p 143
 -ps INT 130
+-ps QUIT 131
 long 143
 timeout: sending signal TERM to command 'sleep'
 -v 124
@@ -228,6 +230,19 @@ timeout: unknown option '--verbose=1'
 timeout: option '-s' needs a value
 -s 125
 missing 127"
+
+# What a script starts with & ignores INT. The time limit counts all the same, and what else is ignored stays so.
+check timeout_where_a_signal_is_ignored '
+(trap "" TERM; timeout 0.3 sleep 5); echo "TERM $?"
+timeout -ps INT 0.3 sleep 5 & wait $!; echo "INT $?"
+(trap "" USR1; timeout -ps USR1 0.3 sleep 5); echo "USR1 $(($? - 128 - $(kill -l USR1)))"
+(trap "" HUP; timeout 5 sh -c "kill -HUP \$\$; exit 7"); echo "HUP $?"
+(trap "" TERM; timeout 5 true; sh -c "kill \$\$; exit 8"); echo "after it $?"
+exit 0' 'TERM 124
+INT 130
+USR1 0
+HUP 7
+after it 8'
 
 # A stopped command takes the signal once it goes on, so timeout lets it. A shell that a tool had started went on in spite
 # of the stop: only the first shell of a thread looked at its task.

@@ -7,6 +7,7 @@
 #include <stdarg.h>
 #include <dirent.h>
 #include <fcntl.h>
+#include <ftw.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <limits.h>
@@ -484,6 +485,13 @@ static void testVisiblePathStripsContainerPrefix(void) {
     assert(strcmp(visible, "/home/project/note.txt") == 0);
 }
 
+/* What a test has made under /tmp goes with it. */
+static int removeEntry(const char *path, const struct stat *st, int type, struct FTW *at) {
+    (void)st;
+    (void)at;
+    return type == FTW_DP ? (rmdir)(path) : (unlink)(path);
+}
+
 int main(void) {
     fprintf(stderr, "TEST nextvi bracketed paste markers are filtered/stateful\n");
     testBracketedPasteMarkersAreFilteredAndStateTracked();
@@ -505,6 +513,9 @@ int main(void) {
 
     free(gAllocatedIbuf);
     gAllocatedIbuf = NULL;
+    if (gHostRoot[0] != '\0') {
+        assert(nftw(gHostRoot, removeEntry, 16, FTW_DEPTH | FTW_PHYS) == 0);
+    }
     fprintf(stderr, "PASS nextvi iOS regression tests (paste + path virtualization)\n");
     return 0;
 }
