@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <ftw.h>
@@ -3929,12 +3930,12 @@ typedef struct {
     volatile int done;
 } vproc_task_thread_ctx;
 
-static volatile sig_atomic_t g_noted_task = 0;
+static pthread_t g_handler_thread;
 
-static void noting_handler(int signo) {
+static void thread_noting_handler(int signo) {
+    (void)signo;
     g_handler_hits++;
-    g_noted_task = vprocHandlerTaskPid();
-    vprocNoteCaughtSignal(vprocHandlerTaskPid(), signo);
+    g_handler_thread = pthread_self();
 }
 
 static void task_ctx_await(vproc_task_thread_ctx *ctx, int step) {
@@ -3956,8 +3957,10 @@ static void *vproc_task_thread(void *arg) {
     ctx->pid = vprocPid(vp);
     vprocSetUnwindsItself(ctx->pid, ctx->unwinds_itself);
     struct sigaction sa = {0};
-    sa.sa_handler = noting_handler;
+    sa.sa_handler = thread_noting_handler;
     assert(vprocSigaction(ctx->pid, SIGUSR1, &sa, NULL) == 0);
+    sa.sa_handler = vprocNoteSignal; /* the shell's */
+    assert(vprocSigaction(ctx->pid, SIGUSR2, &sa, NULL) == 0);
     VProc *stage = NULL;
     if (ctx->with_stage) {
         stage = vprocCreate(NULL);
@@ -3971,9 +3974,9 @@ static void *vproc_task_thread(void *arg) {
     ctx->delivered_fatal = vprocDeliverTaskSignals(ctx->pid);
     ctx->hits_after_delivery = g_handler_hits;
     ctx->caught = vprocCaughtSignals(ctx->pid);
-    if (ctx->caught & (1u << SIGUSR1)) {
-        assert(vprocTakeCaughtSignal(ctx->pid, SIGUSR1));
-        assert(!vprocTakeCaughtSignal(ctx->pid, SIGUSR1));
+    if (ctx->caught & (1u << SIGUSR2)) {
+        assert(vprocTakeCaughtSignal(ctx->pid, SIGUSR2));
+        assert(!vprocTakeCaughtSignal(ctx->pid, SIGUSR2));
     }
     if (stage) {
         vprocUnregisterThread(stage, pthread_self());
@@ -3987,20 +3990,22 @@ static void *vproc_task_thread(void *arg) {
  * thread does not run it here. The task's own thread runs it and finds the note, on that task. */
 static void assert_handler_waits_for_its_task(void) {
     g_handler_hits = 0;
-    g_noted_task = 0;
     vproc_task_thread_ctx ctx = {0};
     pthread_t tid;
     assert(pthread_create(&tid, NULL, vproc_task_thread, &ctx) == 0);
     task_ctx_await(&ctx, 1);
 
     assert(vprocKillShim(ctx.pid, SIGUSR1) == 0);
+    assert(vprocKillShim(ctx.pid, SIGUSR2) == 0);
     assert(g_handler_hits == 0);
     VProc *child = vprocCreate(NULL);
     assert(child);
     vprocSetParent(vprocPid(child), ctx.pid);
     vprocMarkExit(child, 0);
     assert(g_handler_hits == 0);
-    assert(vprocCaughtSignals(ctx.pid) == 0);
+    sigset_t waiting;
+    assert(vprocSigpending(ctx.pid, &waiting) == 0);
+    assert(sigismember(&waiting, SIGUSR1) && sigismember(&waiting, SIGUSR2));
     vprocDestroy(child);
 
     task_ctx_advance(&ctx, 2);
@@ -4008,9 +4013,9 @@ static void assert_handler_waits_for_its_task(void) {
         usleep(1000);
     }
     assert(ctx.hits_after_delivery == 1);
-    assert(g_noted_task == ctx.pid);
+    assert(pthread_equal(g_handler_thread, tid));
     assert(ctx.delivered_fatal == 0);
-    assert(ctx.caught & (1u << SIGUSR1));
+    assert(ctx.caught == (1u << SIGUSR2));
     /* The note can be read only by the task's thread. */
     assert(vprocCaughtSignals(ctx.pid) == 0);
     task_ctx_advance(&ctx, 3);
@@ -4018,6 +4023,129 @@ static void assert_handler_waits_for_its_task(void) {
     vprocMarkExit(ctx.vp, 0);
     vprocDiscard(ctx.pid);
     vprocDestroy(ctx.vp);
+}
+
+static void wait_until(volatile int *what) {
+    for (int i = 0; i < 10000 && !__atomic_load_n(what, __ATOMIC_ACQUIRE); ++i) {
+        usleep(1000);
+    }
+    assert(__atomic_load_n(what, __ATOMIC_ACQUIRE));
+}
+
+static volatile int g_task_is_up, g_first_is_sent, g_first_runs, g_first_may_end, g_second_ran;
+
+static void slow_handler(int signo) {
+    (void)signo;
+    if (!__atomic_exchange_n(&g_first_runs, 1, __ATOMIC_ACQ_REL)) {
+        wait_until(&g_first_may_end);
+    } else {
+        __atomic_store_n(&g_second_ran, 1, __ATOMIC_RELEASE);
+    }
+}
+
+static void *slow_handler_task(void *arg) {
+    VProc *vp = (VProc *)arg;
+    const int pid = vprocPid(vp);
+    vprocRegisterThread(vp, pthread_self());
+    struct sigaction sa = {0};
+    sa.sa_handler = slow_handler;
+    assert(vprocSigaction(pid, SIGUSR1, &sa, NULL) == 0);
+    __atomic_store_n(&g_task_is_up, 1, __ATOMIC_RELEASE);
+    wait_until(&g_first_is_sent);
+    (void)vprocDeliverTaskSignals(pid);
+    (void)vprocDeliverTaskSignals(pid);
+    vprocUnregisterThread(vp, pthread_self());
+    return NULL;
+}
+
+/* A signal that comes while its handler runs is another one: the handler runs again when it has returned. */
+static void assert_signal_during_its_handler_is_the_next(void) {
+    VProc *vp = vprocCreate(NULL);
+    assert(vp);
+    pthread_t tid;
+    assert(pthread_create(&tid, NULL, slow_handler_task, vp) == 0);
+    wait_until(&g_task_is_up);
+    assert(vprocKillShim(vprocPid(vp), SIGUSR1) == 0);
+    __atomic_store_n(&g_first_is_sent, 1, __ATOMIC_RELEASE);
+    wait_until(&g_first_runs);
+    assert(vprocKillShim(vprocPid(vp), SIGUSR1) == 0);
+    assert(!g_second_ran);
+    __atomic_store_n(&g_first_may_end, 1, __ATOMIC_RELEASE);
+    assert(pthread_join(tid, NULL) == 0);
+    assert(g_second_ran);
+    vprocMarkExit(vp, 0);
+    vprocDiscard(vprocPid(vp));
+    vprocDestroy(vp);
+}
+
+/* What this program's vproc.c calls. A thread that has been joined is gone, and its pthread_t may be another's. */
+static pthread_t g_member_thread;
+static volatile int g_member_listed, g_member_may_end, g_member_gone;
+static int g_cancels_of_the_gone;
+
+int pthread_cancel(pthread_t thread) {
+    if (g_member_gone && pthread_equal(thread, g_member_thread)) {
+        g_cancels_of_the_gone++;
+        return ESRCH;
+    }
+    int (*host_cancel)(pthread_t) = (int (*)(pthread_t))dlsym(RTLD_NEXT, "pthread_cancel");
+    return host_cancel(thread);
+}
+
+/* It ends when it likes, whatever came for it. */
+static void *member_task(void *arg) {
+    VProc *vp = (VProc *)arg;
+    pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, NULL);
+    vprocRegisterThread(vp, pthread_self());
+    __atomic_store_n(&g_member_listed, 1, __ATOMIC_RELEASE);
+    wait_until(&g_member_may_end);
+    vprocUnregisterThread(vp, pthread_self());
+    return NULL;
+}
+
+static void handler_that_sees_the_member_end(int signo) {
+    (void)signo;
+    g_handler_hits++;
+    __atomic_store_n(&g_member_may_end, 1, __ATOMIC_RELEASE);
+    assert(pthread_join(g_member_thread, NULL) == 0);
+    g_member_gone = 1;
+}
+
+/* A task signals its group and has a handler for that. While it runs, the thread of another member ends by itself: the
+ * kill has cancelled that thread before, when it was there, and leaves it alone now. */
+static void assert_group_kill_leaves_ended_threads_alone(void) {
+    g_handler_hits = 0;
+    VProc *before = vprocCurrent();
+    VProc *member = vprocCreate(NULL);
+    VProc *sender = vprocCreate(NULL);
+    assert(member && sender);
+    const int pgid = vprocPid(member);
+    assert(vprocSetPgid(pgid, pgid) == 0);
+    assert(vprocSetPgid(vprocPid(sender), pgid) == 0);
+    assert(pthread_create(&g_member_thread, NULL, member_task, member) == 0);
+    wait_until(&g_member_listed);
+
+    vprocRegisterThread(sender, pthread_self());
+    vprocActivate(sender);
+    struct sigaction sa = {0};
+    sa.sa_handler = handler_that_sees_the_member_end;
+    assert(vprocSigaction(vprocPid(sender), SIGTERM, &sa, NULL) == 0);
+    assert(vprocKillShim(-pgid, SIGTERM) == 0);
+    assert(g_handler_hits == 1);
+    assert(g_cancels_of_the_gone == 0);
+    vprocUnregisterThread(sender, pthread_self());
+    vprocDeactivate();
+    if (before) {
+        vprocActivate(before);
+    }
+
+    g_member_gone = 0;
+    VProc *both[] = { sender, member };
+    for (size_t i = 0; i < 2; ++i) {
+        vprocMarkExit(both[i], 0);
+        vprocDiscard(vprocPid(both[i]));
+        vprocDestroy(both[i]);
+    }
 }
 
 /* A shell is not cancelled: what would end it waits for it to look, and it stays a live task. */
@@ -9959,6 +10087,10 @@ int main(void) {
     assert_kill_does_not_self_cancel();
     fprintf(stderr, "TEST handler_waits_for_its_task\n");
     assert_handler_waits_for_its_task();
+    fprintf(stderr, "TEST signal_during_its_handler_is_the_next\n");
+    assert_signal_during_its_handler_is_the_next();
+    fprintf(stderr, "TEST group_kill_leaves_ended_threads_alone\n");
+    assert_group_kill_leaves_ended_threads_alone();
     fprintf(stderr, "TEST unwinding_task_is_not_cancelled\n");
     assert_unwinding_task_is_not_cancelled();
     fprintf(stderr, "TEST sigcont_continues_whatever_its_disposition\n");

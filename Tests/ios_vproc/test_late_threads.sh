@@ -4,10 +4,11 @@
 # only after its kill: then the program ran all the same, when the shell had long said that it was dead. And one that
 # ends just as it is killed was cancelled after it had ended, which takes the app with it or ends another program.
 #   Both are rare. A library that holds threads up (held_threads.c) makes them certain.
-#   test_late_threads.sh <exsh>
+#   test_late_threads.sh <exsh> [case...]
 set -u
-EXE=${1:?usage: test_late_threads.sh <exsh>}
+EXE=${1:?usage: test_late_threads.sh <exsh> [case...]}
 EXE=$(cd "$(dirname "$EXE")" && pwd)/$(basename "$EXE") # The cases change directory.
+ONLY=${*:2}
 HERE=$(cd "$(dirname "$0")" && pwd)
 BASE=$(mktemp -d "${TMPDIR:-/tmp}/exsh-late-threads.XXXXXX") || exit 1
 case "$BASE" in
@@ -23,6 +24,7 @@ NAMES=()
 # start <name> <settings> <script> <output>: the output and the errors, and the status always 0.
 start() {
     local name=$1 settings=$2 script=$3 want=$4 T="$BASE/$1"
+    case " $ONLY " in "  " | *" $name "*) ;; *) return ;; esac
     NAMES+=("$name")
     mkdir -p "$T"
     printf '%s\n' "$script" > "$T/t.sh"
@@ -247,6 +249,70 @@ done
 kill $a
 cat t.sh | head -2 | tail -1
 exit 0' 'mkfifo p'
+
+# A shell acts on a signal before its next command. Any of its threads may take the signal for it, such as the one of a
+# command that ends just then, and until that had noted it the shell found nothing: its trap came a command late.
+start trapped_before_the_next_command HELD_THREADS_IN=vprocNoteCaughtSignal:300,vprocNoteSignal:300 '
+echo "sleep 5; echo no" > s
+later() { ( sleep 0.5; kill -$1 0 ) & }
+for sig in TERM INT; do
+    trap "echo trapped" $sig
+    later $sig; ( sleep 5; echo no )
+    echo "$sig $? subshell"; wait
+    later $sig; ( sleep 5; echo no ) | cat
+    echo "$sig ${PIPESTATUS[*]} subshell in a pipeline"; wait
+    later $sig; ( ( sleep 5; echo no ); echo no )
+    echo "$sig $? two of them"; wait
+    later $sig; sleep 5
+    echo "$sig $? command"; wait
+    later $sig; sh ./s
+    echo "$sig $? script"; wait
+    trap - $sig
+done
+exit 0' 'trapped
+TERM 143 subshell
+trapped
+TERM 143 143 subshell in a pipeline
+trapped
+TERM 143 two of them
+trapped
+TERM 143 command
+trapped
+TERM 143 script
+trapped
+INT 130 subshell
+trapped
+INT 130 130 subshell in a pipeline
+trapped
+INT 130 two of them
+trapped
+INT 130 command
+trapped
+INT 130 script'
+
+# A script signals its group, itself included, while the jobs in it end. Its own trap was noted in the middle of that,
+# and the kill then ended threads that had left meanwhile.
+start signals_its_group_as_its_jobs_end HELD_THREADS_IN=vprocNoteCaughtSignal:300,vprocNoteSignal:300 '
+set -m
+echo "trap \"echo trapped >> log\" TERM; sleep 0.3; kill -TERM 0; echo \"sent \$?\" >> log" > s
+echo "sleep 0.5 & sleep 0.55 & ( sleep 0.6 ) & { sleep 0.5; } | cat & sleep 0.65 | cat &
+sh ./s
+echo no" > t
+for i in 1 2 3; do
+    sh ./t
+    echo $?
+    until grep -q sent log 2>/dev/null; do sleep 0.1; done
+    cat log; rm log
+done
+exit 0' '143
+trapped
+sent 0
+143
+trapped
+sent 0
+143
+trapped
+sent 0'
 
 for job in $(jobs -p); do wait "$job"; done
 fails=0

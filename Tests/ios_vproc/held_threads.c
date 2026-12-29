@@ -7,6 +7,8 @@
  *   HELD_THREADS_START=MS      every thread begins so many milliseconds late
  *   HELD_THREADS_BEGIN=N:MS    each of the first N locks that a thread takes comes so many milliseconds late, which
  *                              draws out all that it does while it begins
+ *   HELD_THREADS_IN=FUNCTION:MS,...  a lock that this function of the program takes comes so many milliseconds late.
+ *                              One that the program doesn't have is reported on stderr.
  *   HELD_THREADS_CANCEL=MS     every pthread_cancel takes so many milliseconds before it does anything
  *   HELD_THREADS_NAPS=N        usleep and nanosleep last N times as long. On a Mac's slow cores it is three times.
  *   HELD_THREADS_ENDED=FILE    the use of a thread that has ended goes to that file, with the calls that led there, and
@@ -33,6 +35,9 @@
 
 #ifdef PROGRAM
 
+/* For the library of a test whose shell is itself such a program: it is loaded here first. */
+int held_threads_starts_another = 1;
+
 int main(int argc, char **argv) {
     (void)argc;
     setenv("DYLD_INSERT_LIBRARIES", LIBRARY, 1);
@@ -49,6 +54,7 @@ static uint32_t start_ms;
 static uint32_t begin_locks;
 static uint32_t begin_ms;
 static __thread uint32_t begin_locks_left;
+static struct { char function[64]; uint32_t ms; } in[4];
 static uint32_t cancel_ms;
 static uint32_t naps_times;
 
@@ -269,11 +275,24 @@ static int heldSigwait(const sigset_t *set, int *signo) {
 static char locks_of[32];
 static uint32_t locks_one_in;
 
+static void holdIn(const void *where) {
+    Dl_info info;
+    if (in[0].ms == 0 || !dladdr(where, &info) || !info.dli_sname) {
+        return;
+    }
+    for (size_t i = 0; i < sizeof(in) / sizeof(in[0]); ++i) {
+        if (strcmp(info.dli_sname, in[i].function) == 0) {
+            holdFor(in[i].ms);
+        }
+    }
+}
+
 static int heldLock(pthread_mutex_t *lock) {
     if (begin_locks_left > 0) {
         begin_locks_left--;
         holdFor(begin_ms);
     }
+    holdIn(__builtin_return_address(0));
     if (locks_one_in != 0 && threadIsOf(locks_of)) {
         hold(locks_one_in);
     }
@@ -331,6 +350,16 @@ __attribute__((constructor)) static void loaded(void) {
     const char *begin = getenv("HELD_THREADS_BEGIN");
     if (begin) {
         sscanf(begin, "%u:%u", &begin_locks, &begin_ms);
+    }
+    const char *next = getenv("HELD_THREADS_IN");
+    for (size_t i = 0; next && i < sizeof(in) / sizeof(in[0]); ++i) {
+        sscanf(next, "%63[^:]:%u", in[i].function, &in[i].ms);
+        if (!dlsym(RTLD_DEFAULT, in[i].function) && !dlsym(RTLD_DEFAULT, "held_threads_starts_another")) {
+            /* It has another name now, and the test would test nothing. */
+            dprintf(STDERR_FILENO, "held_threads: the program has no function %s\n", in[i].function);
+        }
+        next = strchr(next, ',');
+        next = next ? next + 1 : NULL;
     }
     ms = getenv("HELD_THREADS_CANCEL");
     cancel_ms = ms ? (uint32_t)atoi(ms) : 0;
