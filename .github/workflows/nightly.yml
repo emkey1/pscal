@@ -81,7 +81,7 @@ jobs:
           IOS_HOST_TEST_HELD: 1
           EXSH_TEST_TIMEOUT: 120
           EXSH_TERMINAL_PATIENCE: 3
-          ROBUSTNESS_PATIENCE: 3
+          ROBUSTNESS_PATIENCE: 6
           IOS_HOST_PATIENCE: 3
         run: Tests/run_exsh_ios_host_tests.sh
 

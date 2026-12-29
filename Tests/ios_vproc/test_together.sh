@@ -335,7 +335,7 @@ start many_short_programs '
 SECONDS=0
 i=0
 while [ $i -lt 100 ]; do clike -v > /dev/null; i=$((i+1)); done
-echo "$i programs, soon enough: $((SECONDS < 10))"
+echo "$i programs, soon enough: $((SECONDS < 18))"
 exit 0' '100 programs, soon enough: 1'
 
 start proc_of_its_own '

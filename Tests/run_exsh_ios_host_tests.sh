@@ -59,6 +59,10 @@ step() {
 # corpus NAME: the tests of the shell's corpus with NAME in their name
 corpus() { step env RUN_VPROC_TESTS=1 python3 "${HARNESS}" --executable "${EXE}" --only "$1"; }
 
+# All these shells have the same root, and each is number 2 in it. This test reads /proc/2, so nothing runs beside it.
+corpus proc_pid_fd_sourced
+wait
+
 # Nothing a command compiles with may be shared by every command in the process.
 step bash "${ROOT}/Tests/ios_host_statics.sh" "${BUILD_DIR}"
 
@@ -66,7 +70,6 @@ corpus bash_parity_subshell
 corpus bash_parity_cd_nested
 corpus bash_parity_deep_nesting
 corpus bash_parity_fd_above_stdio
-corpus proc_pid_fd_sourced
 corpus bash_parity_big_substitution
 corpus bash_parity_substitution_keeps_redirect
 corpus bash_parity_closed_stdout
