@@ -22,9 +22,17 @@ The handler copies the chunk and puts it on the session's serial queue
 (`ShellRuntimeSession.consumeOutput`; the first tab does the same in
 `PscalRuntimeBootstrap`). While a terminal page is attached, chunks are gathered for a short
 interval and flushed together: once to the page (stage 4) and once to `TerminalBuffer`, the
-app's own emulator, so all output is interpreted twice. If the gathered bytes pass a
-high-water mark the session asks stage 2 to pause, and lets it go again below a low-water
-mark.
+app's own emulator, so all output is interpreted twice.
+
+`SessionOutputGate` counts a session's output from the moment the handler has it until
+`TerminalBuffer` has drawn it. At 512 KB it asks stage 2 to pause, and below 128 KB it lets
+it go on. The count begins in the handler, on the reader's thread, and not on the session's
+queue: that queue waits for `TerminalBuffer` now and then, and when it was counted there a
+test with a slowed `TerminalBuffer` got 30 MB in behind it, with the answer to a Ctrl-C at
+their end. When stage 2 goes on it hands over what it held (up to 2 MB) at once, on the
+thread that let it. In a Mac Shell tab `PSCALHostShell` takes the place of stage 2. The
+first tab has no such count: its page is sent output as it comes, and its `TerminalBuffer`
+follows at its own speed.
 
 A page out of sight gets nothing. What comes meanwhile is held, up to 2 MB, and sent when
 the page shows again. Of more than that the page gets `TerminalBuffer`'s screen and
@@ -51,4 +59,7 @@ comes back through the four stages above. That round trip is what typing lag is 
 
 ## Finding where time goes
 - The environment variables `PSCALI_PTY_TRACE` and `PSCALI_IO_DEBUG` log stages 1 and 2.
-- The session records queue depths and pauses in stage 3 (`recordMetrics`).
+- The session records queue depths and pauses in stage 3 (`recordMetrics`). In its `[TermMetrics]` lines
+  `waiting_output_bytes` is what the gate counts.
+- `copyslow` in a script of `ios/MacTests` makes `TerminalBuffer` slow, and `waited` checks
+  the most that ever waited for it.

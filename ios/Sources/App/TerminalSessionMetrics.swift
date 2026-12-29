@@ -6,6 +6,9 @@ struct TerminalSessionMetricsSnapshot {
     let htermAttached: Bool
     let sessionOutputPaused: Bool
     let attachedOutputBytes: Int
+    /// Read, and not yet on the app's copy of the screen; and the most that ever was.
+    var waitingOutputBytes = 0
+    var peakWaitingOutputBytes = 0
     let pauseTransitions: Int
     let terminalBuffer: TerminalBuffer.BufferMetrics
     let htermOutput: HtermTerminalController.OutputMetrics
@@ -80,7 +83,7 @@ final class TerminalSessionMetricsLogger {
         lastFingerprint = fingerprint
 
         let rssBytes = processResidentMemoryBytes() ?? 0
-        let message = "[TermMetrics] kind=\(sessionKind) session=\(sessionId) reason=\(reason) visible=\(snapshot.visible ? 1 : 0) attached=\(snapshot.htermAttached ? 1 : 0) paused=\(snapshot.sessionOutputPaused ? 1 : 0) pause_transitions=\(snapshot.pauseTransitions) terminal_bytes=\(snapshot.terminalBuffer.estimatedStorageBytes) scrollback_rows=\(snapshot.terminalBuffer.scrollbackRows) buffered_input_bytes=\(snapshot.terminalBuffer.bufferedInputBytes) columns=\(snapshot.terminalBuffer.columns) rows=\(snapshot.terminalBuffer.rows) alt_screen=\(snapshot.terminalBuffer.usingAlternateScreen ? 1 : 0) attached_backlog_bytes=\(snapshot.attachedOutputBytes) hterm_pending_bytes=\(snapshot.htermOutput.pendingBytes) hterm_loaded=\(snapshot.htermOutput.isLoaded ? 1 : 0) hterm_host_ready=\(snapshot.htermOutput.hostSizeReady ? 1 : 0) hterm_trims=\(snapshot.htermOutput.trimCount) hterm_reloads=\(snapshot.htermOutput.reloadCount) hterm_discards=\(snapshot.htermOutput.discardCount) peak_terminal_bytes=\(peakTerminalBytes) peak_attached_backlog_bytes=\(peakAttachedBytes) peak_hterm_pending_bytes=\(peakHtermPendingBytes) rss_bytes=\(rssBytes)"
+        let message = "[TermMetrics] kind=\(sessionKind) session=\(sessionId) reason=\(reason) visible=\(snapshot.visible ? 1 : 0) attached=\(snapshot.htermAttached ? 1 : 0) paused=\(snapshot.sessionOutputPaused ? 1 : 0) pause_transitions=\(snapshot.pauseTransitions) terminal_bytes=\(snapshot.terminalBuffer.estimatedStorageBytes) scrollback_rows=\(snapshot.terminalBuffer.scrollbackRows) buffered_input_bytes=\(snapshot.terminalBuffer.bufferedInputBytes) columns=\(snapshot.terminalBuffer.columns) rows=\(snapshot.terminalBuffer.rows) alt_screen=\(snapshot.terminalBuffer.usingAlternateScreen ? 1 : 0) attached_backlog_bytes=\(snapshot.attachedOutputBytes) waiting_output_bytes=\(snapshot.waitingOutputBytes) hterm_pending_bytes=\(snapshot.htermOutput.pendingBytes) hterm_loaded=\(snapshot.htermOutput.isLoaded ? 1 : 0) hterm_host_ready=\(snapshot.htermOutput.hostSizeReady ? 1 : 0) hterm_trims=\(snapshot.htermOutput.trimCount) hterm_reloads=\(snapshot.htermOutput.reloadCount) hterm_discards=\(snapshot.htermOutput.discardCount) peak_terminal_bytes=\(peakTerminalBytes) peak_attached_backlog_bytes=\(peakAttachedBytes) peak_waiting_output_bytes=\(snapshot.peakWaitingOutputBytes) peak_hterm_pending_bytes=\(peakHtermPendingBytes) rss_bytes=\(rssBytes)"
         runtimeDebugLog(message)
         NSLog("%@", message)
     }

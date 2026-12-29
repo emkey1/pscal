@@ -33,6 +33,9 @@
 //   sdlclose       its close button
 //   nosdl SECONDS  waits until it is gone
 //   lag SECONDS LIMIT   how long the main thread was ever away in that time; fails over LIMIT ms
+//   copyslow MICROSECONDS    from here the app's own copy of the screen takes this long over each 4 KB,
+//                  as on a busy Mac
+//   waited KB      no more of this tab's output than that was ever read and not yet on that copy
 //   host NAME PATH ARGS...   starts a program of the Mac on a terminal of its own
 //   hosttype TEXT  types at it; \r and \u{3} as in Swift are written <cr> and <c-LETTER>
 //   hostuntil SECONDS TEXT   waits for it to print TEXT
@@ -266,6 +269,14 @@ enum MacSelfTest {
                 await pause(0.003)
             }
             check(worst <= (bits.last ?? 100), "\(line): worst \(Int(worst)) ms, mean \(Int(total / max(count, 1))) ms")
+        case "copyslow":
+            TerminalBuffer.pauseForTesting = UInt32(argument) ?? 0
+        case "waited":
+            guard case .shellSession(let session) = TerminalTabManager.shared.selectedTab.kind else {
+                return check(false, "\(line): not a tab that counts")
+            }
+            let most = session.peakWaitingOutputBytes / 1024
+            check(most <= Int(argument) ?? 0, "\(line): \(most) KB")
 #if PSCAL_MAC_HOST_SHELL
         case "host":
             let words = argument.split(separator: " ").map(String.init)

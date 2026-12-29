@@ -237,6 +237,14 @@ final class TerminalBuffer {
     private var bufferedInput: [UInt8] = []
     private var pendingCompletions: [() -> Void] = []
     private var drainScheduled = false
+    private static let pieceBytes = 4096
+    /// Says that so many more of the bytes given to `append` are on the screen now. On the buffer's own queue, or on
+    /// the thread that asks for a snapshot.
+    var onProcessed: ((Int) -> Void)?
+#if DEBUG
+    /// Microseconds after each piece, for a test: this is what falls behind on a busy machine.
+    nonisolated(unsafe) static var pauseForTesting: UInt32 = 0
+#endif
     
     struct TerminalSnapshot {
         struct Cursor {
@@ -384,8 +392,14 @@ final class TerminalBuffer {
                 }
                 break
             }
-            for byte in pending {
-                process(byte: byte)
+            for start in stride(from: 0, to: pending.count, by: Self.pieceBytes) {
+                for byte in pending[start..<min(start + Self.pieceBytes, pending.count)] {
+                    process(byte: byte)
+                }
+#if DEBUG
+                if Self.pauseForTesting > 0 { usleep(Self.pauseForTesting) }
+#endif
+                onProcessed?(min(Self.pieceBytes, pending.count - start))
             }
             for completion in completions {
                 DispatchQueue.main.async { completion() }

@@ -6,6 +6,64 @@ import AppKit
 #endif
 import Darwin
 
+/// Counts a session's output from when it is read until the app's copy of the screen has it, and has the reader wait
+/// while that is too much. It counts on the reader's thread. The session's queue can be far behind, and a count that
+/// is kept there misses what waits to get onto it: megabytes, which a Ctrl-C can't take back.
+final class SessionOutputGate {
+    /// Told when the reader is to wait, and when to go on. The runtime hands over what it held as soon as it may go
+    /// on, on this same thread, and so comes back here with the lock held: hence a recursive one.
+    var setPaused: ((Bool) -> Void)?
+
+    private let pauseAt = 512 * 1024
+    private let resumeAt = 128 * 1024
+    private let lock = NSRecursiveLock()
+    private var waiting = 0
+    private var peak = 0
+    private var paused = false
+    private var changes = 0
+    private var isOpenForGood = false
+
+    struct State {
+        let waitingBytes: Int
+        let peakBytes: Int
+        let isPaused: Bool
+        let pauseTransitions: Int
+    }
+
+    var state: State {
+        lock.withLock { State(waitingBytes: waiting, peakBytes: peak, isPaused: paused, pauseTransitions: changes) }
+    }
+
+    func arrived(_ bytes: Int) {
+        lock.withLock {
+            waiting += bytes
+            peak = max(peak, waiting)
+            if !paused && !isOpenForGood && waiting >= pauseAt { change(to: true) }
+        }
+    }
+
+    func processed(_ bytes: Int) {
+        lock.withLock {
+            waiting -= bytes
+            if paused && waiting <= resumeAt { change(to: false) }
+        }
+    }
+
+    /// For a session that has ended: what is still held for it comes, and nothing waits any more.
+    func openForGood() {
+        lock.withLock {
+            isOpenForGood = true
+            if paused { change(to: false) }
+        }
+    }
+
+    private func change(to wanted: Bool) {
+        paused = wanted
+        changes += 1
+        setPaused?(wanted)
+    }
+}
+
 final class ShellRuntimeSession: ObservableObject {
     private final class WeakSessionRef {
         weak var value: ShellRuntimeSession?
@@ -124,6 +182,7 @@ final class ShellRuntimeSession: ObservableObject {
             self?.mouseMode = mode
             self?.mouseEncoding = encoding
         }
+        buffer.onProcessed = { [outputGate] in outputGate.processed($0) }
         return buffer
     }()
     private let stateQueue = DispatchQueue(label: "com.pscal.shell.session.state")
@@ -138,11 +197,7 @@ final class ShellRuntimeSession: ObservableObject {
     private var attachedFlushScheduled = false
     private let attachedFlushInterval: TimeInterval = 0.001
     private let attachedFlushChunkBytes: Int = 128 * 1024
-    private let attachedOutputPauseHighWatermark: Int = 512 * 1024
-    private let attachedOutputPauseLowWatermark: Int = 128 * 1024
-    private var outputPausedForBackpressure = false
-    private var sessionOutputPaused = false
-    private var pauseTransitionCount = 0
+    private let outputGate = SessionOutputGate()
     private var started = false
     private var didExit = false
     private var pendingColumns: Int
@@ -203,6 +258,7 @@ final class ShellRuntimeSession: ObservableObject {
         self.htermController = HtermTerminalController.makeOnMainThread()
         self.metricsLogger = TerminalSessionMetricsLogger(sessionKind: sessionLogLabel, sessionId: sessionId)
         _ = terminalBuffer
+        outputGate.setPaused = { [weak self] in self?.setOutputPaused($0) }
         htermController.onPageLost = { [weak self] in self?.pageWasLost() }
         if !managedByTabManager {
             Self.registerStandaloneSession(self)
@@ -241,7 +297,6 @@ final class ShellRuntimeSession: ObservableObject {
             Self.logHterm("Hterm[\(controller.instanceId)]: attach \(self.sessionLogLabel) session=\(self.sessionId)")
             self.htermAttached = true
             self.bringPageUpToDateLocked()
-            self.updateSessionOutputPauseLocked()
             self.recordMetricsLocked(reason: "attach", force: true)
             // The Mac's shell isn't a session of the runtime: its size goes by updateTerminalSize.
             guard !self.isHostShell else { return }
@@ -259,8 +314,6 @@ final class ShellRuntimeSession: ObservableObject {
             Self.logHterm("Hterm[\(controller.instanceId)]: detach \(self.sessionLogLabel) session=\(self.sessionId)")
             self.htermAttached = false
             self.drainAttachedOutputToTerminalLocked()
-            self.outputPausedForBackpressure = false
-            self.updateSessionOutputPauseLocked()
             self.recordMetricsLocked(reason: "detach", force: true)
             DispatchQueue.main.async {
                 controller.setResizeSessionId(0)
@@ -287,8 +340,6 @@ final class ShellRuntimeSession: ObservableObject {
         withRuntimeContext {
             PSCALRuntimeRegisterSessionOutputHandler(sessionId, sessionOutputHandler, handlerContext)
         }
-        sessionOutputPaused = false
-        updateSessionOutputPauseLocked()
         recordMetricsLocked(reason: "start", force: true)
         if Self.ioDebugEnabled {
             let ctxDesc = runtimeContext.map { String(describing: $0) } ?? "nil"
@@ -408,6 +459,9 @@ final class ShellRuntimeSession: ObservableObject {
         }
     }
 
+    /// The most output that was ever read and not yet on the app's copy of the screen.
+    var peakWaitingOutputBytes: Int { outputGate.state.peakBytes }
+
     func terminalBufferMetrics() -> TerminalBuffer.BufferMetrics {
         return outputQueue.sync {
             terminalBuffer.metrics()
@@ -424,6 +478,7 @@ final class ShellRuntimeSession: ObservableObject {
         if !managedByTabManager {
             Self.unregisterStandaloneSession(sessionId: sessionId)
         }
+        outputGate.openForGood()
         stopOutputHandler()
         if !isHostShell {
             withRuntimeContext {
@@ -550,6 +605,7 @@ final class ShellRuntimeSession: ObservableObject {
     }
 
     private func consumeOutput(_ data: Data) {
+        outputGate.arrived(data.count)
         outputQueue.async { [weak self] in
             guard let self else { return }
             if self.htermAttached {
@@ -570,11 +626,6 @@ final class ShellRuntimeSession: ObservableObject {
         guard !data.isEmpty else { return }
         attachedOutputChunks.append(data)
         attachedOutputBytes += data.count
-        if !outputPausedForBackpressure && attachedOutputBytes >= attachedOutputPauseHighWatermark {
-            outputPausedForBackpressure = true
-            updateSessionOutputPauseLocked()
-            recordMetricsLocked(reason: "backpressure-on", force: true)
-        }
     }
 
     private func scheduleAttachedFlushLocked() {
@@ -597,10 +648,6 @@ final class ShellRuntimeSession: ObservableObject {
             attachedOutputChunks.removeAll(keepingCapacity: true)
             attachedOutputHead = 0
             attachedOutputBytes = 0
-            if outputPausedForBackpressure {
-                outputPausedForBackpressure = false
-                updateSessionOutputPauseLocked()
-            }
             return
         }
 
@@ -632,12 +679,6 @@ final class ShellRuntimeSession: ObservableObject {
         if attachedOutputHead > 64 && attachedOutputHead > attachedOutputChunks.count / 2 {
             attachedOutputChunks.removeFirst(attachedOutputHead)
             attachedOutputHead = 0
-        }
-
-        if outputPausedForBackpressure && attachedOutputBytes <= attachedOutputPauseLowWatermark {
-            outputPausedForBackpressure = false
-            updateSessionOutputPauseLocked()
-            recordMetricsLocked(reason: "backpressure-off", force: true)
         }
 
         attachedFlushScheduled = false
@@ -695,21 +736,17 @@ final class ShellRuntimeSession: ObservableObject {
         }
     }
 
-    private func updateSessionOutputPauseLocked() {
-        let shouldPause = htermAttached && outputPausedForBackpressure
-        guard shouldPause != sessionOutputPaused else { return }
-        sessionOutputPaused = shouldPause
-        pauseTransitionCount += 1
+    /// From the gate, on the thread that reads or on one that has just caught up.
+    private func setOutputPaused(_ paused: Bool) {
 #if PSCAL_MAC_HOST_SHELL
         if isHostShell {
-            host?.setPaused(shouldPause)
+            host?.setPaused(paused)
             return
         }
 #endif
         withRuntimeContext {
-            PSCALRuntimeSetSessionOutputPaused(sessionId, shouldPause ? 1 : 0)
+            PSCALRuntimeSetSessionOutputPaused(sessionId, paused ? 1 : 0)
         }
-        recordMetricsLocked(reason: shouldPause ? "session-pause" : "session-resume", force: true)
     }
 
     private func recordMetrics(reason: String, force: Bool = false) {
@@ -719,11 +756,14 @@ final class ShellRuntimeSession: ObservableObject {
     }
 
     private func recordMetricsLocked(reason: String, force: Bool = false) {
+        let gate = outputGate.state
         let snapshot = TerminalSessionMetricsSnapshot(visible: viewVisible,
                                                      htermAttached: htermAttached,
-                                                     sessionOutputPaused: sessionOutputPaused,
+                                                     sessionOutputPaused: gate.isPaused,
                                                      attachedOutputBytes: attachedOutputBytes,
-                                                     pauseTransitions: pauseTransitionCount,
+                                                     waitingOutputBytes: gate.waitingBytes,
+                                                     peakWaitingOutputBytes: gate.peakBytes,
+                                                     pauseTransitions: gate.pauseTransitions,
                                                      terminalBuffer: terminalBuffer.metrics(),
                                                      htermOutput: htermController.outputMetrics())
         metricsLogger.record(snapshot, reason: reason, force: force)

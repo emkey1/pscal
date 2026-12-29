@@ -61,6 +61,19 @@ wait 0.3
 type echo flood-''$?
 key return
 until 20 flood-130
+# The same when the app's own copy of the screen is far slower than the program: what it hasn't
+# had is held back in the program, not read and kept, or the prompt would come after all of it.
+copyslow 4000
+type clear; yes stop-me
+key return
+wait 1.5
+key ctrl-c
+wait 0.3
+type echo slow-''$?
+key return
+until 10 slow-130
+copyslow 0
+waited 1024
 type clear; vi -u NONE -N note
 key return
 wait 0.8
