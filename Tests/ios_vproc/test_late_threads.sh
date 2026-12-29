@@ -20,16 +20,16 @@ cc -dynamiclib -o "$BASE/held.dylib" "$HERE/held_threads.c" &&
 
 NAMES=()
 
-# start <name> <setting> <script> <output>: the output and the errors, and the status always 0.
+# start <name> <settings> <script> <output>: the output and the errors, and the status always 0.
 start() {
-    local name=$1 setting=$2 script=$3 want=$4 T="$BASE/$1"
+    local name=$1 settings=$2 script=$3 want=$4 T="$BASE/$1"
     NAMES+=("$name")
     mkdir -p "$T"
     printf '%s\n' "$script" > "$T/t.sh"
     printf '%s\n' "$want" > "$BASE/$name.want"
     (
         cd "$T" || exit 1
-        env "$setting" HELD_THREADS_LOADED="$BASE/$name.loaded" HELD_THREADS_ENDED="$BASE/$name.ended" \
+        env $settings HELD_THREADS_LOADED="$BASE/$name.loaded" HELD_THREADS_ENDED="$BASE/$name.ended" \
             PATH_TRUNCATE="$T" HOME="$T" TMPDIR="$T" /usr/bin/perl "$HERE/within.pl" 100 \
             "$BASE/exsh" --no-cache t.sh > "$BASE/$name.out" 2>&1 < /dev/null
         echo $? > "$BASE/$name.rc"
@@ -80,6 +80,124 @@ exit 0' '143 timeout
 143 timeout
 143 &
 f* g*'
+
+# A pipeline's stages are threads too. Each of these jobs has started its first stage, which has not begun yet. It went on
+# after the kill of its group.
+start killed_before_its_stage_began HELD_THREADS_START=100 '
+set -m
+f() { { sleep 1; echo ran > f1; } | cat; }
+echo "{ sleep 1; echo ran > f2; } | cat" > s
+echo "{ sleep 1; echo ran > f3; } | cat" > t
+for run in "f" ". ./s" "sh ./t" "eval \"{ sleep 1; echo ran > f4; } | cat\"" "{ sleep 1; echo ran > f5; } | cat" \
+    "( { sleep 1; echo ran > f6; } | cat | cat )"; do
+    eval "$run &"
+    v=$!; sleep 0.15; kill -- -$v; wait $v
+    echo "$? $run"
+done
+sleep 1.5
+echo f?
+exit 0' '143 f
+143 . ./s
+143 sh ./t
+143 eval "{ sleep 1; echo ran > f4; } | cat"
+143 { sleep 1; echo ran > f5; } | cat
+143 ( { sleep 1; echo ran > f6; } | cat | cat )
+f?'
+
+# The same with a stop: that stage ran while its job was stopped.
+start stopped_before_its_stage_began HELD_THREADS_START=100 '
+set -m
+f() { { sleep 0.5; echo ran > f1; } | cat; }
+echo "{ sleep 0.5; echo ran > f2; } | cat" > s
+echo "{ sleep 0.5; echo ran > f3; } | cat" > t
+f & . ./s & sh ./t & eval "{ sleep 0.5; echo ran > f4; } | cat" &
+{ sleep 0.5; echo ran > f5; } | cat &
+( { sleep 0.5; echo ran > f6; } | cat | cat ) &
+{ sleep 0.5; echo ran > f7; } &
+sleep 0.15
+for i in 1 2 3 4 5 6 7; do kill -STOP %$i; done
+sleep 1.5
+echo f?
+for i in 1 2 3 4 5 6 7; do kill -CONT %$i; done
+wait
+echo f?
+exit 0' 'f?
+f1 f2 f3 f4 f5 f6 f7'
+
+# A job that is stopped starts no other stage. It has started the first when the stop comes.
+start stopped_between_its_stages HELD_THREADS_CREATE=eval:300 '
+set -m
+eval "{ sleep 0.5; echo ran > f1; } | { sleep 0.5; echo ran > f2; } | cat" &
+sleep 0.15; kill -STOP %1
+sleep 1.5
+echo f?
+kill -CONT %1
+wait
+echo f?
+exit 0' 'f?
+f1 f2'
+
+# Ctrl-C and `kill 0` for a script in front. Its last stage, which runs at once, sends them, and the first went on.
+start signalled_before_its_stage_began HELD_THREADS_START=150 '
+n=0
+for sig in INT TERM; do
+    trap "echo trapped" $sig
+    for run in "sh ./s" "sh -c \". ./s\"" "sh -c \"eval \\\"\\\$(cat s)\\\"\"" ". ./s"; do
+        n=$((n + 1))
+        echo "{ sleep 1; echo ran > f$n; } | { sleep 0.05; kill -$sig 0; cat; }" > s
+        eval "$run"
+        echo "$sig $? $run"
+    done
+    trap - $sig
+done
+trap "" TERM
+{ sleep 0.3; echo ran > ignored; } | { sleep 0.05; kill -TERM 0; cat; }
+sleep 1.5
+echo f? ignored
+exit 0' 'trapped
+INT 130 sh ./s
+trapped
+INT 130 sh -c ". ./s"
+trapped
+INT 130 sh -c "eval \"\$(cat s)\""
+trapped
+INT 130 . ./s
+trapped
+TERM 143 sh ./s
+trapped
+TERM 143 sh -c ". ./s"
+trapped
+TERM 143 sh -c "eval \"\$(cat s)\""
+trapped
+TERM 143 . ./s
+f? ignored'
+
+# Here the job itself sees that it was killed, just before the kill ends its thread. It put what the pipeline had been
+# before in the place of what its first stage was about to read, and that ended the app.
+start killed_between_its_stages "HELD_THREADS_START=150 HELD_THREADS_CREATE=eval:100 HELD_THREADS_CANCEL=100" '
+set -m
+for i in 1 2 3; do
+    eval "{ sleep 1; echo ran > f$i; } | { sleep 1; echo ran > g$i; } | cat" &
+    v=$!; sleep 0.2; kill -- -$v; wait $v
+    echo $?
+done
+sleep 1.5
+echo f? g?
+exit 0' '143
+143
+143
+f? g?'
+
+# In the apps a job that is killed alone takes its stages along, and not only those that have begun.
+start its_stages_end_with_the_job HELD_THREADS_START=100 '
+f() { { sleep 1; echo ran > f1; } | cat; }
+f & v=$!; sleep 0.15; kill $v; wait $v; echo $?
+eval "{ sleep 1; echo ran > f2; } | cat" & v=$!; sleep 0.15; kill $v; wait $v; echo $?
+sleep 1.5
+echo f?
+exit 0' '143
+143
+f?'
 
 # These run on a thread that their starter makes, and what it is to do is on the stack of that starter.
 start killed_before_the_client_began HELD_THREADS_START=500 '

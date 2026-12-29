@@ -1366,6 +1366,182 @@ static void assert_killed_task_keeps_helpers_while_it_unwinds(void) {
     signal(SIGPIPE, prev_sigpipe);
 }
 
+/* A thread that a task starts when its kill has come already. */
+typedef struct {
+    bool on_shell_thread; /* where the task unwinds by itself, and what it has started stays until then */
+    int phase;
+    int pid;
+    int rounds;
+    bool stayed;
+    void *result;
+} LateHelper;
+
+static void *late_helper_main(void *arg) {
+    LateHelper *h = (LateHelper *)arg;
+    const struct timespec ts = { 0, 1000 * 1000 };
+    for (int i = 0; i < 3000; ++i) {
+        __atomic_add_fetch(&h->rounds, 1, __ATOMIC_RELAXED);
+        (void)nanosleep(&ts, NULL);
+    }
+    return h; /* nothing ended it */
+}
+
+static void *late_helper_task_main(void *arg) {
+    LateHelper *h = (LateHelper *)arg;
+    const struct timespec ts = { 0, 1000 * 1000 };
+    (void)vprocKillsWait(); /* What is tested is the helper: this thread always gets to the end. */
+    VProc *shell = NULL;
+    if (h->on_shell_thread) {
+        shell = vprocCreate(NULL);
+        assert(shell);
+        vprocRegisterThread(shell, pthread_self());
+        vprocSetUnwindsItself(vprocPid(shell), true);
+        vprocActivate(shell);
+    }
+    VProc *vp = vprocCreate(NULL);
+    assert(vp);
+    vprocRegisterThread(vp, pthread_self());
+    vprocActivate(vp);
+    h->pid = vprocPid(vp);
+    __atomic_store_n(&h->phase, 1, __ATOMIC_RELEASE);
+    while (__atomic_load_n(&h->phase, __ATOMIC_ACQUIRE) != 2) {
+        (void)nanosleep(&ts, NULL);
+    }
+    pthread_t thread;
+    assert(vprocPthreadCreateShim(&thread, NULL, late_helper_main, h) == 0);
+    if (h->on_shell_thread) {
+        /* Still going on after a good many of its rounds. */
+        for (int waited = 0; !h->stayed && waited < 5000; ++waited) {
+            h->stayed = __atomic_load_n(&h->rounds, __ATOMIC_RELAXED) >= 50;
+            (void)nanosleep(&ts, NULL);
+        }
+    } else {
+        assert(pthread_join(thread, &h->result) == 0);
+    }
+    vprocDeactivate();
+    vprocMarkExit(vp, 0);
+    if (h->on_shell_thread) {
+        assert(pthread_join(thread, &h->result) == 0);
+        vprocDeactivate();
+        vprocMarkExit(shell, 0);
+        vprocDiscard(vprocPid(shell));
+        vprocDestroy(shell);
+    }
+    vprocDiscard(h->pid);
+    vprocDestroy(vp);
+    return NULL;
+}
+
+/* `{ sleep 9; echo; } | cat & kill %1`: the job may just be starting its first stage as the kill comes. That
+ * thread was on no list yet, so the kill missed it, and the stage went on although its job was dead. */
+static void late_helper_caught(int sig) {
+    (void)sig;
+}
+
+static VProcSnapshot snapshot_of(int pid) {
+    VProcSnapshot found = {0};
+    const size_t cap = vprocSnapshot(NULL, 0) + 1;
+    VProcSnapshot *snaps = calloc(cap, sizeof(*snaps));
+    assert(snaps);
+    const size_t count = vprocSnapshot(snaps, cap);
+    for (size_t i = 0; i < count; ++i) {
+        if (snaps[i].pid == pid) {
+            found = snaps[i];
+        }
+    }
+    free(snaps);
+    return found;
+}
+
+/* As a process has from the fork on. What takes the place up later finds it with all that has come since. */
+static void assert_a_task_has_its_place_before_its_thread(void) {
+    VProc *parent = vprocCreate(NULL);
+    assert(parent);
+    const int parent_pid = vprocPid(parent);
+    const int sid = parent_pid + 5000;
+    const int pgid = sid + 1;
+    int status = 0;
+    VProcOptions opts = vprocDefaultOptions();
+    opts.has_place = true;
+
+    /* What the caller catches is not caught there, and what it ignores is ignored. */
+    struct sigaction caught = {0};
+    struct sigaction ignored = {0};
+    caught.sa_handler = late_helper_caught;
+    ignored.sa_handler = SIG_IGN;
+    vprocActivate(parent);
+    assert(vprocSigaction(parent_pid, SIGUSR1, &caught, NULL) == 0 && vprocSigaction(parent_pid, SIGUSR2, &ignored, NULL) == 0);
+
+    /* Stopped with its group, and a signal that is blocked waits. */
+    int pid = opts.pid_hint = vprocReserveTask(parent_pid, sid, pgid);
+    assert(pid > 0);
+    assert(vprocSigaction(parent_pid, SIGUSR2, &caught, NULL) == 0);
+    sigset_t interrupt;
+    sigemptyset(&interrupt);
+    sigaddset(&interrupt, SIGINT);
+    assert(vprocSigprocmask(pid, SIG_BLOCK, &interrupt, NULL) == 0);
+    assert(vprocKillShim(-pgid, SIGSTOP) == 0 && vprocKillShim(-pgid, SIGINT) == 0);
+    VProc *vp = vprocCreate(&opts);
+    assert(vp && vprocPid(vp) == pid);
+    struct sigaction has;
+    assert(vprocSigaction(pid, SIGUSR1, NULL, &has) == 0 && has.sa_handler == SIG_DFL);
+    assert(vprocSigaction(pid, SIGUSR2, NULL, &has) == 0 && has.sa_handler == SIG_IGN);
+    vprocDeactivate();
+    VProcSnapshot now = snapshot_of(pid);
+    assert(now.parent_pid == parent_pid && now.sid == sid && now.pgid == pgid && now.stopped && !now.exited);
+    sigset_t waiting;
+    assert(vprocSigpending(pid, &waiting) == 0 && sigismember(&waiting, SIGINT) == 1);
+    assert(vprocKillShim(-pgid, SIGCONT) == 0 && !snapshot_of(pid).stopped);
+    vprocMarkExit(vp, 0);
+    vprocActivate(parent);
+    assert(vprocWaitPidShim(pid, &status, 0) == pid);
+    vprocDeactivate();
+    vprocDestroy(vp);
+
+    /* Killed, it has ended, and no thread becomes it. */
+    pid = opts.pid_hint = vprocReserveTask(parent_pid, sid, 0);
+    assert(snapshot_of(pid).pgid == pid);
+    assert(vprocKillShim(pid, SIGTERM) == 0);
+    vp = vprocCreate(&opts);
+    assert(vp);
+    errno = 0;
+    assert(vprocRegisterThread(vp, pthread_self()) < 0 && errno == ESRCH);
+    vprocActivate(parent);
+    assert(vprocWaitPidShim(pid, &status, 0) == pid && WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM);
+    vprocDeactivate();
+    vprocDestroy(vp);
+
+    /* The same when it has been waited for by then. */
+    pid = opts.pid_hint = vprocReserveTask(parent_pid, sid, 0);
+    assert(vprocKillShim(pid, SIGTERM) == 0);
+    vprocActivate(parent);
+    assert(vprocWaitPidShim(pid, &status, 0) == pid);
+    vprocDeactivate();
+    errno = 0;
+    assert(!vprocCreate(&opts) && errno == ESRCH);
+
+    vprocMarkExit(parent, 0);
+    vprocDestroy(parent);
+}
+
+static void assert_kill_reaches_a_thread_started_since(void) {
+    for (int on_shell_thread = 0; on_shell_thread <= 1; ++on_shell_thread) {
+        LateHelper h = { .on_shell_thread = on_shell_thread != 0 };
+        pthread_t t;
+        assert(pthread_create(&t, NULL, late_helper_task_main, &h) == 0);
+        while (__atomic_load_n(&h.phase, __ATOMIC_ACQUIRE) != 1) {
+            sched_yield();
+        }
+        assert(vprocKillShim(h.pid, SIGTERM) == 0);
+        __atomic_store_n(&h.phase, 2, __ATOMIC_RELEASE);
+        unsigned int previous = alarm(20);
+        assert(pthread_join(t, NULL) == 0);
+        alarm(previous);
+        assert(h.stayed == h.on_shell_thread);
+        assert(h.result == PTHREAD_CANCELED);
+    }
+}
+
 typedef struct {
     VProc *vp;
     int pid;
@@ -9651,6 +9827,10 @@ int main(void) {
     assert_closed_pipe_write_raises_sigpipe();
     fprintf(stderr, "TEST killed_task_keeps_helpers_while_it_unwinds\n");
     assert_killed_task_keeps_helpers_while_it_unwinds();
+    fprintf(stderr, "TEST kill_reaches_a_thread_started_since\n");
+    assert_kill_reaches_a_thread_started_since();
+    fprintf(stderr, "TEST a_task_has_its_place_before_its_thread\n");
+    assert_a_task_has_its_place_before_its_thread();
     fprintf(stderr, "TEST watcher_hears_of_the_end_of_a_task\n");
     assert_watcher_hears_of_the_end_of_a_task();
     fprintf(stderr, "TEST a_cancel_ends_a_wait_each_time\n");
