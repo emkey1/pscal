@@ -158,6 +158,16 @@ go_env_base=(
   "TMPDIR=${gotmp}"
 )
 
+# put_in_place TEXT-FILE TARGET: in one step, as another build may be at work with the same files.
+put_in_place() {
+  cmp -s "$1" "$2" && return 0
+  local new
+  new="$(mktemp "$2.XXXXXX")"
+  cat "$1" > "${new}"
+  chmod 644 "${new}"
+  mv -f "${new}" "$2"
+}
+
 apply_tcell_ios_patch() {
   local patch_darwin="${ROOT_DIR}/ios/Tools/go_patches/tcell_tscreen_unix_darwin.go"
   local patch_unix="${ROOT_DIR}/ios/Tools/go_patches/tcell_tscreen_unix.go"
@@ -183,11 +193,9 @@ apply_tcell_ios_patch() {
       echo "[micro-embed] error: unable to locate tscreen_unix.go for iOS patching" >&2
       exit 1
     fi
-    chmod u+w "${tcell_dir}/tscreen_unix_darwin.go" 2>/dev/null || true
-    chmod u+w "${tcell_dir}/tscreen_unix.go" 2>/dev/null || true
-    chmod u+w "${tcell_dir}/tscreen.go" 2>/dev/null || true
-    cp -f "${patch_darwin}" "${tcell_dir}/tscreen_unix_darwin.go"
-    cp -f "${patch_unix}" "${tcell_dir}/tscreen_unix.go"
+    chmod u+w "${tcell_dir}" # Go keeps its module cache read-only.
+    put_in_place "${patch_darwin}" "${tcell_dir}/tscreen_unix_darwin.go"
+    put_in_place "${patch_unix}" "${tcell_dir}/tscreen_unix.go"
 
     # Guard t.quit close in tcell finish() for partial-init shutdown paths.
     local tscreen_file="${tcell_dir}/tscreen.go"
@@ -195,13 +203,18 @@ apply_tcell_ios_patch() {
       echo "[micro-embed] error: expected close(t.quit) in ${tscreen_file}" >&2
       exit 1
     fi
-    local patched_tscreen="${gotmp}/tcell_tscreen.go.patched"
+    if grep -q "if t.quit != nil {" "${tscreen_file}"; then
+      exit 0
+    fi
+    local patched_tscreen
+    patched_tscreen="$(mktemp "${gotmp}/tcell_tscreen.XXXXXX")"
     perl -0777 -pe 's/select \{\n\tcase <-t\.quit:\n\t\t\/\/ do nothing, already closed\n\n\tdefault:\n\t\tclose\(t\.quit\)\n\t\}/if t.quit != nil {\n\t\tselect {\n\t\tcase <-t.quit:\n\t\t\t\/\/ do nothing, already closed\n\n\t\tdefault:\n\t\t\tclose(t.quit)\n\t\t}\n\t}/s' "${tscreen_file}" > "${patched_tscreen}"
-    cp -f "${patched_tscreen}" "${tscreen_file}"
-    if ! grep -q "if t.quit != nil {" "${tscreen_file}"; then
+    if ! grep -q "if t.quit != nil {" "${patched_tscreen}"; then
       echo "[micro-embed] error: failed to patch tcell quit-guard in ${tscreen_file}" >&2
       exit 1
     fi
+    put_in_place "${patched_tscreen}" "${tscreen_file}"
+    rm -f "${patched_tscreen}"
   )
 }
 
