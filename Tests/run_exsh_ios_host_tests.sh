@@ -128,6 +128,7 @@ corpus trap_chld_children
 corpus bash_parity_wait_killed
 corpus bash_parity_wait_stopped_job
 corpus bash_parity_kill_by_number
+corpus bash_parity_error_words
 corpus bash_parity_ignored_stops
 corpus bash_parity_substitution_beside_job
 corpus bash_parity_wait_every_job
@@ -309,7 +310,7 @@ for part in 1 2 3 4; do
 done
 # With threads that take their time to begin, as each of the first locks they take comes a millisecond late.
 step env RUN_VPROC_TESTS=1 HELD_THREADS_BEGIN=300:1 \
-  python3 "${INTERACTIVE_HARNESS}" --executable "${HELD}/exsh" --only interactive_terminal_stays
+  python3 "${INTERACTIVE_HARNESS}" --executable "${HELD}/exsh" --only interactive_terminal_stays,interactive_killed_while_stopped
 
 # ssh, sftp and scp as far as they go without a server, and dvtm built for a device.
 step bash "${ROOT}/Tests/run_ios_ssh_virtual_home_regression.sh"
