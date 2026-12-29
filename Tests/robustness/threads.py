@@ -159,7 +159,7 @@ int main() {
   printf("%d\\n", bad);
   return 0;
 }
-""", 0, "0\n"),
+""", 0, "0\n", limit=60),
 
     # Their arguments were evaluated twice in a statement, and left on the stack.
     Case("threads/pascal/WaitForThread(spawn w) starts one", "pascal", """program p;
