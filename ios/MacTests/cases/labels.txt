@@ -1,0 +1,53 @@
+# Every control of the app's windows has a name that VoiceOver can read out.
+until 15 ⚡
+labels 4
+menu New Tab
+wait 2
+labels 6
+menu Settings…
+wait 2
+labels 15
+menu App Diagnostics
+wait 3
+labels 20
+type printf 'program t;\nvar i: integer;\nbegin\n  for i := 1 to 3 do writeln(i);\nend.\n' > mactest/l.pas; echo writ''ten
+key return
+until 5 written
+explorer open /home/mactest/l.pas
+wait 1
+explorer run
+wait 1
+labels 40
+explorer close
+menu Welcome to PSCAL
+wait 1
+labels 5
+welcome press Take the Tour
+welcome tour 1
+wait 1
+labels 5
+# Workspace and each of its apps.
+menu Start Workspace
+desk is mode workspace
+menu MotePad
+menu File Manager
+menu Clock
+menu Desktops
+menu Launcher
+menu Quick Actions
+menu Browser
+menu Music
+menu Equalizer
+menu Sessions
+menu Themes
+menu Markdown
+menu Image Viewer
+menu Video Player
+menu Monitor
+menu Networks
+menu Logs
+menu Storage
+menu Settings
+menu Diagnostics
+wait 3
+labels 100

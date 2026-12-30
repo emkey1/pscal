@@ -528,6 +528,7 @@ final class WorkspaceMarkdownAppletViewController: WorkspaceAppletViewController
         // with its ranges.
         textView.dataDetectorTypes = []
         textView.accessibilityIdentifier = "workspace.markdown.text"
+        textView.accessibilityLabel = "Document"
         toolContentView.addSubview(textView)
     }
 

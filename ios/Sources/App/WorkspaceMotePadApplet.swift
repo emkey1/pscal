@@ -663,6 +663,7 @@ final class WorkspaceMotePadAppletViewController: WorkspaceAppletViewController,
         textView.alwaysBounceVertical = true
         textView.textContainerInset = UIEdgeInsets(top: 8, left: 6, bottom: 8, right: 6)
         textView.accessibilityIdentifier = "workspace.motepad.text"
+        textView.accessibilityLabel = "Document"
         content.addSubview(textView)
 
         // Hidden until the View menu asks for it.

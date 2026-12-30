@@ -750,14 +750,13 @@
       "expected_stdout": "in try\nafter try 5"
     },
     {
-      "id": "exception_throw_error",
-      "name": "Throw rejected",
+      "id": "exception_throw_reaches_handler",
+      "name": "Throw reaches its handler",
       "category": "pattern_scope",
-      "description": "A throw would not leave its try block, so it does not compile.",
-      "expect": "compile_error",
+      "description": "What a called function throws ends the try block and goes into the handler's variable.",
+      "expect": "runtime_ok",
       "code": "void fail() {\n    throw 7;\n}\nint main() {\n    try {\n        fail();\n        writeln(\"after fail\");\n    } catch (int err) {\n        writeln(\"caught=\", err);\n    }\n    return 0;\n}",
-      "expected_stderr_substring": "'throw' is not supported",
-      "failure_reason": "The rest of the try block would run before its handler."
+      "expected_stdout": "caught=7"
     },
     {
       "id": "pattern_variable_leak_error",

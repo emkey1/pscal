@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -199,6 +200,11 @@ char *pscalRuntimeCopyMountTargets(void);
 /// Opens an interactive iOS folder picker and returns a malloc-allocated path.
 /// Caller must free() the returned string; NULL indicates cancel/error with errno set.
 char *pscalRuntimePickMountSourceDirectory(void);
+/// Puts the symbolic links in the app's tree right after iOS has moved it (path_truncate.h).
+size_t pscalRuntimeRenewLinks(void);
+/// Whether a program that waits for the app on this thread has a signal to act on, or has been
+/// ended. Parks it while it is stopped.
+bool pscalRuntimeWaitIsOver(void);
 /// The label /etc/fstab names a folder outside the app's storage by ("UUID=..."), made the
 /// first time and the same after; malloc-allocated. NULL with errno on failure.
 char *pscalRuntimeMountSourceLabel(const char *path);

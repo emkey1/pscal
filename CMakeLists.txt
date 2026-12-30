@@ -1460,6 +1460,16 @@ set(SMALLCLUE_SOURCES
     src/smallclue/src/cat_app.c
     src/smallclue/src/rmdir_app.c
     src/smallclue/src/sum_app.c
+    src/smallclue/src/column_app.c
+    src/smallclue/src/expand_app.c
+    src/smallclue/src/hexdump_app.c
+    src/smallclue/src/join_app.c
+    src/smallclue/src/number_apps.c
+    src/smallclue/src/shuf_app.c
+    src/smallclue/src/strings_app.c
+    src/smallclue/src/temp_apps.c
+    src/smallclue/src/tsort_app.c
+    src/smallclue/src/xxd_app.c
     src/smallclue/src/env_app.c
     src/smallclue/src/stat_app.c
     src/smallclue/src/touch_app.c
@@ -2501,6 +2511,7 @@ set(SHELL_SOURCES
     ${EXSH_SRC}/ast.c
     ${EXSH_SRC}/semantics.c
     ${EXSH_SRC}/codegen.c
+    ${EXSH_SRC}/printer.c
     ${EXSH_SRC}/builtins.c
     ${EXSH_SRC}/runner.c
     ${EXSH_SRC}/opt.c
@@ -2604,6 +2615,8 @@ set(CLIKE_SOURCES
     ${CLIKE_SRC}/translate.c
     ${CLIKE_SRC}/opt.c
     ${CLIKE_SRC}/preproc.c
+    ${CLIKE_SRC}/macros.c
+    ${CLIKE_SRC}/library.c
     ${CLIKE_SRC}/state.c
 )
 
@@ -3292,6 +3305,8 @@ if(NOT PSCAL_PLATFORM_IOS)
     pscal_add_suite(terminal_input python3 ${_tests}/terminal_input/run.py)
     pscal_add_suite(exsh_terminal python3 ${CMAKE_SOURCE_DIR}/components/exsh/tests/exsh_interactive_test_harness.py
         --executable $<TARGET_FILE:exsh> --jobs 4)
+    pscal_add_suite(exsh_terminal_sessions python3 ${CMAKE_SOURCE_DIR}/components/exsh/tests/tools/terminal_sessions.py
+        $<TARGET_FILE:exsh> ${CMAKE_SOURCE_DIR}/components/exsh/tests/tests/terminal_sessions.txt)
 
     # The example programs.
     pscal_add_suite(examples_run python3 ${_tests}/examples/run_examples.py)
@@ -3308,6 +3323,7 @@ if(NOT PSCAL_PLATFORM_IOS)
     # The tools (ls, git, rsync and so on): what they say about themselves, and where they are one program, what they do.
     pscal_add_suite(tools_help python3 ${_tests}/smallclue/test_help_coverage.py)
     if(APPLE)
+        pscal_add_suite(tools_output python3 ${CMAKE_SOURCE_DIR}/src/smallclue/tests/run_tools.py $<TARGET_FILE:smallclue>)
         foreach(_suite clone_regressions phase_a_parity mutation_parity remote_parity)
             pscal_add_suite(tools_git_${_suite} python3 ${_tests}/smallclue/run_git_${_suite}.py
                 --smallclue $<TARGET_FILE:smallclue>)

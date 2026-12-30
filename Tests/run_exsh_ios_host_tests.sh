@@ -298,6 +298,9 @@ step python3 "${ROOT}/components/exsh/tests/tools/small_scripts.py" "${EXE}" --a
   "${ROOT}/components/exsh/tests/tests/small_scripts.txt" "${ROOT}/components/exsh/tests/tests/known_differences.txt"
 step env RUN_VPROC_TESTS=1 python3 "${INTERACTIVE_HARNESS}" --executable "${EXE}" --only interactive_tilde_completion
 
+# The tools against what a GNU/Linux system's programs print.
+step python3 "${ROOT}/src/smallclue/tests/run_tools.py" --app "${EXE}"
+
 # Runs under its own throwaway roots, not the harness: a regression here removes files.
 step bash "${ROOT}/Tests/ios_vproc/test_empty_path.sh" "${EXE}"
 # $HOME names the home as pwd and realpath do (/home), under its own throwaway root.

@@ -144,6 +144,7 @@ final class RuntimeAssetInstaller {
         configureRuntimeEnvironment(bundleRoot: bundleRoot)
 
         let workspacePath = RuntimePaths.documentsDirectory.path
+        renewLinksIfMoved(workspacePath)
         if !fileManager.changeCurrentDirectoryPath(workspacePath) {
             NSLog("PSCAL iOS: failed to switch working directory to %@", workspacePath)
         }
@@ -161,6 +162,16 @@ final class RuntimeAssetInstaller {
         if shouldInstallSkel {
             installSkelHomeIfNeeded()
         }
+    }
+
+    /// An absolute symbolic link is stored with the device's own path, which has a new number in it after an update,
+    /// a restore or a move to another device.
+    private func renewLinksIfMoved(_ documents: String) {
+        let key = "com.pscal.linksRenewedFor"
+        guard getenv("PATH_TRUNCATE") != nil, UserDefaults.standard.string(forKey: key) != documents else { return }
+        let renewed = pscalRuntimeRenewLinks()
+        UserDefaults.standard.set(documents, forKey: key)
+        NSLog("PSCAL iOS: %d symbolic links lead into %@ again", renewed, documents)
     }
 
     private func installWorkspaceExamplesIfNeeded(bundleRoot: URL) {

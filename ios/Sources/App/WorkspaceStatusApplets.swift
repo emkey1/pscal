@@ -507,6 +507,7 @@ final class WorkspaceNetworksAppletViewController: WorkspaceAppletViewController
 
         let details = themeCardView()
         textView = themeTextView()
+        textView.accessibilityLabel = "Network details"
         details.addSubview(textView)
         detailsMinimumHeight = details.heightAnchor.constraint(greaterThanOrEqualToConstant: detailsHeight)
         NSLayoutConstraint.activate([
@@ -587,6 +588,7 @@ final class WorkspaceLogsAppletViewController: WorkspaceAppletViewController, Wo
         // Fills the window under the fixed header and scrolls itself, so resizing the window
         // changes how much of the log shows.
         logTextView = themeTextView()
+        logTextView.accessibilityLabel = "Log"
         logTextView.isScrollEnabled = true
         logTextView.setContentHuggingPriority(.defaultLow, for: .vertical)
         logTextView.setContentCompressionResistancePriority(.defaultLow, for: .vertical)

@@ -1335,11 +1335,11 @@ add({
 })
 
 add({
-    "id": "exception_throw_error",
-    "name": "Throw rejected",
+    "id": "exception_throw_reaches_handler",
+    "name": "Throw reaches its handler",
     "category": "pattern_scope",
-    "description": "A throw would not leave its try block, so it does not compile.",
-    "expect": "compile_error",
+    "description": "What a called function throws ends the try block and goes into the handler's variable.",
+    "expect": "runtime_ok",
     "code": """
         void fail() {
             throw 7;
@@ -1354,8 +1354,9 @@ add({
             return 0;
         }
     """,
-    "expected_stderr_substring": "'throw' is not supported",
-    "failure_reason": "The rest of the try block would run before its handler.",
+    "expected_stdout": """
+        caught=7
+    """,
 })
 
 add({

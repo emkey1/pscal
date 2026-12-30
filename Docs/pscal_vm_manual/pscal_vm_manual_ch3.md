@@ -90,7 +90,7 @@
 | 0x05 | `CONST_TRUE` | `op` | `( -- true )` | Push boolean true |
 | 0x06 | `CONST_FALSE` | `op` | `( -- false )` | Push boolean false |
 | 0x07 | `PUSH_IMMEDIATE_INT8` | `op imm:i8` | `( -- n )` | Push sign-extended 8-bit immediate; the compiler's choice for small integer literals, saving a pool access |
-| 0x68 | `PUSH_TYPE_DEFAULT` | `op type:u8 tname:u16` | `( -- v )` | Push a fresh default value of the type registered as `constants[tname]`: `makeValueForType(type, lookupType(name))`, the same lookup `DEFINE_GLOBAL_SLOT` does for a global. The compiler emits it in place of `CONSTANT` for a record or interface default (locals, function results, record literals, field defaults), which carries type ASTs that the PSB3 constant codec cannot encode; the type table itself is serialized (TYPES section), so the chunk stays cacheable |
+| 0x68 | `PUSH_TYPE_DEFAULT` | `op type:u8 tname:u16` | `( -- v )` | Push a fresh default value of the type registered as `constants[tname]`: `makeValueForType(type, lookupType(name))`, the same lookup `DEFINE_GLOBAL_SLOT` does for a global. The compiler emits it in place of `CONSTANT` for a record or interface default (locals, function results, record literals, field defaults) and for a Pascal array, which carry type ASTs that the PSB3 constant codec cannot encode; the type table itself is serialized (TYPES section), so the chunk stays cacheable |
 | 0x1E | `SWAP` | `op` | `( a b -- b a )` | Exchange top two values |
 | 0x1F | `DUP` | `op` | `( a -- a a )` | Duplicate top of stack (deep copy for owned payloads) |
 | 0x54 | `POP` | `op` | `( a -- )` | Discard top of stack, freeing owned payloads; emitted after expression statements |

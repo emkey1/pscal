@@ -210,6 +210,7 @@ final class WorkspaceThemesAppletViewController: WorkspaceAppletViewController, 
             slider.minimumValue = 0
             slider.maximumValue = 255
             slider.accessibilityIdentifier = "\(key):\(channel)"
+            slider.accessibilityLabel = "\(Self.title(forColorKey: key)), \(channel)"
             slider.addTarget(self, action: #selector(channelSliderChanged(_:)), for: .valueChanged)
 
             let valueLabel = themeAccentLabel(style: .caption1, monospaced: true)
@@ -429,6 +430,7 @@ final class WorkspaceThemesAppletViewController: WorkspaceAppletViewController, 
         let densityTitle = themePrimaryLabel(style: .subheadline)
         densityTitle.text = "Utility Density"
         densityValueLabel = themeAccentLabel(style: .subheadline)
+        densitySlider.accessibilityLabel = densityTitle.text
         densitySlider.minimumValue = 0
         densitySlider.maximumValue = 1
         densitySlider.value = Float(WorkspaceTheme.density)

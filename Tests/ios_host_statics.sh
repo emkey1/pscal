@@ -79,7 +79,9 @@ shell.c _gShellFunctionTableCount
 shell.c _gShellOptionTable
 shell.c _gShellProcessExportFlags
 # Atomic counters and flags, right for every thread.
+shell.c _gShellCommandTextWanted
 shell.c _gShellDebugSwitchGeneration
+shell.c _gShellNameRefsMade
 shell.c _gShellFuncNestSeen
 shell.c _gShellFunctionChanges
 shell.c _shellOpenHereBody.counter
@@ -182,6 +184,7 @@ builtin.c _gBuiltinNameAliasCount
 builtin.c _gBuiltinNameAliases
 builtin.c _gBuiltinNameRejecterCount
 builtin.c _gBuiltinNameRejecters
+builtin.c _gCUntypedNode
 builtin.c _gNewIntegerBaseNode
 builtin.c _gThreadBuiltinAllowlist.body
 builtin.c _gThreadBuiltinAllowlist.init

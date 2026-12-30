@@ -65,4 +65,17 @@ type echo sec''ond-ended
 key return
 until 5 second-ended
 absent w.txt +
+# `~` in micro is PSCAL's home, not the Mac's.
+type clear; micro z.txt
+key return
+until 10 z.txt (1,1)
+type at-home
+key ctrl-e
+type save ~/mactest/saved.txt
+key return
+until 5 Saved
+key ctrl-q
+type echo saved''-$(grep -c at-home ~/mactest/saved.txt)
+key return
+until 5 saved-1
 quit

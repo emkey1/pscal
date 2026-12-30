@@ -10,6 +10,19 @@ type clear; mount m; echo cancel''-$?
 key return
 pick
 until 5 cancel-1
+# Ctrl-C ends the wait for the panel, and takes the panel away; so does a signal from another program.
+type clear; mount m
+key return
+panel up
+key ctrl-c
+panel gone
+type echo broken''-$?
+key return
+until 5 broken-130
+type clear; mount m & sleep 2; kill %1; wait %1; echo killed''-$?
+key return
+until 8 killed-143
+panel gone
 type clear; mount m; echo picked''-$?; cat m/hello.txt; echo wr''itten > m/new.txt; cat m/new.txt; (cd m; pwd; cd sub && cd ../.. && pwd)
 key return
 pick @OUT@

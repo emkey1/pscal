@@ -111,6 +111,10 @@ final class HtermMacContainerView: NSView, HtermTerminalDisplay {
         markedLabel.isHidden = true
         markedLabel.drawsBackground = true
         markedLabel.lineBreakMode = .byClipping
+        // What has the keyboard, for VoiceOver; the screen's text is the page's, inside.
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+        setAccessibilityLabel("Terminal")
         let center = NotificationCenter.default
         for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
             center.addObserver(self, selector: #selector(windowKeyStatusChanged(_:)), name: name, object: nil)

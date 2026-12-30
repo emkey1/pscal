@@ -5259,6 +5259,63 @@ static void assert_path_truncate_mount_realpath_longer_than_source(void) {
     (void)system(cleanup_cmd);
 }
 
+/* An absolute link leads where it says in the tree, reads as it was made, and does so again when iOS has given the
+ * tree another number. */
+static void assert_absolute_links_lead_into_the_tree(void) {
+    char templ[] = "/tmp/vproc-links-XXXXXX";
+    char *base = mkdtemp(templ);
+    assert(base);
+    char before[PATH_MAX], root[PATH_MAX], after[PATH_MAX], text[PATH_MAX], file[PATH_MAX], command[PATH_MAX * 2];
+    snprintf(before, sizeof(before), "%s/0F2C1111-2222-3333-4444-555566667777", base);
+    snprintf(after, sizeof(after), "%s/A0B1C2D3-2222-3333-4444-555566667777", base);
+    snprintf(root, sizeof(root), "%s/Documents", before);
+    snprintf(command, sizeof(command), "mkdir -p %s/home %s/etc && echo inside > %s/home/f", root, root, root);
+    assert(system(command) == 0);
+    pathTruncateMountClearAll();
+    setenv("PATH_TRUNCATE", root, 1);
+    assert(chdir(root) == 0);
+
+    static const struct { const char *link; const char *target; } made[] = {
+        { "/home/to_file", "/home/f" }, { "/home/to_dir", "/home" }, { "/to_root", "/" }, { "/home/near", "f" }, { "/none", "/no/such" },
+        { "/null", "/dev/null" },
+    };
+    for (size_t i = 0; i < sizeof(made) / sizeof(made[0]); ++i) {
+        assert(pscalPathVirtualized_symlink(made[i].target, made[i].link) == 0);
+    }
+    /* As older versions stored it. */
+    snprintf(file, sizeof(file), "%s/home/old", root);
+    assert(symlink("/home/f", file) == 0);
+
+    for (int round = 0; round < 2; ++round) {
+        for (size_t i = 0; i < sizeof(made) / sizeof(made[0]); ++i) {
+            ssize_t length = pscalPathVirtualized_readlink(made[i].link, text, sizeof(text));
+            assert(length == (ssize_t)strlen(made[i].target) && strcmp(text, made[i].target) == 0);
+            struct stat st;
+            assert(pscalPathVirtualized_lstat(made[i].link, &st) == 0 && S_ISLNK(st.st_mode) && st.st_size == length);
+        }
+        static const char *const ways[] = { "/home/to_file", "/home/to_dir/f", "/to_root/home/f", "/home/near", "/home/old" };
+        for (size_t i = 0; i < sizeof(ways) / sizeof(ways[0]) - (round == 0); ++i) {
+            char got[16] = {0};
+            int fd = pscalPathVirtualized_open(ways[i], O_RDONLY, 0);
+            assert(fd >= 0 && read(fd, got, sizeof(got) - 1) == 7 && strcmp(got, "inside\n") == 0);
+            close(fd);
+        }
+        if (round == 0) {
+            assert(chdir("/tmp") == 0 && rename(before, after) == 0);
+            snprintf(root, sizeof(root), "%s/Documents", after);
+            setenv("PATH_TRUNCATE", root, 1);
+            assert(chdir(root) == 0);
+            assert(pscalPathVirtualized_open("/home/to_file", O_RDONLY, 0) < 0 && errno == ENOENT);
+            assert(pathTruncateRenewLinks() == 5); /* to_file, to_dir, to_root, none and old */
+            assert(pathTruncateRenewLinks() == 0);
+        }
+    }
+    assert(chdir("/tmp") == 0);
+    unsetenv("PATH_TRUNCATE");
+    snprintf(command, sizeof(command), "rm -rf %s", base);
+    (void)system(command);
+}
+
 static void assert_path_truncate_mount_remove_unmaps_virtual_paths(void) {
     char source_templ[] = "/tmp/vproc-umount-src-XXXXXX";
     char *source_root = mkdtemp(source_templ);
@@ -10301,6 +10358,8 @@ int main(void) {
     assert_path_truncate_mount_rewrites_virtual_paths();
     fprintf(stderr, "TEST path_truncate_mount_remove_unmaps_virtual_paths\n");
     assert_path_truncate_mount_remove_unmaps_virtual_paths();
+    fprintf(stderr, "TEST absolute_links_lead_into_the_tree\n");
+    assert_absolute_links_lead_into_the_tree();
     fprintf(stderr, "TEST path_truncate_mount_realpath_longer_than_source\n");
     assert_path_truncate_mount_realpath_longer_than_source();
     fprintf(stderr, "TEST proc_mount_files_include_virtual_mounts\n");

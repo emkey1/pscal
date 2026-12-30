@@ -735,10 +735,12 @@ def add_loader_audit_cases(args, manifest):
                                       expect_stdout="joined"))
         show_addr = [p for p in parse_procs(pf.section(psb3.SEC_PROC)) if p[0] == "show"][0][2]
         code_bytes, cache_count = code_section_payload(pf.section(psb3.SEC_CODE))
-        at = find_unique(code_bytes, [OP_PUSH_IMMEDIATE_INT8, show_addr, OP_CONST_1, OP_CONST_1,
-                                      OP_CALL_HOST, HOST_FN_CREATE_THREAD_ADDR], "first par branch spawn")
+        spawn = [OP_CONST_1, OP_CONST_1, OP_CALL_HOST, HOST_FN_CREATE_THREAD_ADDR]
+        at = find_unique(code_bytes, spawn, "first par branch spawn") - 2
+        if code_bytes[at] != OP_CONSTANT:
+            raise RuntimeError("the par branch does not load show's address as a constant")
         code = bytearray(code_bytes)
-        code[at + 1] = show_addr + 2  # inside show's code, not its entry
+        code[at:at + 2] = [OP_PUSH_IMMEDIATE_INT8, show_addr + 2]  # inside show's code, not its entry
         manifest.append(write_corpus(args.out, "thread_entry_not_a_routine.bc",
                                       with_code(pf, code, cache_count).to_bytes(), False,
                                       "CreateThreadAddr given show's address + 2 instead of show's entry",

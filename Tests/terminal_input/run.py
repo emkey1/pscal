@@ -31,6 +31,7 @@ import sys
 import tempfile
 import termios
 import time
+import unicodedata
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -95,6 +96,43 @@ end.
 writeln("a"); CRT.TextAttr = 30; writeln("b"); textcolor(CRT.Red); writeln("c"); CRT.TextAttr = CRT.TextAttr ^ 3; writeln("d=", CRT.TextAttr);
 """,
 }
+# Two windows side by side: each wraps, scrolls and moves lines in its own columns only.
+WINDOWS = """program p; uses crt;
+var row: integer; s: string;
+begin
+  ClrScr;
+  for row := 1 to 8 do begin GotoXY(1, row); write('....................') end;
+  Window(3, 2, 7, 5); TextBackground(1); ClrScr;
+  write('abcdefg'); writeln; writeln('two'); write('three'); writeln; write('four and five');
+  TextBackground(0); Window(11, 2, 16, 6); ClrScr;
+  writeln('1'); writeln('2'); writeln('3'); writeln('4'); write('5'); GotoXY(2, 2); DelLine; write('x'); GotoXY(1, 1); InsLine; write('new');
+  GotoXY(3, 3); ClrEol; GotoXY(9, 1); write('!'); GotoXY(1, 5); write('?'); readln(s); write('<', s, '>');
+  Window(1, 11, 80, 13); writeln('one'); writeln('two'); writeln('three'); write('four'); GotoXY(1, 1); DelLine; InsLine; write('five');
+  Window(18, 2, 20, 4); write('äöü漢字'); GotoXY(1, 3); write('end'); Window(1, 1, 80, 25); GotoXY(1, 22); write('done')
+end.
+"""
+WINDOWS_SHOW = """....................
+..three...1     .äöü
+..four ...3x!   .漢.
+..and f...4     .end
+..ive  ...?hi   ....
+..........<hi>  ....
+....................
+....................
+
+
+five
+three
+four
+
+
+
+
+
+
+
+
+done"""
 WINDOW = """program p; uses crt;
 var x, y, row: integer; s: string;
 begin
@@ -129,6 +167,8 @@ class Screen:
     """What a terminal of 24 rows and 80 columns shows, as far as the screen routines go."""
 
     def __init__(self):
+        self.ground = "0"
+        self.full = False  # the last column is written, and the next character wraps
         self.clear()
         self.row = self.column = 0
         self.first, self.last = 0, 23  # the rows that scroll
@@ -138,6 +178,13 @@ class Screen:
 
     def clear(self):
         self.rows = [[" "] * 80 for _ in range(24)]
+        self.grounds = [[self.ground] * 80 for _ in range(24)]
+
+    def scroll(self, first, by):
+        """The rows from `first` to the last that scrolls go up (1) or down (-1)."""
+        for rows, blank in (self.rows, " "), (self.grounds, self.ground):
+            del rows[first if by > 0 else self.last]
+            rows.insert(self.last if by > 0 else first, [blank] * 80)
 
     def text(self):
         return "\n".join("".join(row).rstrip() for row in self.rows).rstrip()
@@ -147,21 +194,34 @@ class Screen:
         answer = b""
         self.rest += data
         while True:
-            match = re.match(rb"\x1b\[([?\d;]*)([A-Za-z])|\x1b\][^\x07]*\x07|\x1b([78])|([^\x1b])", self.rest)
+            match = re.match(rb"\x1b\[([?\d;]*)([A-Za-z])|\x1b\][^\x07]*\x07|\x1b([78])|"
+                             rb"([\xc2-\xdf][\x80-\xbf]|[\xe0-\xef][\x80-\xbf]{2}|[\xf0-\xf4][\x80-\xbf]{3}|[\x00-\x1a\x1c-\x7f])",
+                             self.rest)
             if not match:  # nothing more, or the rest of a sequence is still to come
                 return answer
             self.rest = self.rest[match.end():]
             digits, letter, keep, char = [(part or b"").decode() for part in match.groups()]
             numbers = [int(number or 0) for number in digits.strip("?").split(";")]
             many = max(numbers[0], 1)
+            if letter != "m":
+                full, self.full = self.full, False
             if letter == "H":
                 self.row, self.column = many - 1, max(numbers[-1], 1) - 1 if len(numbers) > 1 else 0
             elif letter == "J" and numbers[0] == 2:
                 self.clear()
             elif letter == "K":
                 self.rows[self.row][self.column:] = [" "] * (80 - self.column)
+                self.grounds[self.row][self.column:] = [self.ground] * (80 - self.column)
             elif letter == "X":
-                self.rows[self.row][self.column:self.column + many] = [" "] * min(many, 80 - self.column)
+                many = min(many, 80 - self.column)
+                self.rows[self.row][self.column:self.column + many] = [" "] * many
+                self.grounds[self.row][self.column:self.column + many] = [self.ground] * many
+            elif letter and letter in "LM":
+                self.scroll(self.row, -1 if letter == "L" else 1)
+                self.column = 0
+            elif letter == "m":
+                for number in numbers:
+                    self.ground = "0" if number == 0 else str(number - 40) if 40 <= number <= 47 else self.ground
             elif letter == "C":
                 self.column = min(self.column + many, 79)
             elif letter == "r":
@@ -174,20 +234,33 @@ class Screen:
             elif digits == "6" and letter == "n":
                 answer += b"\x1b[%d;%dR" % (self.row + 1, self.column + 1)
             elif digits == "?1049" and letter == "h":
-                self.other = (self.rows, self.row, self.column)
+                self.other = (self.rows, self.grounds, self.row, self.column)
                 self.clear()
             elif digits == "?1049" and letter == "l":
-                self.rows, self.row, self.column = self.other
+                self.rows, self.grounds, self.row, self.column = self.other
             elif letter and letter not in "mhl":
                 raise AssertionError(f"the screen doesn't know {match.group(0)!r}")
             elif char == "\r":
                 self.column = 0
             elif char == "\n" and self.row == self.last:
-                self.rows[self.first:self.last + 1] = self.rows[self.first + 1:self.last + 1] + [[" "] * 80]
+                self.scroll(self.first, 1)
             elif char == "\n":
                 self.row += 1
             elif char >= " ":
+                wide = unicodedata.east_asian_width(char) in "WF"
+                if full or (wide and self.column == 79):
+                    self.column = 0
+                    if self.row == self.last:
+                        self.scroll(self.first, 1)
+                    else:
+                        self.row += 1
                 self.rows[self.row][self.column] = char
+                self.grounds[self.row][self.column] = self.ground
+                if wide:
+                    self.column += 1
+                    self.rows[self.row][self.column] = ""
+                    self.grounds[self.row][self.column] = self.ground
+                self.full = self.column == 79
                 self.column = min(self.column + 1, 79)
 
 
@@ -354,6 +427,20 @@ def window(session):
         raise AssertionError(f"the terminal still scrolls only the rows {screen.first + 1} to {screen.last + 1}")
 
 
+def windows(session):
+    fcntl.ioctl(session.fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
+    screen = Screen()
+    session.watch(screen, b"?")
+    session.takes_a_line()
+    session.type(b"hi\n")
+    session.watch(screen)
+    if screen.text() != WINDOWS_SHOW:
+        raise AssertionError(f"the screen shows\n{screen.text()}\nand not\n{WINDOWS_SHOW}")
+    blue = ["".join(row).rstrip("0") for row in screen.grounds]
+    if blue[:6] != ["", "0044444", "0044444", "0044444", "0044444", ""]:
+        raise AssertionError(f"the backgrounds are {blue}")
+
+
 def main():
     for language in LOOP:
         if not os.access(BIN / language, os.X_OK):
@@ -366,6 +453,7 @@ def main():
     cases.append(("clike, scanf twice", "clike", SCANF, number_and_word))
     cases += [(f"{language}, colours", language, COLOURS[language], colours) for language in COLOURS]
     cases.append(("pascal, window", "pascal", WINDOW, window))
+    cases.append(("pascal, windows side by side", "pascal", WINDOWS, windows))
     failed = 0
     for name, language, source, steps in cases:
         with tempfile.TemporaryDirectory() as home:

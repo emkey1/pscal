@@ -79,7 +79,7 @@ CASES = [
     wrong("an #ifdef without its #endif", "clike", 'int main() {\n  printf("1");\n  return 0;\n}\n#ifdef X\n',
           "Preprocessor error at line 5: this #ifdef has no #endif"),
     wrong("an #endif without its #ifdef", "clike", 'int main() {\n  printf("1");\n#endif\n  return 0;\n}\n',
-          "Preprocessor error at line 3: no #ifdef for this #endif"),
+          "Preprocessor error at line 3: no #if or #ifdef for this #endif"),
     wrong("a second #else", "clike",
           'int main() {\n#ifdef X\n  printf("1");\n#else\n  printf("2");\n#else\n  printf("3");\n#endif\n  return 0;\n}\n',
           "Preprocessor error at line 6: a second #else, or a branch after it: #else"),

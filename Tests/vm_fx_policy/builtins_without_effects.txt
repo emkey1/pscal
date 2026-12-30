@@ -42,7 +42,16 @@ bytecodeversion vmversion
 # reach no file, and Aether programs may call them outside fx { }: giving them class io
 # would stop those programs from compiling.
 biblinktext biboldtext biclrscr bilowvideo binormvideo biunderlinetext biwherex biwherey
-blinktext boldtext clreol clrscr cursoroff cursoron deline gotoxy hidecursor high highvideo
+blinktext boldtext clreol clrscr cursoroff cursoron deline delline gotoxy hidecursor high highvideo
 insline invertcolors low lowvideo normalcolors normvideo popscreen pushscreen quitrequested
 restorecursor savecursor screencols screenrows showcursor textbackground textbackgrounde
 textcolor textcolore underlinetext wherex wherey window
+# Pascal: arrays, units, memory as bytes, text read from a string
+__pas_array __pas_at_exit __pas_exit_done __pas_row_pointer comparebyte comparechar comparechar0
+comparedword compareword fillbyte filldword fillqword fillword indexbyte indexchar indexchar0
+indexdword indexqword indexword readstr reallocmem
+# Rea's throw and catch: control flow
+__rea_caught __rea_index_first __rea_index_last __rea_rethrow __rea_throw __rea_thrown
+# CLike: C's memory and text functions
+__cl_alloc __cl_element __cl_errno __cl_free __cl_math __cl_memcmp __cl_memcpy __cl_memset __cl_number
+__cl_permute __cl_real __cl_realloc __cl_sprintf __cl_text __cl_typed

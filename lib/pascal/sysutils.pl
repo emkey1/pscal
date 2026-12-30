@@ -118,6 +118,33 @@ function StringReplace(const S, OldPattern, NewPattern: string;
 // --- File System ---
 // FileExists is provided as a VM builtin (False for a directory).
 function DirectoryExists(const Directory: string): Boolean;
+
+type
+  { What FindFirst and FindNext found. Those that begin with _ are the search's own. }
+  TSearchRec = record
+    Time: Int64; // as FileDateToDateTime takes it
+    Size: Int64;
+    Attr: LongInt;
+    Name: string;
+    ExcludeAttr: LongInt;
+    Mode: LongWord;
+    TimeStamp: TDateTime;
+    _Names, _Folder: string;
+    _At: Int64;
+    _Links: Boolean;
+  end;
+
+// FindFirst(Path, Attr, Rec) looks for the files whose names fit Path, in
+// which the last part may have '*' and '?'. FindNext(Rec) goes on to the next;
+// both give 0 when there is one and -1 when there is none. FindClose(Rec) ends
+// it. Directories, hidden files (.name) and sockets, pipes and devices are
+// found only when Attr has faDirectory, faHidden and faSysFile.
+function _SFindFirst(const Path: string; Attr: LongInt; var Rslt: TSearchRec): LongInt;
+function _SFindNext(var Rslt: TSearchRec): LongInt;
+procedure _SFindClose(var F: TSearchRec);
+function FileAge(const FileName: string): Int64;
+function FileDateToDateTime(FileDate: Int64): TDateTime;
+function DateTimeToFileDate(DateTime: TDateTime): Int64;
 function ExpandFileName(const FileName: string): string;
 function ExtractFilePath(const FileName: string): string;
 function IncludeTrailingPathDelimiter(const S: string): string;
@@ -1296,6 +1323,101 @@ begin
   while (L > 1) and ((S[L] = '/') or (S[L] = '\')) do
     Dec(L);
   ExcludeTrailingPathDelimiter := Copy(S, 1, L);
+end;
+
+function FileDateToDateTime(FileDate: Int64): TDateTime;
+begin
+  FileDateToDateTime := 25569.0 + __pas_local_seconds(FileDate) / 86400.0;
+end;
+
+function DateTimeToFileDate(DateTime: TDateTime): Int64;
+var
+  Wall, T: Int64;
+begin
+  Wall := Round((DateTime - 25569.0) * 86400.0);
+  T := Wall - (__pas_local_seconds(Wall) - Wall);
+  DateTimeToFileDate := Wall - (__pas_local_seconds(T) - T);
+end;
+
+function FileAge(const FileName: string): Int64;
+begin
+  if (FileName = '') or ((__pas_file_info(FileName, False, 2) and $F000) = $4000) then FileAge := -1
+  else FileAge := __pas_file_info(FileName, False, 1);
+end;
+
+{ Fills F in for the file, unless F leaves such files out. }
+function _SFound(const Path, Name: string; var F: TSearchRec): Boolean;
+var
+  Mode, Kind: Int64;
+  A: LongInt;
+begin
+  _SFound := False;
+  Mode := __pas_file_info(Path, F._Links, 2);
+  if Mode < 0 then Exit;
+  Kind := Mode and $F000;
+  A := faArchive;
+  if Kind = $4000 then A := A or faDirectory;
+  if (Mode and 128) = 0 then A := A or faReadOnly;
+  if (Kind = $C000) or (Kind = $6000) or (Kind = $2000) or (Kind = $1000) then A := A or faSysFile;
+  if Kind = $A000 then A := A or faSymLink;
+  if (Length(Name) > 1) and (Name[1] = '.') and (Name <> '..') then A := A or faHidden;
+  if (A and F.ExcludeAttr) <> 0 then Exit;
+  F.Name := Name;
+  F.Attr := A;
+  F.Mode := Mode;
+  F.Size := __pas_file_info(Path, F._Links, 0);
+  F.Time := __pas_file_info(Path, F._Links, 1);
+  F.TimeStamp := FileDateToDateTime(F.Time);
+  _SFound := True;
+end;
+
+function _SFindNext(var Rslt: TSearchRec): LongInt;
+var
+  From: Int64;
+  Name: string;
+begin
+  _SFindNext := -1;
+  while Rslt._At <= Length(Rslt._Names) do
+  begin
+    From := Rslt._At;
+    while Rslt._Names[Rslt._At] <> '/' do Inc(Rslt._At);
+    Name := Copy(Rslt._Names, From, Rslt._At - From);
+    Inc(Rslt._At);
+    if _SFound(Rslt._Folder + Name, Name, Rslt) then
+    begin
+      _SFindNext := 0;
+      Exit;
+    end;
+  end;
+end;
+
+function _SFindFirst(const Path: string; Attr: LongInt; var Rslt: TSearchRec): LongInt;
+var
+  I: Integer;
+  Last: string;
+begin
+  Rslt.ExcludeAttr := (not Attr) and $1E;
+  Rslt._Links := (Attr and faSymLink) <> 0;
+  Rslt._Names := '';
+  Rslt._At := 1;
+  I := Length(Path);
+  while (I > 0) and (Path[I] <> '/') do Dec(I);
+  Rslt._Folder := Copy(Path, 1, I);
+  Last := Copy(Path, I + 1, Length(Path));
+  if (Pos('*', Last) = 0) and (Pos('?', Last) = 0) then
+  begin
+    if (Path <> '') and _SFound(Path, Last, Rslt) then _SFindFirst := 0 else _SFindFirst := -1;
+    Exit;
+  end;
+  if Rslt._Folder = '' then Rslt._Names := __pas_find_names('.', Last)
+  else Rslt._Names := __pas_find_names(Rslt._Folder, Last);
+  _SFindFirst := _SFindNext(Rslt);
+end;
+
+procedure _SFindClose(var F: TSearchRec);
+begin
+  F._Names := '';
+  F._At := 1;
 end;
 
 function ExtractFilePath(const FileName: string): string;

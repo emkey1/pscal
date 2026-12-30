@@ -36,6 +36,84 @@ check() {
     fi
 }
 
+# A link to an absolute path led nowhere, since the kernel looked for it outside the app's tree.
+# So did a relative one that climbs past the root, which is stored and read as an absolute one.
+check absolute_links '
+mkdir -p a/b other
+echo inside > a/b/f
+ln -s /a/b/f file
+ln -s /a/b dir
+ln -s / top
+ln -s /a/b/none none
+ln -s ../../../../a/b/f a/b/up
+cat file dir/f top/a/b/f a/b/up
+readlink file dir top none a/b/up
+echo "seen: $(ls -l file | sed "s/.* file/file/"), $(stat -c %s file) bytes"
+[ -e file ] && [ ! -e none ] && [ -L none ] && [ -d dir ] && echo tests
+readlink -f dir/f; realpath top/a/b
+cp -P file other/; mv dir other/; cat other/file other/dir/f; readlink other/dir
+tar cf t.tar file other; mkdir out; tar xf t.tar -C out; cat out/file out/other/dir/f; readlink out/file
+cd other/dir && pwd && pwd -P
+echo more >> /file; wc -l < /a/b/f | tr -d " "
+rm /file; ls /a/b/f; find /other -type l | sort
+ln -s /proc/self/cmdline /me; readlink /me; ln -sf /dev/null /void; echo x > /void && readlink /void
+exit 0' 'inside
+inside
+inside
+inside
+/a/b/f
+/a/b
+/
+/a/b/none
+/a/b/f
+seen: file -> /a/b/f, 6 bytes
+tests
+/a/b/f
+/a/b
+inside
+inside
+/a/b
+inside
+inside
+/a/b/f
+/other/dir
+/a/b
+2
+/a/b/f
+/other/dir
+/other/file
+/proc/self/cmdline
+/dev/null'
+
+# `bash` is this shell in the apps, by every way to start it.
+check command_bash '
+printf "%s\n" "#!/bin/bash" "echo script \$# \$1" > s.sh; chmod +x s.sh
+bash -c "echo c \$0 \$1" name one
+bash s.sh a b; ./s.sh a; /bin/bash s.sh; /usr/bin/bash -e s.sh x; /usr/bin/env bash s.sh y
+echo "echo from input" | bash
+bash --norc --noprofile -c "set -o pipefail; false | true; echo \$?"
+echo z | xargs bash -c "echo xargs \$1" _
+find s.sh -exec bash -c "echo find \$1" _ {} \;
+bash -c "exit 7"; echo $?
+type -t bash; command -v bash > /dev/null && echo there
+( exec bash -c "echo exec" )
+bash -c "echo \${BASH_VERSINFO[0]}"
+exit 0' 'c name one
+script 2 a
+script 1 a
+script 0
+script 1 x
+script 1 y
+from input
+1
+xargs z
+find s.sh
+7
+builtin
+there
+exec
+5'
+
 # A link to a folder, named on the command line, shows the folder unless the listing is long. It
 # printed the link's own name whenever the output was not coloured, as in a pipe.
 check ls_link_to_folder '

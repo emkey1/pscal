@@ -609,7 +609,13 @@ final class UITextField: UIControl, NSTextFieldDelegate {
         get { field.textColor }
         set { field.textColor = newValue }
     }
-    override var accessibilityLabel: String? { didSet { field.setAccessibilityLabel(accessibilityLabel) } }
+    // The field's cell is what VoiceOver meets.
+    override var accessibilityLabel: String? {
+        didSet {
+            field.setAccessibilityLabel(accessibilityLabel)
+            field.cell?.setAccessibilityLabel(accessibilityLabel)
+        }
+    }
     override var accessibilityIdentifier: String? { didSet { field.setAccessibilityIdentifier(accessibilityIdentifier) } }
 
     override var canBecomeFirstResponder: Bool { true }

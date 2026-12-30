@@ -58,6 +58,9 @@
 //   explorer interrupt      Ctrl-C there, which ends it
 //   explorer stop           puts the running program away; close closes the window
 //   explorer local OP NAME  an instruction OP uses the variable NAME
+//   panel up|gone          a panel for picking a folder is on the screen, or none is
+//   labels N               every control in the windows on the screen has a name to be read out, and
+//                          there are at least N of them
 //   welcome sheet|tour N|none       what of the welcome is up: the sheet, or the tour at step N from 1
 //   welcome press TITLE     clicks a button of the sheet or the panel
 //   desk ...       works Workspace, see MacSelfTestWorkspace
@@ -237,6 +240,23 @@ enum MacSelfTest {
             await desk(argument)
         case "welcome":
             await welcome(argument)
+        case "labels":
+            // SwiftUI makes its part of the tree only once somebody asks from outside, as VoiceOver does. It is
+            // enough that the app asks about itself, which needs no permission.
+            await withCheckedContinuation { done in
+                DispatchQueue.global().async {
+                    var role: AnyObject?
+                    _ = AXUIElementCopyAttributeValue(AXUIElementCreateApplication(getpid()), kAXRoleAttribute as CFString, &role)
+                    done.resume()
+                }
+            }
+            await pause(0.5)
+            var seen = 0, met: Set<ObjectIdentifier> = [], nameless: [String] = []
+            for window in NSApp.windows where window.isVisible {
+                look(at: window, in: window.title, seen: &seen, met: &met, nameless: &nameless)
+            }
+            check(nameless.isEmpty && seen >= Int(argument) ?? 1,
+                  "\(line): \(seen) controls of \(met.count) things" + nameless.map { "\n  no name: " + $0 }.joined())
         case "resize":
             let size = argument.split(separator: " ").compactMap { Double($0) }
             if size.count == 2 { window?.setContentSize(NSSize(width: size[0], height: size[1])) }
@@ -392,6 +412,11 @@ enum MacSelfTest {
             while Date() < end, panel() != nil { await pause(0.1) }
             pickedFolder = nil
             check(panel() == nil, line)
+        case "panel":
+            let end = Date().addingTimeInterval(8)
+            func isUp() -> Bool { NSApp.windows.contains { $0.isVisible && $0 is NSOpenPanel } }
+            while Date() < end, isUp() != (argument == "up") { await pause(0.1) }
+            check(isUp() == (argument == "up"), line)
         case "command":
             press(argument, keyCode: 0xFF, flags: .command)
         case "find":
@@ -791,6 +816,43 @@ enum MacSelfTest {
         }
         while Date() < end, state() != line { await pause(0.05) }
         check(state() == line, "welcome \(line), found \(state())")
+    }
+
+    /// What VoiceOver walks through. SwiftUI's things answer the same questions without saying that they do.
+    private static func look(at thing: Any, in place: String, depth: Int = 0, seen: inout Int,
+                             met: inout Set<ObjectIdentifier>, nameless: inout [String]) {
+        guard depth < 90, let element = thing as? NSObject, !(element is WKWebView),
+              (element as? NSView)?.isHidden != true, met.insert(ObjectIdentifier(element)).inserted else { return }
+        func ask(_ question: String, _ other: NSObject? = nil) -> Any? {
+            let element = other ?? element
+            let selector = NSSelectorFromString(question)
+            guard element.responds(to: selector) else { return nil }
+            return element.perform(selector)?.takeUnretainedValue()
+        }
+        func text(_ question: String) -> String? { (ask(question) as? String).flatMap { $0.isEmpty ? nil : $0 } }
+        let caption = ask("accessibilityTitleUIElement") as? NSObject
+        let said = text("accessibilityLabel") ?? text("accessibilityTitle") ?? caption.flatMap { ask("accessibilityValue", $0) as? String }
+        let role = text("accessibilityRole") ?? ""
+        let controls: [NSAccessibility.Role] = [.button, .popUpButton, .menuButton, .checkBox, .radioButton, .slider, .textField,
+                                                .textArea, .comboBox, .image, .incrementor, .colorWell, .disclosureTriangle, .link]
+        // A window's own three buttons, and what a scroll bar is made of, have a kind that says what they are.
+        if controls.contains(NSAccessibility.Role(rawValue: role)), !element.className.hasPrefix("_NSTheme"),
+           !element.className.contains("ScrollerPart") {
+            seen += 1
+            if said == nil {
+                nameless.append("\(role) in \(place), \(element.className), "
+                    + "value \(ask("accessibilityValue").map { String(describing: $0).prefix(40) } ?? "none"), "
+                    + "identifier \(text("accessibilityIdentifier") ?? "none")")
+            }
+        }
+        // A view that is nothing by itself may answer for what is in it only through its own views.
+        var children = ask("accessibilityChildren") as? [Any] ?? []
+        if let window = element as? NSWindow, let content = window.contentView { children.append(content) }
+        if children.isEmpty, let view = element as? NSView { children = view.subviews }
+        for child in children {
+            look(at: child, in: said.map { place + " / " + $0.prefix(30) } ?? place, depth: depth + 1, seen: &seen, met: &met,
+                 nameless: &nameless)
+        }
     }
 
     private static func menu(_ title: String) {

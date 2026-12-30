@@ -2264,6 +2264,15 @@ char *pscalRuntimeCopyMarketingVersion(void) {
     }
 }
 
+size_t pscalRuntimeRenewLinks(void) {
+    return pathTruncateRenewLinks();
+}
+
+bool pscalRuntimeWaitIsOver(void) {
+    VProc *vp = vprocCurrent();
+    return vp && (vprocWaitIfStopped(vp) || vprocTaskKilledHere() || vprocTaskInterruptedHere() || vprocInterruptPending());
+}
+
 char *pscalRuntimeCopyMountTargets(void) {
     std::string list;
     size_t count = pathTruncateMountSnapshot(NULL, 0);

@@ -1279,6 +1279,53 @@ struct SdlTabView: View {
     }
 }
 
+/// What a program's thread waits for from the main thread, which may be busy, or gone from the screen with the app.
+private final class MainThreadAnswer<T>: @unchecked Sendable {
+    private let lock = NSLock()
+    private let come = DispatchSemaphore(value: 0)
+    private var answer: T?
+    private var begun = false
+    private var abandoned = false
+
+    /// On the main thread. False when nobody waits any more, and then the work is left undone.
+    func begin() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        begun = !abandoned
+        return begun
+    }
+
+    func give(_ value: T) {
+        lock.lock()
+        answer = value
+        lock.unlock()
+        come.signal()
+    }
+
+    /// Nil after a signal for the program that waits, or when `limit` tenths of a second went by before the work had
+    /// begun, or three times that before it was done. Tenths are counted and not the clock, which runs on while iOS has
+    /// the app stopped. `eachSecond` runs on the thread that waits.
+    func wait(limit: Int?, eachSecond: () -> Void = {}) -> T? {
+        var tenths = 0
+        while come.wait(timeout: .now() + .milliseconds(100)) == .timedOut {
+            tenths += 1
+            lock.lock()
+            let most = limit.map { begun ? $0 * 3 : $0 }
+            lock.unlock()
+            if pscalRuntimeWaitIsOver() || tenths >= most ?? .max {
+                lock.lock()
+                defer { lock.unlock() }
+                abandoned = true
+                return answer
+            }
+            if tenths % 10 == 0 { eachSecond() }
+        }
+        lock.lock()
+        defer { lock.unlock() }
+        return answer
+    }
+}
+
 private func runOnMainBlocking<T>(_ label: String, work: @MainActor @escaping () -> T) -> T? {
     let start = DispatchTime.now()
     tabInitLog("\(label) enqueue thread=\(Thread.isMainThread ? "main" : "bg")")
@@ -1287,13 +1334,12 @@ private func runOnMainBlocking<T>(_ label: String, work: @MainActor @escaping ()
             work()
         }
     }
-    var result: T?
-    let semaphore = DispatchSemaphore(value: 0)
+    let answer = MainThreadAnswer<T>()
     Task { @MainActor in
-        result = work()
-        semaphore.signal()
+        if answer.begin() { answer.give(work()) }
     }
-    semaphore.wait()
+    let result = answer.wait(limit: 100)
+    if result == nil { NSLog("PSCAL: %@ had no answer from the main thread", label) }
     let end = DispatchTime.now()
     let elapsedMs = Double(end.uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000.0
     tabInitLog("\(label) completed wait_ms=\(String(format: "%.1f", elapsedMs))")
@@ -1554,17 +1600,19 @@ private final class RuntimeMountFolderPicker: NSObject {
             popover.sourceRect = presenter.view.bounds
         }
         presenter.present(picker, animated: true)
+        shown = picker
 #else
         self.completion = completion
 
         let panel = NSOpenPanel()
+        shown = panel
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
         panel.prompt = "Mount"
         panel.message = "Choose a folder to mount. Programs in PSCAL will be able to read and change what is in it."
         panel.begin { [weak self] response in
-            guard let self else { return }
+            guard let self, self.shown === panel else { return } // else it was dismissed
             var chosen = response == .OK ? panel.url : nil
 #if DEBUG
             chosen = MacSelfTest.pickedFolder ?? chosen
@@ -1575,6 +1623,40 @@ private final class RuntimeMountFolderPicker: NSObject {
                 self.finish(path: nil, err: Int32(ECANCELED))
             }
         }
+#endif
+    }
+
+    private var missing = 0
+#if canImport(UIKit)
+    private weak var shown: UIViewController?
+
+    /// iOS doesn't say so when a sheet can't come up, or goes with the window it was over.
+    func noticeIfGone() {
+        guard completion != nil else { missing = 0; return }
+        missing = shown?.presentingViewController != nil ? 0 : missing + 1
+        if missing >= 3 {
+            missing = 0
+            finish(path: nil, err: Int32(ECANCELED))
+        }
+    }
+#else
+    private weak var shown: NSOpenPanel?
+
+    /// The Mac's panel always answers.
+    func noticeIfGone() {}
+#endif
+
+    /// Nobody waits for the folder any more.
+    func dismiss() {
+        guard completion != nil else { return }
+        completion = nil
+        missing = 0
+#if canImport(UIKit)
+        shown?.dismiss(animated: true)
+#else
+        let panel = shown
+        shown = nil
+        panel?.cancel(nil)
 #endif
     }
 
@@ -1667,24 +1749,26 @@ func pscalRuntimePickMountSourceDirectory() -> UnsafeMutablePointer<CChar>? {
         return nil
     }
 
-    let semaphore = DispatchSemaphore(value: 0)
-    var selectedPath: String?
-    var pickErrno: Int32 = Int32(EAGAIN)
-
+    // The user may take as long as they like. The wait ends with the picker, however that goes, and with a signal for
+    // the program: Ctrl-C, kill, or its tab closing.
+    let answer = MainThreadAnswer<(path: String?, error: Int32)>()
     DispatchQueue.main.async {
-        RuntimeMountFolderPicker.shared.present { path, err in
-            selectedPath = path
-            pickErrno = err
-            semaphore.signal()
-        }
+        guard answer.begin() else { return }
+        RuntimeMountFolderPicker.shared.present { path, err in answer.give((path, err)) }
     }
-    semaphore.wait()
-
-    guard let selectedPath else {
-        errno = pickErrno
+    let picked = answer.wait(limit: nil) {
+        DispatchQueue.main.async { RuntimeMountFolderPicker.shared.noticeIfGone() }
+    }
+    guard let picked else {
+        DispatchQueue.main.async { RuntimeMountFolderPicker.shared.dismiss() }
+        errno = EINTR
         return nil
     }
-    return strdup(selectedPath)
+    guard let path = picked.path else {
+        errno = picked.error
+        return nil
+    }
+    return strdup(path)
 }
 
 @_cdecl("pscalRuntimeEnsureMountSourceAccess")
