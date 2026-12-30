@@ -665,7 +665,7 @@ def write_bytecode(builder: BytecodeBuilder, path: Path, vm_version: int, format
     header.extend(struct.pack("<H", format_version))
     header.extend(struct.pack("<H", vm_version))
     # flags bits 0..7 are the FrontendKind the chunk expects (cache.c's
-    # PSB3_FLAG_FRONTEND_MASK); bits 8..31 are reserved. 0 is
+    # PSB3_FLAG_FRONTEND_MASK); the others stay 0 here. 0 is
     # FRONTEND_KIND_UNKNOWN -- tiny indexes strings from 1 like Pascal, so
     # the Pascal-compatible defaults an unrecorded frontend gets are what it
     # wants. A 0-based frontend targeting the VM would have to set this.
@@ -711,8 +711,11 @@ def main(argv: List[str]) -> int:
     src_path = Path(argv[1])
     out_path = Path(argv[2])
     source = src_path.read_text(encoding="utf-8")
-    tokens = tokenize(source)
-    program = Parser(tokens).parse()
+    try:
+        program = Parser(tokenize(source)).parse()
+    except SyntaxError as error:
+        print(f"{src_path}: {error}", file=sys.stderr)
+        return 1
     compiler = tinyCompiler(Path(__file__).resolve().parent.parent)
     builder = compiler.compile(program)
     vm_version = load_vm_version(compiler.root)

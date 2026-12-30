@@ -8,6 +8,9 @@ in both files (a section missing from one counts as a difference). Otherwise
 prints one line per difference and exits 1. The container format is read with
 Tests/vm_verify_corpus/psb3.py, which mirrors core/cache.c.
 
+FILE is compared by the files' names: a file that pscalasm or --emit-bytecode
+writes keeps no directories, an entry of the cache does.
+
 --types-as-loaded compares the TYPE section the way the loader sees it:
 readTypesSection() hands each entry to insertType(), which keeps one entry per
 name (compared without case, as findTypeEntry() does) and lets the last
@@ -70,6 +73,24 @@ def types_as_loaded(data):
     return table
 
 
+def files_by_name(data):
+    """FILE section bytes -> (the files' names, [(code offset, file number)])."""
+    count, pos = psb3.decode_varint(data, 0)
+    names = []
+    for _ in range(count):
+        length, pos = psb3.decode_varint(data, pos)
+        names.append(data[pos:pos + length].rsplit(b"/", 1)[-1])
+        pos += length
+    count, pos = psb3.decode_varint(data, pos)
+    spans, start = [], 0
+    for _ in range(count):
+        step, pos = psb3.decode_varint(data, pos)
+        which, pos = psb3.decode_varint(data, pos)
+        start += step
+        spans.append((start, which))
+    return names, spans
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--ignore", action="append", default=[],
@@ -96,6 +117,10 @@ def main():
         if da is None or db is None:
             problems.append(f"section {fourcc(sid)} present only in "
                             f"{args.a if db is None else args.b}")
+        elif sid == psb3.SEC_FILE:
+            fa, fb = files_by_name(da), files_by_name(db)
+            if fa != fb:
+                problems.append(f"section FILE differs: {fa} vs {fb}")
         elif sid == psb3.SEC_TYPE and args.types_as_loaded:
             ta, tb = types_as_loaded(da), types_as_loaded(db)
             for name in sorted(set(ta) | set(tb)):

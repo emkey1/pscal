@@ -175,20 +175,22 @@ if(NOT GIT_DESCRIBE_RESULT EQUAL 0 OR PSCAL_GIT_TAG STREQUAL "")
     set(PSCAL_GIT_TAG "untagged")
 endif()
 
-# Frontend versions. Each frontend executable reports its component's VERSION
+# Versions. Each frontend, also as the apps' library, reports its component's VERSION
 # (date of the last language-affecting change -- what its standalone and rootfs
 # builds report too) plus the component commit it was built from, e.g.
 # 2026-09-19-1+233cb06. VERSION is read at configure time and is a configure
 # dependency. The commit is regenerated on every build, into a header that only
 # that frontend's own sources include (core/build_info.h), so a new commit
 # recompiles the files that print it -- not the tree, which is why the stamp
-# above stays fixed per build directory.
+# above stays fixed per build directory. The programs that work on bytecode
+# (pscalvm, pscald, pscalasm, pscaljson2bc) go by pscal-core, which has no VERSION:
+# they print that stamp and pscal-core's commit.
 set(PSCAL_BUILD_COMMIT_DIR "${CMAKE_BINARY_DIR}/generated/build_commit")
 add_custom_target(pscal_build_commits
     COMMAND "${CMAKE_COMMAND}"
         "-DPSCAL_SOURCE_DIR=${CMAKE_SOURCE_DIR}"
         "-DOUT_DIR=${PSCAL_BUILD_COMMIT_DIR}"
-        "-DCOMPONENTS=pascal,clike,rea,aether,exsh"
+        "-DCOMPONENTS=pascal,clike,rea,aether,exsh,pscal-core"
         -P "${CMAKE_SOURCE_DIR}/cmake/PscalBuildCommit.cmake"
     # Undeclared, Ninja would recompile the files that include them one build late.
     BYPRODUCTS
@@ -197,6 +199,7 @@ add_custom_target(pscal_build_commits
         "${PSCAL_BUILD_COMMIT_DIR}/rea/pscal_build_commit.h"
         "${PSCAL_BUILD_COMMIT_DIR}/aether/pscal_build_commit.h"
         "${PSCAL_BUILD_COMMIT_DIR}/exsh/pscal_build_commit.h"
+        "${PSCAL_BUILD_COMMIT_DIR}/pscal-core/pscal_build_commit.h"
     COMMENT "Recording frontend build commits"
     VERBATIM)
 
@@ -2428,6 +2431,7 @@ pscal_add_static_library(pscal_pascal_static
     FRONTEND FRONTEND_PASCAL
     KIND pascal
     SOURCES ${PASCAL_FRONTEND_SOURCES})
+pscal_frontend_version(pscal_pascal_static pascal)
 target_link_libraries(pscal_pascal_static PUBLIC pscal_core_static)
 if(NOT PSCAL_PLATFORM_IOS AND BUILD_DASCAL)
     add_pscal_executable(dascal ${PASCAL_FRONTEND_SOURCES})
@@ -2444,10 +2448,12 @@ endif()
 set(PSCAL_VM_SOURCES components/pscal-core/src/vm/vm_main.c)
 if(NOT PSCAL_PLATFORM_IOS)
     add_pscal_executable(pscalvm ${PSCAL_VM_SOURCES})
+    pscal_frontend_version(pscalvm pscal-core)
 endif()
 if(PSCAL_BUILD_STATIC_LIBS)
     pscal_add_static_library(pscal_vm_static
         SOURCES ${PSCAL_VM_SOURCES})
+    pscal_frontend_version(pscal_vm_static pscal-core)
     target_link_libraries(pscal_vm_static PUBLIC pscal_core_static)
 endif()
 
@@ -2462,13 +2468,17 @@ if(BUILD_PSCALD)
     if(NOT PSCAL_PLATFORM_IOS)
         add_pscal_executable(pscald ${DISASSEMBLER_SOURCES})
         add_pscal_executable(pscalasm ${ASSEMBLER_SOURCES})
+        pscal_frontend_version(pscald pscal-core)
+        pscal_frontend_version(pscalasm pscal-core)
     endif()
     if(PSCAL_BUILD_STATIC_LIBS)
         pscal_add_static_library(pscal_pscald_static
             SOURCES ${DISASSEMBLER_SOURCES})
+        pscal_frontend_version(pscal_pscald_static pscal-core)
         target_link_libraries(pscal_pscald_static PUBLIC pscal_core_static)
         pscal_add_static_library(pscal_pscalasm_static
             SOURCES ${ASSEMBLER_SOURCES})
+        pscal_frontend_version(pscal_pscalasm_static pscal-core)
         target_link_libraries(pscal_pscalasm_static PUBLIC pscal_core_static)
     endif()
 endif()
@@ -2568,6 +2578,7 @@ if(PSCAL_BUILD_STATIC_LIBS)
     pscal_add_static_library(pscal_exsh_static
         FRONTEND FRONTEND_SHELL
         SOURCES ${SHELL_SOURCES})
+    pscal_frontend_version(pscal_exsh_static exsh)
     target_link_libraries(pscal_exsh_static PUBLIC pscal_core_static)
     target_compile_definitions(pscal_exsh_static PRIVATE EXSH_RELEASE_VERSION="${EXSH_RELEASE_VERSION}")
 endif()
@@ -2575,6 +2586,7 @@ if(SMALLCLUE_WITH_EXSH AND NOT TARGET pscal_exsh_static)
     pscal_add_static_library(pscal_exsh_static
         FRONTEND FRONTEND_SHELL
         SOURCES ${SHELL_SOURCES})
+    pscal_frontend_version(pscal_exsh_static exsh)
     target_link_libraries(pscal_exsh_static PUBLIC pscal_core_static)
     target_compile_definitions(pscal_exsh_static PRIVATE EXSH_RELEASE_VERSION="${EXSH_RELEASE_VERSION}")
 endif()
@@ -2690,12 +2702,14 @@ endif()
 if(PSCAL_BUILD_STATIC_LIBS)
     pscal_add_static_library(pscal_clike_static
         SOURCES ${CLIKE_SOURCES})
+    pscal_frontend_version(pscal_clike_static clike)
     target_link_libraries(pscal_clike_static PUBLIC pscal_core_static)
 endif()
 if(PSCAL_BUILD_STATIC_LIBS)
     pscal_add_static_library(pscal_clike_repl_static
         FRONTEND FRONTEND_CLIKE
         SOURCES ${CLIKE_REPL_SOURCES})
+    pscal_frontend_version(pscal_clike_repl_static clike)
     target_link_libraries(pscal_clike_repl_static PUBLIC pscal_core_static)
 endif()
 
@@ -2772,6 +2786,7 @@ if(PSCAL_BUILD_STATIC_LIBS)
     pscal_add_static_library(pscal_rea_static
         FRONTEND FRONTEND_REA
         SOURCES ${REA_SOURCES})
+    pscal_frontend_version(pscal_rea_static rea)
     target_link_libraries(pscal_rea_static PUBLIC pscal_core_static)
 endif()
 
@@ -3249,6 +3264,9 @@ if(NOT PSCAL_PLATFORM_IOS)
             --manifest ${_tests}/scope_verify/${_lang}/tests/manifest.json)
     endforeach()
 
+    # The options of every program: in its source, in its help and in its manual.
+    pscal_add_suite(cli_options python3 ${_tests}/cli_options/run.py)
+
     # The VM, the bytecode's files and the tools that read and write them.
     pscal_add_suite(pscalvm_frontend_tests bash ${_tests}/run_pscalvm_frontend_tests.sh)
     pscal_add_suite(explore_tests bash ${_tests}/run_explore_tests.sh)
@@ -3263,6 +3281,9 @@ if(NOT PSCAL_PLATFORM_IOS)
     pscal_add_suite(vm_thread_stress bash ${_tests}/vm_thread_stress/run.sh)
     pscal_add_suite(vm_stack_growth bash ${_tests}/vm_stack_growth_stress/run.sh)
     pscal_add_suite(vm_ext_plugin bash ${_tests}/vm_ext_plugin/run.sh)
+    pscal_add_suite(vm_bench python3 ${_tests}/vm_bench/run_vm_bench.py --no-record --runs 1)
+    pscal_add_suite(value_copies python3 ${_tests}/value_copies/run.py $<TARGET_FILE:pascal> --programs 1000 --jobs 4)
+    pscal_add_suite(value_places python3 ${_tests}/value_places/run.py $<TARGET_FILE:pascal> --every 3 --jobs 4)
     pscal_add_suite(robustness python3 ${_tests}/robustness/run.py --patience 3 --jobs 4)
     pscal_add_suite(http_tls python3 ${_tests}/http_tls/run.py)
     pscal_add_suite(landscape_gl_context bash ${_tests}/run_landscape_gl_context_test.sh)
@@ -3298,9 +3319,12 @@ if(NOT PSCAL_PLATFORM_IOS)
 
     # The files that .github/workflows names.
     pscal_add_suite(workflow_paths python3 ${_tests}/tools/verify_workflow_paths.py)
+    # The documents of all the repositories: files, headings and commits that they name are there.
+    pscal_add_suite(docs_checked python3 ${_tests}/docs/run.py)
+    pscal_add_suite(docs_commits python3 ${_tests}/docs/commits.py)
 
     # These run several programs at a time themselves.
-    set_tests_properties(exsh_tests robustness native_cache PROPERTIES PROCESSORS 4)
+    set_tests_properties(exsh_tests robustness native_cache value_copies value_places PROPERTIES PROCESSORS 4)
     # The long ones first, or the last of them runs alone at the end.
     set_tests_properties(exsh_tests PROPERTIES COST 100)
     set_tests_properties(aether_tests pascal_tests clike_tests exsh_terminal robustness PROPERTIES COST 50)
@@ -3314,6 +3338,7 @@ set(JSON2BC_SOURCES
 )
 if(NOT PSCAL_PLATFORM_IOS)
     add_executable(pscaljson2bc ${JSON2BC_SOURCES})
+    pscal_frontend_version(pscaljson2bc pscal-core)
     target_link_libraries(pscaljson2bc PRIVATE pscal_core_static)
     if(PSCAL_HAS_LIBCURL)
         if(TARGET CURL::libcurl)
@@ -3363,6 +3388,7 @@ endif()
 if(PSCAL_BUILD_STATIC_LIBS)
     pscal_add_static_library(pscal_json2bc_static
         SOURCES ${JSON2BC_SOURCES})
+    pscal_frontend_version(pscal_json2bc_static pscal-core)
     target_link_libraries(pscal_json2bc_static PUBLIC pscal_core_static)
 endif()
 

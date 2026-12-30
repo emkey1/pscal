@@ -8,7 +8,8 @@ All benchmarks are written in Pascal (the most direct frontend onto the VM)
 and self-time their workload with `RealTimeClock()`, so the reported number
 excludes compile/startup time.  Each prints a deterministic `check=` value;
 the runner fails loudly on a mismatch, because a changed check means the VM's
-semantics changed and the timing is not comparable.
+semantics changed and the timing is not comparable. `ctest` runs each of them once
+as the suite `vm_bench`, for these values alone.
 
 | Benchmark | Exercises |
 |-----------|-----------|

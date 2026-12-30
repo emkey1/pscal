@@ -1,0 +1,357 @@
+# What a program does with a value, for run.py: `@` is the value, `@@` a plain @. A line
+# `| …` is declared in front of every program, `== TYPE := start` begins the lines of a type
+# with the statements that give the value first, and `use => output` is one line; with `! `
+# in front it changes the value. In the output, `|` stands for the end of a line.
+| type TI = array[1..3] of integer; TC = array[1..4] of char; TK = array[1..4] of char; TZ = array[0..5] of char; TM = array[1..2, 1..3] of integer; TD = array of integer; TDD = array of TD;
+| type TR = record a: integer; b: string; c: TI end; TS = set of 0..15; TE = (red, green, blue); TW = array[TE] of integer;
+| type PI = ^integer; PR = ^TR; TF = function(x: integer): integer; TG = array[1..2] of TR; TH = array of string; TB = array[0..2] of boolean;
+| type SS = string[10]; TL = set of char; TN = 1..9;
+| function twice(x: integer): integer; begin twice := 2 * x end;
+| function thrice(x: integer): integer; begin thrice := 3 * x end;
+| function sum(a: TI): integer; begin sum := a[1] + a[2] + a[3] end;
+| function sumc(const a: TI): integer; begin sumc := a[1] + a[2] + a[3] end;
+| procedure addv(var a: TI); begin a[1] := a[1] + 1 end;
+| function open1(const a: array of integer): integer; begin open1 := high(a) * 100 + a[0] end;
+| function openv(var a: array of integer): integer; begin a[0] := a[0] + 1; openv := a[0] + a[high(a)] end;
+| function openb(a: array of integer): integer; begin a[0] := 77; openb := length(a) + a[1] end;
+| function mat(const m: TM): integer; begin mat := m[1, 1] * 10 + m[2, 3] end;
+| function dynl(a: TD): integer; begin dynl := length(a) * 10 + a[0] end;
+| function rsum(r: TR): integer; begin r.a := r.a + 1; rsum := r.a + r.c[2] end;
+| procedure radd(var r: TR); begin r.a := r.a + 1; r.c[1] := 9; r.b := r.b + '!' end;
+| function rback(const r: TR): TR; begin rback := r end;
+| function iback(const a: TI): TI; begin iback := a end;
+| function many(const a: array of const): integer; begin many := length(a) end;
+| procedure addi(var x: integer); begin x := x + 1 end;
+| procedure adds(var x: string); begin x := x + '+' end;
+| function angle(const x: string): string; begin angle := '<' + x + '>' end;
+| var gi, ni: TI; gc, nc: TC; gd, nd: TD; gm, nm: TM; gr, nr: TR; gs, ns: TS; gn, nn: integer; gt, nt: string; gg, ng: TG;
+|     gf, nf: TF; gp, np: PI; gdd, ndd: TDD; gh, nh: TH; gb, nb: boolean; ge, ne: TE; gx, nx: double;
+| procedure fresh; begin gi := ni; gc := nc; gd := nd; gm := nm; gr := nr; gs := ns; gn := nn; gt := nt; gg := ng;
+|   gf := nf; gp := np; gdd := ndd; gh := nh; gb := nb; ge := ne; gx := nx end;
+
+== TI := @[1] := 1; @[2] := 2; @[3] := 4;
+gi := @; writeln(gi[1], gi[2], gi[3]) => 124
+! gi[1] := 7; gi[3] := 8; @ := gi; writeln(@[1], @[2], @[3]) => 708
+! i := 0; @[1] := 5; @[i + 2] := 6; writeln(@[1], @[2], @[3]) => 564
+i := 2; writeln(@[i], ' ', @[i] + @[i + 1], ' ', @[@[2] - 1]) => 2 6 1
+! i := 1; @[i] := @[i + 1] + @[i + 2]; writeln(@[1]) => 6
+! inc(@[2]); inc(@[2], 5); dec(@[3]); writeln(@[2], ' ', @[3]) => 8 3
+! addi(@[1]); addi(@[1]); writeln(@[1]) => 3
+writeln(sum(@), ' ', sumc(@), ' ', open1(@), ' ', openb(@), ' ', @[1]) => 7 7 201 5 1
+! addv(@); writeln(@[1], ' ', openv(@), ' ', @[1]) => 2 7 3
+writeln(length(@), ' ', low(@), ' ', high(@), ' ', sizeof(@) div sizeof(integer)) => 3 1 3 3
+n := 0; for i in @ do n := n * 10 + i; writeln(n) => 124
+n := 0; for i := low(@) to high(@) do n := n * 10 + @[i]; writeln(n) => 124
+! for i := 1 to 3 do @[i] := i * i; writeln(sum(@)) => 14
+! fillchar(@, sizeof(@), 0); writeln(sum(@)) => 0
+! gi[1] := 9; gi[2] := 8; gi[3] := 7; move(gi, @, sizeof(gi)); writeln(@[1], @[2], @[3]) => 987
+move(@, gi, sizeof(gi)); writeln(gi[1], gi[2], gi[3]) => 124
+move(@[2], gi[1], 2 * sizeof(integer)); writeln(gi[1], gi[2], gi[3]) => 240
+gg[2].c := @; writeln(gg[2].c[3], gg[1].c[3]) => 40
+gi := iback(@); writeln(sum(iback(@)), gi[2]) => 72
+str(@[3], s); writeln(s, @[3]:4, @[1]:2) => 4   4 1
+! @[1] := @[1] + 1; @[1] += 4; @[2] *= 5; @[3] -= 1; writeln(@[1], ' ', @[2], ' ', @[3]) => 6 10 3
+! gp := @@@[2]; gp^ := 50; writeln(@[2], ' ', gp^) => 50 50
+if @[1] in [1, 2] then writeln('in') else writeln('out') => in
+case @[3] of 1: writeln('one'); 4: writeln('four') else writeln('none') end => four
+! val('77', @[2], n); writeln(@[2], ' ', n) => 77 0
+! gi := @; gi[1] := 100; writeln(@[1], ' ', gi[1]); @[2] := 200; writeln(gi[2]) => 1 100|2
+gn := sum(@) + sumc(@) * 2; writeln(gn) => 21
+writeln(many([@[1], 'x', @[2]])) => 3
+writeln((@[1] = 1) and (@[2] <> 1), ' ', @[1] < @[2], ' ', -@[3], ' ', not odd(@[2])) => TRUE TRUE -4 TRUE
+
+== TC := @ := 'abcd';
+writeln(@) => abcd
+writeln(@, '|', @[2], '|', length(@)) => abcd|b|4
+s := @; writeln(s, length(s)) => abcd4
+writeln(@ = 'abcd', ' ', @ <> 'abcd', ' ', @ < 'abce', ' ', 'abcd' = @) => TRUE FALSE TRUE TRUE
+s := @ + 'x'; writeln(s, ' ', 'x' + @, ' ', @ + @) => abcdx xabcd abcdabcd
+! @ := 'wxyz'; writeln(@, @[4]) => wxyzz
+! @[1] := 'Q'; writeln(@) => Qbcd
+! gt := 'mnop'; @ := gt; writeln(@) => mnop
+gc := @; gc[1] := 'z'; writeln(gc, @) => zbcdabcd
+writeln(angle(@), pos('c', @), copy(@, 2, 2), upcase(@[1])) => <abcd>3bcA
+n := 0; for i := 1 to 4 do n := n + ord(@[i]); writeln(n) => 394
+if @ = 'abcd' then writeln('same') => same
+writeln(@:6, '|', @:2) =>   abcd|abcd
+s := ''; for i := 4 downto 1 do s := s + @[i]; writeln(s) => dcba
+s := @[1] + @[2]; writeln(s) => ab
+gc := @; writeln(gc = @, @ <> gc, gc < @) => TRUEFALSEFALSE
+gc := 'abce'; writeln(gc = @, @ <> gc, @ < gc, gc >= @) => FALSETRUETRUETRUE
+! @ := 'xy'; writeln(@[1], @[2], ord(@[3]), ord(@[4]), length(@)) => xy004
+! @ := 'q'; writeln(@[1], ord(@[2])) => q0
+! gt := 'longer'; @ := gt; writeln(@[1], @[4], length(@)) => lg4
+s := @; s := s + @; writeln(s, length(s)) => abcdabcd8
+writeln('<' + @ + '>', ' ', @[1] + @, length(@ + @)) => <abcd> aabcd8
+case @[2] of 'a': writeln(1); 'b': writeln(2) end => 2
+gb := (@ = 'abcd') and (@[1] < @[2]); writeln(gb) => TRUE
+if 'c' in [@[3], 'x'] then writeln('in') => in
+n := 0; for i := low(@) to high(@) do if @[i] >= 'c' then inc(n); writeln(n) => 2
+
+== TK := @[1] := 'a'; @[2] := 'b'; @[3] := 'c'; @[4] := 'd';
+writeln(@) => abcd
+writeln(@, '|', @[2], '|', length(@)) => abcd|b|4
+s := @; writeln(s, length(s)) => abcd4
+writeln(@ = 'abcd', ' ', @ <> 'abcd', ' ', @ < 'abce', ' ', 'abcd' = @) => TRUE FALSE TRUE TRUE
+s := @ + 'x'; writeln(s, ' ', 'x' + @, ' ', @ + @) => abcdx xabcd abcdabcd
+! @ := 'wxyz'; writeln(@, @[4]) => wxyzz
+! @[1] := 'Q'; writeln(@) => Qbcd
+! gt := 'mnop'; @ := gt; writeln(@) => mnop
+gc := @; gc[1] := 'z'; writeln(gc, @) => zbcdabcd
+writeln(angle(@), pos('c', @), copy(@, 2, 2), upcase(@[1])) => <abcd>3bcA
+n := 0; for i := 1 to 4 do n := n + ord(@[i]); writeln(n) => 394
+if @ = 'abcd' then writeln('same') => same
+writeln(@:6, '|', @:2) =>   abcd|abcd
+s := ''; for i := 4 downto 1 do s := s + @[i]; writeln(s) => dcba
+s := @[1] + @[2]; writeln(s) => ab
+gc := @; writeln(gc = @, @ <> gc, gc < @) => TRUEFALSEFALSE
+gc := 'abce'; writeln(gc = @, @ <> gc, @ < gc, gc >= @) => FALSETRUETRUETRUE
+! @ := 'xy'; writeln(@[1], @[2], ord(@[3]), ord(@[4]), length(@)) => xy004
+! @ := 'q'; writeln(@[1], ord(@[2])) => q0
+! gt := 'longer'; @ := gt; writeln(@[1], @[4], length(@)) => lg4
+s := @; s := s + @; writeln(s, length(s)) => abcdabcd8
+writeln('<' + @ + '>', ' ', @[1] + @, length(@ + @)) => <abcd> aabcd8
+case @[2] of 'a': writeln(1); 'b': writeln(2) end => 2
+gb := (@ = 'abcd') and (@[1] < @[2]); writeln(gb) => TRUE
+if 'c' in [@[3], 'x'] then writeln('in') => in
+n := 0; for i := low(@) to high(@) do if @[i] >= 'c' then inc(n); writeln(n) => 2
+
+== TZ := @ := 'abc';
+writeln(@, '|', length(@), ord(@[3]), ord(@[5])) => abc|600
+s := @; writeln(s, length(s)) => abc3
+writeln(@ = 'abc', @ + 'd', pos('c', @)) => TRUEabcd3
+! @ := 'hello!!'; writeln(@[5], @[0]) => !h
+! @[1] := #0; writeln(@, length(@)) => a6
+gt := @; gt := gt + '.'; writeln(gt) => abc.
+
+== TM := @[1, 1] := 1; @[1, 2] := 2; @[1, 3] := 3; @[2, 1] := 4; @[2, 2] := 5; @[2, 3] := 6;
+gm := @; writeln(gm[1, 1], gm[2, 3], gm[2][1]) => 164
+writeln(@[1, 2], @[2][3], @[1][3]) => 263
+i := 2; j := 3; writeln(@[i, j], @[i][j], @[i, j - 1]) => 665
+! i := 2; @[i, 1] := 7; @[i][2] := 8; writeln(@[2, 1], @[2, 2], @[1, 1]) => 781
+! inc(@[1, 2]); @[2, 2] := @[2, 2] + @[1, 1]; writeln(@[1, 2], @[2, 2]) => 36
+gn := 0; for i := 1 to 2 do for j := 1 to 3 do gn := gn * 10 + @[i, j]; writeln(gn) => 123456
+writeln(mat(@), ' ', length(@), length(@[1]), high(@[2]), low(@)) => 16 2331
+! gm[1, 1] := 9; gm[2, 3] := 8; @ := gm; writeln(@[1, 1], @[2, 3], @[1, 2]) => 980
+gm := @; gm[1, 1] := 0; writeln(@[1, 1], gm[1, 1]) => 10
+! gi[1] := 7; gi[2] := 8; gi[3] := 9; @[2] := gi; writeln(@[2, 1], @[2, 3], @[1, 1]) => 791
+gi := @[2]; writeln(gi[1], gi[2], gi[3]) => 456
+! @[1] := @[2]; writeln(@[1, 1], @[1, 3], @[2, 3]) => 466
+! gp := @@@[2, 2]; gp^ := 0; writeln(@[2, 2]) => 0
+! addi(@[2, 1]); writeln(@[2, 1]) => 5
+
+== TD := setlength(@, 4); @[0] := 5; @[1] := 6; @[2] := 7; @[3] := 8;
+writeln(length(@), high(@), low(@), @[0], @[3]) => 43058
+gd := @; writeln(length(gd), gd[1]); gd[1] := 9; writeln(@[1]) => 46|9
+gd := copy(@); gd[0] := 1; writeln(@[0], gd[0]); gd := copy(@, 1, 2); writeln(length(gd), gd[0]) => 51|26
+! setlength(@, 6); writeln(length(@), @[3], @[5]); setlength(@, 1); writeln(length(@), @[0]) => 680|15
+! @ := nil; writeln(length(@), @ = nil); setlength(@, 2); writeln(length(@), @ = nil, @ <> nil) => 0TRUE|2FALSETRUE
+writeln(@ = nil, ' ', @ <> nil, ' ', assigned(@), ' ', nil = @) => FALSE TRUE TRUE FALSE
+if @ <> nil then writeln('set') else writeln('empty') => set
+n := 0; for i in @ do n := n * 10 + i; writeln(n) => 5678
+setlength(gdd, 2); gdd[1] := @; writeln(gdd[1][0], length(gdd[0])) => 50
+writeln(dynl(@), ' ', open1(@), ' ', openb(@), ' ', @[0]) => 45 305 10 5
+! writeln(openv(@), ' ', @[0]) => 14 6
+! @[1] := @[2] + 1; inc(@[1]); addi(@[1]); writeln(@[1]) => 10
+gd := @; writeln(gd = @, gd <> @) => TRUEFALSE
+! setlength(@, length(@) + 1); @[high(@)] := 9; writeln(@[4], length(@)) => 95
+
+== TDD := setlength(@, 2); setlength(@[0], 2); setlength(@[1], 3); @[0][0] := 1; @[0][1] := 2; @[1][0] := 3; @[1][2] := 5;
+writeln(length(@), length(@[0]), length(@[1]), @[1, 2], @[0][1], high(@[1])) => 223522
+gdd := @; writeln(gdd[1][2], length(gdd)); gd := @[0]; writeln(gd[1]) => 52|2
+! setlength(@, 2, 4); writeln(length(@[0]), length(@[1]), @[0, 1]) => 442
+! setlength(@[0], 5); writeln(length(@[0]), @[0, 0]) => 51
+! @[0] := @[1]; @[0][0] := 9; writeln(@[1][0], length(@[0])) => 93
+n := 0; for i := 0 to high(@) do for j := 0 to high(@[i]) do n := n * 10 + @[i][j]; writeln(n) => 12305
+! gdd := copy(@); gdd[0] := nil; writeln(length(@[0]), length(gdd[0])) => 20
+! @ := nil; writeln(length(@)) => 0
+writeln(dynl(@[1]), ' ', open1(@[1])) => 33 203
+
+== TR := @.a := 1; @.b := 'two'; @.c[1] := 3; @.c[2] := 4; @.c[3] := 5;
+gr := @; gr.a := 9; writeln(@.a, @.b, @.c[2], gr.a, gr.b) => 1two49two
+! gr.a := 8; gr.b := 'new'; gr.c := @.c; @ := gr; writeln(@.a, @.b, @.c[3]) => 8new5
+! @.a := @.a + 1; @.b := @.b + '!'; @.c[@.a] := 7; writeln(@.a, @.b, @.c[2]) => 2two!7
+with @ do writeln(a, b, c[1]) => 1two3
+! with @ do begin a := 5; b := 'x'; c[1] := 6; inc(c[1]) end; writeln(@.a, @.b, @.c[1]) => 5x7
+writeln(rsum(@), ' ', @.a) => 6 1
+! radd(@); writeln(@.a, @.b, @.c[1]) => 2two!9
+gr := rback(@); writeln(gr.b, rback(@).b, rback(@).c[2]) => twotwo4
+gg[2] := @; writeln(gg[2].b, gg[2].c[3], length(gg[1].b)) => two50
+gi := @.c; writeln(sum(@.c), sumc(@.c), gi[2]) => 12124
+! gi[1] := 6; @.c := gi; writeln(@.c[1], @.c[2]) => 60
+! @.b[1] := 'T'; writeln(@.b, length(@.b), @.b[2]) => Two3w
+! addv(@.c); addi(@.a); adds(@.b); writeln(@.c[1], @.a, @.b) => 42two+
+! gp := @@@.a; gp^ := 44; writeln(@.a) => 44
+if @.b = 'two' then writeln(@.a = 1, @.a <> 1) => TRUEFALSE
+writeln(@.a:3, @.b:5, '|') =>   1  two|
+! delete(@.b, 1, 1); insert('zz', @.b, 2); writeln(@.b, pos('z', @.b)) => wzzo2
+n := 0; for i in @.c do n := n * 10 + i; writeln(n) => 345
+
+== TG := @[1].a := 1; @[1].b := 'one'; @[2].a := 2; @[2].b := 'two'; @[2].c[3] := 3;
+gg := @; gg[1].a := 9; writeln(@[1].a, gg[1].a, gg[2].b, gg[2].c[3]) => 19two3
+i := 2; writeln(@[i].a, @[i].b, @[i].c[i + 1]) => 2two3
+! @[1] := @[2]; @[2].a := 7; writeln(@[1].a, @[1].b, @[2].a) => 2two7
+! i := 1; with @[i] do begin a := 6; b := b + '1' end; writeln(@[1].a, @[1].b) => 6one1
+! gr := @[1]; @[1] := @[2]; @[2] := gr; writeln(@[1].b, @[2].b) => twoone
+! radd(@[2]); writeln(@[2].a, @[2].b, @[2].c[1]) => 3two!9
+writeln(rsum(@[2]), rback(@[1]).b) => 3one
+! i := 2; @[i].c[1] := @[i].a; inc(@[i].c[1]); writeln(@[2].c[1]) => 3
+n := 0; for i := 1 to 2 do n := n + @[i].a + length(@[i].b); writeln(n) => 9
+
+== integer := @ := 5;
+writeln(@, ' ', @ + 1, ' ', @:3, ' ', -@, ' ', @ div 2, ' ', @ mod 2, ' ', @ / 2:0:1) => 5 6   5 -5 2 1 2.5
+! @ := @ + 1; inc(@); inc(@, 3); dec(@); addi(@); writeln(@) => 10
+! @ += 2; @ *= 3; @ -= 1; writeln(@) => 20
+if (@ = 5) and (@ < 6) and not (@ > 5) then writeln('yes') => yes
+case @ of 1..4: writeln('low'); 5: writeln('five') else writeln('high') end => five
+! n := 0; while @ > 0 do begin dec(@); inc(n) end; writeln(n, @) => 50
+! repeat dec(@) until @ < 2; writeln(@) => 1
+n := 0; for i := 1 to @ do n := n + i; writeln(n) => 15
+n := 0; for i := @ downto 1 do n := n * 10 + i; writeln(n) => 54321
+writeln(twice(@), ' ', twice(@) + twice(@ + 1), ' ', odd(@), ' ', sqr(@), ' ', abs(-@), ' ', succ(@), pred(@)) => 10 22 TRUE 25 5 64
+gn := @; gx := @; writeln(gn, gx:0:1) => 55.0
+writeln(@ shl 1, ' ', @ and 4, ' ', @ or 2, ' ', @ xor 1, ' ', not @) => 10 4 7 4 -6
+gi[@ - 4] := @; writeln(gi[1]) => 5
+str(@, s); writeln(s, length(s), chr(@ + 60)) => 51A
+! val('12', @, n); writeln(@, n) => 120
+! gp := @@@; gp^ := gp^ + 1; writeln(@, gp^) => 66
+if @ in [1..3, 5] then writeln('in') => in
+gs := [@, @ + 1]; writeln(5 in gs, 6 in gs, 7 in gs) => TRUETRUEFALSE
+writeln(copy('abcdefg', @, 2), stringofchar('x', @)) => efxxxxx
+! @ := twice(@); writeln(@) => 10
+
+== string := @ := 'hello';
+writeln(@, length(@), @[1], @[5]) => hello5ho
+! @ := @ + ' you'; writeln(@, length(@)) => hello you9
+! @[1] := 'J'; @[length(@)] := '!'; writeln(@) => Jell!
+! insert('XX', @, 3); delete(@, 1, 1); writeln(@) => eXXllo
+! setlength(@, 3); writeln(@, length(@)) => hel3
+writeln(pos('l', @), copy(@, 2, 3), @ = 'hello', @ < 'help') => 3ellTRUETRUE
+s := @; s[1] := 'c'; writeln(s, @) => cellohello
+writeln(angle(@), angle(@ + '.'), upcase(@[2]), @:7, '|') => <hello><hello.>E  hello|
+! adds(@); adds(@); writeln(@) => hello++
+n := 0; for i := 1 to length(@) do if @[i] = 'l' then inc(n); writeln(n) => 2
+case @ of 'hello': writeln('hi'); 'bye': writeln('no') else writeln('else') end => hi
+! str(42, @); writeln(@, length(@)) => 422
+val('0' + copy(@, 9, 1), n, i); writeln(n, i) => 00
+s := ''; for i := length(@) downto 1 do s := s + @[i]; writeln(s) => olleh
+! @ := ''; writeln(length(@), @ = '') => 0TRUE
+if @ <> '' then writeln('text') => text
+writeln(ord(@[1]), ' ', @[2] in ['a'..'f'], ' ', concat(@, '-', @)) => 104 TRUE hello-hello
+
+== SS := @ := 'hello';
+writeln(@, length(@), ord(@[0]), @[5]) => hello55o
+! @ := @ + ' everybody'; writeln(@, length(@)) => hello ever10
+! @[1] := 'J'; writeln(@) => Jello
+s := @; writeln(s, angle(@), copy(@, 2, 2)) => hello<hello>el
+! insert('XX', @, 3); delete(@, 1, 1); writeln(@) => eXXllo
+! setlength(@, 2); writeln(@, length(@)) => he2
+
+== char := @ := 'c';
+writeln(@, ord(@), upcase(@), succ(@), pred(@)) => c99Cdb
+! inc(@); inc(@, 2); dec(@); writeln(@) => e
+if @ in ['a'..'d'] then writeln('in') => in
+case @ of 'a'..'b': writeln('ab'); 'c': writeln('c') else writeln('no') end => c
+s := @ + 'x'; writeln(s, @ + @, @ = 'c', @ < 'd') => cxccTRUETRUE
+s := 'x'; s := s + @; writeln(s, length(s)) => xc2
+! @ := 'z'; gt := @; writeln(gt, length(gt)) => z1
+writeln(pos(@, 'abc'), stringofchar(@, 3)) => 3ccc
+n := 0; for i := ord('a') to ord(@) do inc(n); writeln(n) => 3
+
+== boolean := @ := true;
+if @ then writeln('on') else writeln('off') => on
+writeln(@, not @, @ and false, @ or false, @ xor true, ord(@)) => TRUEFALSEFALSETRUEFALSE1
+! @ := not @; writeln(@); @ := 3 > 2; writeln(@, @ = true) => FALSE|TRUETRUE
+! n := 0; while @ do begin inc(n); @ := n < 3 end; writeln(n) => 3
+gb := @; writeln(gb = @, gb <> @) => TRUEFALSE
+
+== double := @ := 2.5;
+writeln(@:0:2, ' ', @ + 1:0:1, ' ', @ * 2:0:1, ' ', trunc(@), ' ', round(@ + 0.1), ' ', -@:0:1) => 2.50 3.5 5.0 2 3 -2.5
+! @ := @ / 2; @ += 1; writeln(@:0:3) => 2.250
+! @ := 3; writeln(@:0:1, @ = 3) => 3.0TRUE
+gx := @; writeln(gx:0:1, sqr(@):0:2, sqrt(@ * 2.5):0:1, abs(-@):0:1, frac(@):0:1, int(@):0:1) => 2.56.252.52.50.52.0
+if (@ > 2) and (@ <= 2.5) then writeln('mid') => mid
+str(@:0:1, s); writeln(s) => 2.5
+! val('1.5', @, n); writeln(@:0:1, n) => 1.50
+
+== TS := @ := [1, 3];
+writeln(1 in @, 2 in @, @ = [1, 3], @ <> [1], @ <= [1, 2, 3], @ >= [1]) => TRUEFALSETRUETRUETRUETRUE
+! @ := @ + [5]; @ := @ - [1]; writeln(1 in @, 3 in @, 5 in @) => FALSETRUETRUE
+! include(@, 7); exclude(@, 3); writeln(7 in @, 3 in @, 1 in @) => TRUEFALSETRUE
+gs := @; include(gs, 9); writeln(9 in @, 9 in gs, 1 in gs) => FALSETRUETRUE
+gs := @ * [3, 4]; writeln(3 in gs, 1 in gs, gs = [3]) => TRUEFALSETRUE
+n := 0; for i in @ do n := n * 10 + i; writeln(n) => 13
+n := 0; for i := 0 to 15 do if i in @ then n := n + i; writeln(n) => 4
+! @ := []; writeln(@ = [], 1 in @) => TRUEFALSE
+
+== TE := @ := green;
+writeln(ord(@), @ = green, @ < blue, succ(@) = blue, pred(@) = red) => 1TRUETRUETRUETRUE
+writeln(@) => green
+! inc(@); writeln(ord(@), @ = blue); @ := red; writeln(ord(@)) => 2TRUE|0
+case @ of red: writeln('r'); green: writeln('g'); blue: writeln('b') end => g
+if @ in [red, green] then writeln('in') => in
+ge := @; writeln(ge = @, ord(ge)) => TRUE1
+n := 0; for ge := red to @ do inc(n); writeln(n) => 2
+
+== TW := @[red] := 1; @[green] := 2; @[blue] := 3;
+writeln(@[green], @[blue], length(@), ord(low(@)), ord(high(@))) => 23302
+ge := blue; writeln(@[ge], @[pred(ge)]) => 32
+! ge := red; @[ge] := 9; inc(@[succ(ge)]); writeln(@[red], @[green]) => 93
+n := 0; for ge := red to blue do n := n * 10 + @[ge]; writeln(n) => 123
+
+== TB := @[0] := true; @[2] := true;
+writeln(@[0], @[1], @[2]) => TRUEFALSETRUE
+! @[1] := @[0] and @[2]; @[0] := not @[0]; writeln(@[1], @[0]) => TRUEFALSE
+n := 0; for i := 0 to 2 do if @[i] then inc(n); writeln(n) => 2
+
+== TH := setlength(@, 2); @[0] := 'ab'; @[1] := 'cde';
+writeln(@[0], length(@[1]), @[1][2], length(@)) => ab3d2
+! @[0] := @[0] + @[1]; @[1][1] := 'C'; writeln(@[0], @[1]) => abcdeCde
+! adds(@[1]); insert('x', @[0], 1); writeln(@[1], @[0]) => cde+xab
+s := ''; for gt in @ do s := s + gt; writeln(s) => abcde
+
+== PI := new(@); @^ := 5;
+writeln(@^, @^ + 1, @ = nil, @ <> nil, assigned(@)) => 56FALSETRUETRUE
+! @^ := @^ + 1; inc(@^); addi(@^); writeln(@^) => 8
+gp := @; gp^ := 9; writeln(@^, gp = @) => 9TRUE
+! dispose(@); @ := nil; writeln(@ = nil) => TRUE
+! new(@); @^ := 3; gp := @; @ := nil; writeln(gp^) => 3
+if @ <> nil then writeln(twice(@^)) => 10
+
+== PR := new(@); @^.a := 1; @^.b := 'two'; @^.c[2] := 4;
+writeln(@^.a, @^.b, @^.c[2]) => 1two4
+! @^.a := @^.a + 1; @^.b[1] := 'T'; inc(@^.c[2]); writeln(@^.a, @^.b, @^.c[2]) => 2Two5
+with @^ do writeln(a, b, c[2]) => 1two4
+! with @^ do begin a := 7; b := 'n' end; writeln(@^.a, @^.b) => 7n
+gr := @^; gr.a := 8; writeln(@^.a, gr.a) => 18
+! radd(@^); writeln(@^.a, @^.b, rsum(@^)) => 2two!7
+
+== TF := @ := @@twice;
+writeln(@(4), ' ', @(3) + @(1)) => 8 8
+! @ := @@thrice; writeln(@(4)) => 12
+gf := @; writeln(gf(5), assigned(@), @ <> nil, @ = nil) => 10TRUETRUEFALSE
+writeln(twice(@(2)), @(twice(2))) => 88
+! @ := nil; writeln(assigned(@), @ = nil) => FALSETRUE
+
+== TL := @ := ['a'..'c', 'x'];
+writeln('b' in @, 'd' in @, @ * ['x'..'z'] = ['x']) => TRUEFALSETRUE
+! include(@, 'q'); @ := @ - ['a']; writeln('q' in @, 'a' in @) => TRUEFALSE
+s := 'xyb'; n := 0; for i := 1 to 3 do if s[i] in @ then inc(n); writeln(n) => 2
+
+== TN := @ := 7;
+writeln(@, @ + 1, succ(@)) => 788
+! @ := 9; dec(@); writeln(@) => 8
+case @ of 1..5: writeln('low'); 6..9: writeln('high') end => high
+
+== int64 := @ := 5000000000;
+writeln(@, ' ', @ + 1, ' ', @ div 1000, ' ', @ mod 7) => 5000000000 5000000001 5000000 2
+! inc(@); @ := @ * 2; writeln(@) => 10000000002
+
+== byte := @ := 250;
+writeln(@, @ + 10) => 250260
+! inc(@, 5); writeln(@); @ := @ - 5; writeln(@) => 255|250
+writeln(@ and 15, @ shr 4, @ xor 255) => 10155
+
+== single := @ := 0.5;
+writeln(@:0:2, @ * 4:0:1) => 0.502.0
+! @ := @ + 0.25; writeln(@:0:2) => 0.75

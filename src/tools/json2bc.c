@@ -16,18 +16,23 @@
 #include "core/globals.h"
 #include "core/cache.h"
 #include "core/utils.h"
+#include "common/cli_help.h"
 #include "common/frontend_kind.h"
 
-static const char* USAGE =
-    "Usage: pscaljson2bc [--dump-bytecode | --dump-bytecode-only] [--frontend <kind>]\n"
-    "                    [-o <out.bc>] [<ast.json>]\n"
-    "  If no input file is provided or '-' is used, reads from stdin.\n"
-    "  --frontend <kind>          Compile under a frontend's conventions and record\n"
-    "                             it in the output: pascal (default), rea, aether,\n"
-    "                             clike or shell. AST JSON does not carry which\n"
-    "                             frontend produced it, and the choice is not\n"
-    "                             cosmetic -- aether and shell index strings from 0.\n"
-    "  -h, --help                 Show this help and exit.\n";
+static const char USAGE[] =
+    "Usage: pscaljson2bc [options] [program.json]\n"
+    "Make bytecode of a syntax tree, as --dump-ast-json prints it. Without a file, or\n"
+    "with \"-\", the tree comes from standard input.\n"
+    "\n"
+    "Options:\n"
+    PSCAL_HELP_ABOUT
+    "  -o, --output FILE         Write the bytecode to FILE, not to standard output.\n"
+    "      --frontend NAME       The program's language: pascal (if left out), rea,\n"
+    "                            aether, clike or shell. The tree doesn't name it,\n"
+    "                            but how a program runs depends on it: in Aether and\n"
+    "                            the shell a string's first letter is number 0.\n"
+    "      --dump-bytecode       Print the bytecode as text as well.\n"
+    "      --dump-bytecode-only  Print it as text and write nothing.\n";
 
 static void initSymbolSystemMinimal(void) {
     globalSymbols = createHashTable();
@@ -211,11 +216,12 @@ int pscaljson2bc_main(int argc, char** argv) {
     FrontendKind requestedKind = FRONTEND_KIND_PASCAL;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--frontend") != 0) continue;
-        if (i + 1 >= argc || !frontendKindFromName(argv[i + 1], &requestedKind)) {
-            fprintf(stderr, "%s", USAGE);
+        const char* language = pscalOptionValue("pscaljson2bc", argc, argv, &i);
+        if (!language) return EXIT_FAILURE;
+        if (!frontendKindFromName(language, &requestedKind)) {
+            fprintf(stderr, "pscaljson2bc: --frontend takes pascal, rea, aether, clike or shell, not %s\n", language);
             return EXIT_FAILURE;
         }
-        i++;
     }
     FrontendKind previousKind = frontendPushKind(requestedKind);
 #define JSON2BC_RETURN(value)           \
@@ -232,12 +238,25 @@ int pscaljson2bc_main(int argc, char** argv) {
         if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
             printf("%s", USAGE);
             JSON2BC_RETURN(EXIT_SUCCESS);
-        } else if (strcmp(argv[i], "--dump-bytecode") == 0) { dump_bc = 1; }
-        else if (strcmp(argv[i], "--dump-bytecode-only") == 0) { dump_bc = 1; dump_only = 1; }
-        else if (strcmp(argv[i], "--frontend") == 0 && i+1 < argc) { i++; /* handled above */ }
-        else if ((strcmp(argv[i], "-o") == 0 || strcmp(argv[i], "--output") == 0) && i+1 < argc) { out_path = argv[++i]; }
-        else if (argv[i][0] == '-') { fprintf(stderr, "%s", USAGE); JSON2BC_RETURN(EXIT_FAILURE); }
-        else { in_path = argv[i]; }
+        } else if (strcmp(argv[i], "-v") == 0 || strcmp(argv[i], "--version") == 0) {
+            pscalPrintToolVersion("pscaljson2bc");
+            JSON2BC_RETURN(EXIT_SUCCESS);
+        } else if (strcmp(argv[i], "--dump-bytecode") == 0) {
+            dump_bc = 1;
+        } else if (strcmp(argv[i], "--dump-bytecode-only") == 0) {
+            dump_bc = 1;
+            dump_only = 1;
+        } else if (strcmp(argv[i], "--frontend") == 0) {
+            i++; /* handled above */
+        } else if (strcmp(argv[i], "-o") == 0 || strcmp(argv[i], "--output") == 0) {
+            out_path = pscalOptionValue("pscaljson2bc", argc, argv, &i);
+            if (!out_path) JSON2BC_RETURN(EXIT_FAILURE);
+        } else if (argv[i][0] == '-' && argv[i][1]) {
+            pscalUnknownOption("pscaljson2bc", argv[i]);
+            JSON2BC_RETURN(EXIT_FAILURE);
+        } else {
+            in_path = argv[i];
+        }
     }
 
     bool from_stdin = !in_path || strcmp(in_path, "-") == 0;

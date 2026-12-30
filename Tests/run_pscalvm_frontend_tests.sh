@@ -280,6 +280,51 @@ ASM
     fi
 }
 
+# A stop in an imported file is told with that file's name, also by pscalvm:
+# from the file that --emit-bytecode writes, and from its rebuild through text.
+# Neither may hold the directory it was compiled in.
+run_file_names_case() {
+    local test_id="emitted_file_names"
+    local description="a saved bytecode file names the imported file an error is in"
+    local clike="$ROOT_DIR/build/bin/clike" src="$WORK_DIR/$test_id" details=()
+
+    if [ ! -x "$clike" ] || [ ! -x "$PSCALD_BIN" ] || [ ! -x "$PSCALASM_BIN" ]; then
+        harness_report SKIP "$test_id" "$description" "missing $clike, $PSCALD_BIN or $PSCALASM_BIN"
+        return
+    fi
+
+    mkdir -p "$src"
+    printf 'int part(int below) {\n    int above = 1;\n    return above / below;\n}\n' > "$src/part.cl"
+    printf 'import "part.cl";\nint main() {\n    printf("%%d\\n", part(1));\n    printf("%%d\\n", part(0));\n    return 0;\n}\n' > "$src/whole.cl"
+    if ! (cd "$src" && HOME="$src" "$clike" --emit-bytecode whole.pbc "$src/whole.cl") > "$src/emit.out" 2>&1 ||
+        ! "$PSCALD_BIN" --emit-asm "$src/whole.pbc" > "$src/whole.asm" 2> "$src/asm.err" ||
+        ! "$PSCALASM_BIN" "$src/whole.asm" "$src/rebuilt.pbc" >> "$src/asm.err" 2>&1; then
+        harness_report FAIL "$test_id" "$description" "making the files failed" "$(cat "$src"/emit.out "$src"/asm.err)"
+        return
+    fi
+    local file rc
+    for file in whole rebuilt; do
+        rc=0
+        "$VM_BIN" "$src/$file.pbc" > "$src/$file.out" 2> "$src/$file.err" || rc=$?
+        [ "$rc" -ne 0 ] || details+=("$file.pbc: a division by zero ended with status 0")
+        [ "$(cat "$src/$file.out")" = 1 ] || details+=("$file.pbc printed: $(cat "$src/$file.out")")
+        grep -q '^part\.cl:3: ' "$src/$file.err" || details+=("$file.pbc doesn't name part.cl:3: $(cat "$src/$file.err")")
+        ! grep -aqF "$src" "$src/$file.pbc" || details+=("$file.pbc holds the directory $src")
+    done
+
+    # What isn't a file's name in quotes is refused.
+    sed 's/^file "part\.cl"$/file part.cl/' "$src/whole.asm" > "$src/bare.asm"
+    if cmp -s "$src/whole.asm" "$src/bare.asm" || "$PSCALASM_BIN" "$src/bare.asm" "$src/bare.pbc" > "$src/bare.out" 2>&1; then
+        details+=("a file directive without quotes was taken")
+    fi
+
+    if [ ${#details[@]} -eq 0 ]; then
+        harness_report PASS "$test_id" "$description"
+    else
+        harness_report FAIL "$test_id" "$description" "${details[@]}"
+    fi
+}
+
 # A chunk that names no frontend (a hand-written .asm, tools/tiny) must keep
 # running under the Pascal-compatible defaults it always had.
 run_unknown_frontend_case() {
@@ -337,7 +382,9 @@ run_case rea_string_ops      rea    "$ROOT_DIR/build/bin/rea"    "$FIXTURE_DIR/r
 run_case pascal_write        pascal "$ROOT_DIR/build/bin/pascal" "$FIXTURE_DIR/pascal_write.pas"
 run_case aether_write        aether "$ROOT_DIR/build/bin/aether" "$FIXTURE_DIR/aether_write.aether"
 run_case rea_write           rea    "$ROOT_DIR/build/bin/rea"    "$FIXTURE_DIR/rea_write.rea"
+run_case rea_object_fields   rea    "$ROOT_DIR/build/bin/rea"    "$FIXTURE_DIR/rea_object_fields.rea"
 run_asm_roundtrip_case
+run_file_names_case
 run_unknown_frontend_case
 
 harness_summary "pscalvm frontend"

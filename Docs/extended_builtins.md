@@ -3,30 +3,33 @@
 Pscal allows additional built‑in routines to be linked into the virtual
 machine at build time.  This makes it easy to expose host functionality
 without modifying the core source tree.  Optional built‑ins live under
-`src/ext_builtins`, organised into categories that contain named groups of
-related routines.  Groups may be organised hierarchically using `/`-delimited
+`components/pscal-core/src/ext_builtins`, organised into categories that contain
+named groups of related routines.  Groups may be organised hierarchically using `/`-delimited
 paths (for example, `user/landscape/rendering`).  Intermediate groups are
 created automatically when nested paths are registered, so extensions can
 describe deep inventories without extra bookkeeping.
 
 For a catalog of existing VM routines, see
-[`pscal_vm_builtins.md`](pscal_vm_builtins.md).
+[`pscal_vm_builtins.md`](../components/pscal-core/docs/pscal_vm_builtins.md). A
+routine can also be loaded from a shared library when a program starts, without
+rebuilding anything: see [`pscal_ext_plugin_guide.md`](pscal_ext_plugin_guide.md).
 
 ## Available extended built-ins
 
-The project currently ships several optional built‑in groups:
+The project currently ships several optional built‑in groups, each category in
+a folder of `components/pscal-core/src/ext_builtins`:
 
-| Category | Location | Groups |
-| -------- | -------- | ------ |
-| **Math** | `src/ext_builtins/math` | `series` (`Factorial`, `Fibonacci`), `fractal` (`MandelbrotRow`), `constants` (`Chudnovsky`) |
-| **System** | `src/ext_builtins/system` | `filesystem` (`FileExists`), `process` (`GetPid`), `timing` (`RealTimeClock`), `utility` (`Swap`), `hardware` (`SystemInfo`), `shell` (`__shell_exec`, `__shell_exec_body`, `__shell_pipeline`, `__shell_and`, `__shell_or`, `__shell_subshell`, `__shell_loop`, `__shell_if`, `cd`, `pwd`, `exit`, `export`, `unset`, `alias`) |
-| **Strings** | `src/ext_builtins/strings` | `conversion` (`Atoi`) |
-| **Yyjson** | `src/ext_builtins/yyjson` | `document` (`YyjsonRead`, `YyjsonReadFile`, `YyjsonDocFree`), `query` (`YyjsonFreeValue`, `YyjsonGetRoot`, `YyjsonGetKey`, `YyjsonGetIndex`, `YyjsonHasKey`, `YyjsonHasIndex`, `YyjsonGetLength`, `YyjsonGetType`, `YyjsonGetKeys`), `primitives` (`YyjsonGetString`, `YyjsonGetNumber`, `YyjsonGetInt`, `YyjsonGetBool`, `YyjsonIsNull`, `YyjsonGetStringOr`, `YyjsonGetIntOr`, `YyjsonGetNumberOr`, `YyjsonGetBoolOr`): 21 functions |
-| **Sqlite** | `src/ext_builtins/sqlite` | `connection` (`SqliteOpen`, `SqliteClose`, `SqliteExec`, `SqliteErrMsg`, `SqliteLastInsertRowId`, `SqliteChanges`), `statement` (`SqlitePrepare`, `SqliteFinalize`, `SqliteStep`, `SqliteReset`, `SqliteClearBindings`), `metadata` (`SqliteColumnCount`, `SqliteColumnType`, `SqliteColumnName`), `results` (`SqliteColumnInt`, `SqliteColumnDouble`, `SqliteColumnText`), `binding` (`SqliteBindText`, `SqliteBindInt`, `SqliteBindDouble`, `SqliteBindNull`): 21 functions |
-| **3D** | `src/ext_builtins/threed` | `physics` (`BouncingBalls3DStep`, `BouncingBalls3DStepUltra`, `BouncingBalls3DStepAdvanced`, `BouncingBalls3DStepUltraAdvanced`, `BouncingBalls3DAccelerate`), `rendering` (`BouncingBalls3DDrawUnitSphereFast`) |
-| **Graphics** | `src/ext_builtins/graphics` | `window` (`InitGraph`, `CloseGraph`, `ClearDevice`, `UpdateScreen`, `GraphLoop`), `drawing` (`SetColor`, `DrawLine`, `FillRect`, `DrawCircle`, `GetPixelColor`), `textures` (`CreateTexture`, `LoadImageToTexture`, `RenderCopyEx`, `UpdateTexture`), `text` (`InitTextSystem`, `OutTextXY`, `RenderTextToTexture`), `input` (`PollKey`, `IsKeyDown`, `GetMouseState`, `WaitKeyEvent`), `audio` (`InitSoundSystem`, `LoadSound`, `PlaySound`, `StopAllSounds`, `IsSoundPlaying`), `opengl` (`GLBegin`, `GLRotatef`, `GLColor4f`, `GLIsHardwareAccelerated`) |
-| **User** | `src/ext_builtins/user` | `landscape` → `landscape/configure` (`LandscapeConfigureProcedural`), `landscape/rendering` (`LandscapeDrawTerrain`, `LandscapeDrawWater`, `LandscapeDrawCloudLayer`, `LandscapeDrawSkyDome`, `LandscapeShadersAvailable`; the cloud layer and sky dome need an OpenGL context, which a 3D window on Apple platforms has only with `PSCAL_APPLE_3D_OPENGL=1`), `landscape/precompute` (`LandscapePrecomputeWorldCoords`, `LandscapePrecomputeWaterOffsets`, `LandscapeBuildHeightField`, `LandscapeBakeVertexData`) |
-| **OpenAI** | `src/ext_builtins/openai` | `chat` (`OpenAIChatCompletions`) |
+| Category | Folder | Groups |
+| -------- | ------ | ------ |
+| **Math** | `math` | `series` (`Factorial`, `Fibonacci`), `fractal` (`MandelbrotRow`), `constants` (`Chudnovsky`) |
+| **System** | `system` | `filesystem` (`FileExists`, `GetCurrentDir`), `process` (`GetPid`), `timing` (`RealTimeClock`), `utility` (`Swap`), `hardware` (`SystemInfo`) |
+| **Strings** | `strings` | `conversion` (`Atoi`, `itoa`, `parse_int`, `parse_float`, `parse_bool`, `split`) |
+| **Yyjson** | `yyjson` | `document` (`YyjsonRead`, `YyjsonReadFile`, `YyjsonDocFree`), `query` (`YyjsonFreeValue`, `YyjsonGetRoot`, `YyjsonGetKey`, `YyjsonGetIndex`, `YyjsonHasKey`, `YyjsonHasIndex`, `YyjsonGetLength`, `YyjsonGetType`, `YyjsonGetKeys`), `primitives` (`YyjsonGetString`, `YyjsonGetNumber`, `YyjsonGetInt`, `YyjsonGetBool`, `YyjsonIsNull`, `YyjsonGetStringOr`, `YyjsonGetIntOr`, `YyjsonGetNumberOr`, `YyjsonGetBoolOr`): 21 functions |
+| **Sqlite** | `sqlite` | `connection` (`SqliteOpen`, `SqliteClose`, `SqliteExec`, `SqliteErrMsg`, `SqliteLastInsertRowId`, `SqliteChanges`), `statement` (`SqlitePrepare`, `SqliteFinalize`, `SqliteStep`, `SqliteReset`, `SqliteClearBindings`), `metadata` (`SqliteColumnCount`, `SqliteColumnType`, `SqliteColumnName`), `results` (`SqliteColumnInt`, `SqliteColumnDouble`, `SqliteColumnText`), `binding` (`SqliteBindText`, `SqliteBindInt`, `SqliteBindDouble`, `SqliteBindNull`): 21 functions |
+| **3D** | `threed` | `physics` (`BouncingBalls3DStep`, `BouncingBalls3DStepUltra`, `BouncingBalls3DStepAdvanced`, `BouncingBalls3DStepUltraAdvanced`, `BouncingBalls3DAccelerate`), `rendering` (`BouncingBalls3DDrawUnitSphereFast`) |
+| **Graphics** | `graphics` | `window` (`InitGraph`, `CloseGraph`, `ClearDevice`, `UpdateScreen`, `GraphLoop`), `drawing` (`SetColor`, `DrawLine`, `FillRect`, `DrawCircle`, `GetPixelColor`), `textures` (`CreateTexture`, `LoadImageToTexture`, `RenderCopyEx`, `UpdateTexture`), `text` (`InitTextSystem`, `OutTextXY`, `RenderTextToTexture`), `input` (`PollKey`, `IsKeyDown`, `GetMouseState`, `WaitKeyEvent`), `audio` (`InitSoundSystem`, `LoadSound`, `PlaySound`, `StopAllSounds`, `IsSoundPlaying`), `opengl` (`GLBegin`, `GLRotatef`, `GLColor4f`, `GLIsHardwareAccelerated`) |
+| **User** | `user` | `landscape` → `landscape/configure` (`LandscapeConfigureProcedural`), `landscape/rendering` (`LandscapeDrawTerrain`, `LandscapeDrawWater`, `LandscapeDrawCloudLayer`, `LandscapeDrawSkyDome`, `LandscapeShadersAvailable`; the cloud layer and sky dome need an OpenGL context, which a 3D window on Apple platforms has only with `PSCAL_APPLE_3D_OPENGL=1`), `landscape/precompute` (`LandscapePrecomputeWorldCoords`, `LandscapePrecomputeWaterOffsets`, `LandscapeBuildHeightField`, `LandscapeBakeVertexData`); `demos` (`SierpinskiSpawnWorker`, `SierpinskiReleaseWorkers`) |
+| **OpenAI** | `openai` | `chat` (`OpenAIChatCompletions`) |
 
 Individual categories can be enabled or disabled at configure time with
 the following CMake options (all default to `ON`).  The 3D helpers follow the
@@ -117,41 +120,33 @@ returns the raw response body. Provide a JSON array of message objects for the
 conversation history; optional parameters let callers append additional request
 fields, override the API key, or target a different endpoint. When the API key
 argument is empty the runtime falls back to the `OPENAI_API_KEY` environment
-variable. All three front ends ship helper libraries that build message arrays,
-invoke the builtin, and extract the assistant's response text for quick
-integration.
+variable. Pascal (`OpenAI`), CLike (`openai.cl`) and Rea (`openai`) come with a library that
+builds the message array, calls the built-in and takes the answer's text out of what comes back.
 
-### exsh orchestration built-ins
+### The shell's built-ins
 
-The system category now enumerates a `shell` group that mirrors the runtime
-helpers used by the standalone exsh front end. These routines are implemented
-inside the VM, so scripts can orchestrate processes without spawning additional
-shells.
+exsh has one category more, `shell`, which the other languages don't have. Its
+groups are `runtime`, the routines that the compiler calls for a script's
+commands and control structures, `commands` (`cd`, `echo`, `export`, `test` and
+so on) and `threading`. `exsh --dump-ext-builtins` lists them.
 
-- `__shell_exec(meta, ...)` launches a single command, honouring simple
-  redirections encoded in its argument vector and optionally running in the
-  background.
-- `__shell_pipeline(meta)` initialises pipeline state so the subsequent
-  `__shell_exec` calls connect their standard streams via POSIX pipes. Background
-  pipelines are registered with the VM's job table for later polling.
-- Logical helpers (`__shell_and`, `__shell_or`, `__shell_subshell`,
-  `__shell_loop`, `__shell_if`) allow the compiler to model complex control
-  structures without embedding host-specific branching.
+- `__shell_exec(meta, ...)` runs one command, with the redirections that are
+  encoded in its argument vector, in the background if that is asked for.
+- `__shell_pipeline(meta)` begins a pipeline, so that the calls of
+  `__shell_exec` that follow connect their standard streams with pipes. A
+  pipeline in the background goes into the table of jobs.
+- `__shell_and`, `__shell_or`, `__shell_subshell`, `__shell_loop`, `__shell_if`
+  and `__shell_case` are the control structures.
 - `__shell_exec_body(chunk, meta)` starts a compiled compound command as one
   command, for subshells and for compound pipeline stages and background
   commands, which run apart from the shell.
-- Classic shell utilities (`cd`, `pwd`, `exit`, `export`, `unset`, `alias`) run
-  entirely inside the VM so callers avoid forking when they need to
-  mutate the current environment.
-
-Although primarily targeted by the exsh front end, these routines are exposed
-to every VM client via the builtin registry and host function table.
+- `cd`, `export`, `unset`, `alias` and the like change the shell itself and run
+  inside it.
 
 ## Discovering available categories at runtime
 
-Programs can introspect the VM to see which extended built-in categories are
-available and which routines each one provides.  All three front ends expose
-the following helpers:
+A program can ask which categories are there and which routines each one has. Every language has
+these functions, Aether under names in lower case:
 
 - `ExtBuiltinCategoryCount()` returns the number of registered categories.
 - `ExtBuiltinCategoryName(index)` returns the name for a zero-based category
@@ -229,13 +224,16 @@ $ pascal --dump-ext-builtins
 category system
 group system filesystem
 function system filesystem FileExists
+function system filesystem GetCurrentDir
 group system process
 function system process GetPid
 ```
 
 The `clike` and `rea` binaries expose the identical option and format, making
 it straightforward to tailor front-end-specific test suites based on the
-compiled VM's capabilities.
+compiled VM's capabilities. `exsh --dump-ext-builtins` lists the shell's own
+commands instead; `components/exsh/examples/exsh/dump_ext_builtins` shows how a
+script asks for the rest.
 
 
 ## Threading considerations
@@ -258,8 +256,8 @@ Front ends can now queue vetted helpers on worker threads via
 `ThreadSpawnBuiltin` or `ThreadPoolSubmit`, collect results with
 `ThreadGetResult`/`ThreadGetStatus`, and manage slots through `ThreadSetName`,
 `ThreadLookup`, `ThreadPause`, `ThreadResume`, `ThreadCancel`, and
-`ThreadStats`. Only the allow-listed routines enumerated in
-`src/backend_ast/builtin.c` may execute this way: `delay`, the re-entrant
+`ThreadStats`. Only the routines listed in `kThreadBuiltinAllowlistNames`
+(`components/pscal-core/src/backend_ast/builtin.c`) may execute this way: `delay`, the re-entrant
 HTTP/API helpers (`httprequest`, `httprequestasync`, `httpawait`, `apisend`,
 `apireceive` and the like) and `dnslookup`. A builtin's arguments go before the
 options record (`ThreadPoolSubmit('delay', 10, ThreadOptionsQueue('queue'))`);
@@ -273,8 +271,8 @@ worker-naming rules, and advice on interpreting the metrics returned by
 
 ## Creating a new built-in
 
-1. Choose a category under `src/ext_builtins` or create a new one.  For
-   quick experiments, drop files into `src/ext_builtins/user`.
+1. Choose a category under `components/pscal-core/src/ext_builtins` or create a
+   new one.  For quick experiments, drop files into its folder `user`.
 2. Drop a C file into that directory that defines the VM handler and a
    registration helper:
 
@@ -294,16 +292,19 @@ the lower-case lookup name, the handler, `BUILTIN_TYPE_FUNCTION` or
 `BUILTIN_TYPE_PROCEDURE`, the name front ends show, and the routine's effects
 (`FX_PURE`, `FX_IO`, `FX_PROC`, `FX_CLOCK` ...; `FX_IO` is the cautious choice).
 
-3. Update the category’s `register.c` to call `registerFooBuiltin`.
+3. In the category’s `register.c`, call `registerFooBuiltin`, and name the
+   routine with `extBuiltinRegisterFunction(category, group, "Foo")` so that
+   `--dump-ext-builtins` and `HasExtBuiltin` know it.
 4. Add the new source file to the category’s `CMakeLists.txt`.
-5. Re‑run CMake and rebuild.  The routine is now available to both the
-   Pascal and C‑like front ends.
+5. Re‑run CMake and rebuild.  The routine is now available to the Pascal,
+   C‑like and Rea front ends, and in exsh through `builtin foo`.
 
 ### Example: System built-ins
 
 The `system` category demonstrates two routines, `GetPid` and `Swap`.
 `getpid.c` exposes the current process ID:
 
+<!-- from components/pscal-core/src/ext_builtins/system/getpid.c -->
 ```c
 #include <unistd.h>
 #include "core/utils.h"
@@ -320,31 +321,15 @@ void registerGetPidBuiltin(void) {
 }
 ```
 
-`realtimeclock.c` returns the current wall-clock time as a `DOUBLE`
-measured in seconds since the Unix epoch. It uses the highest resolution
-timer available on the host platform and reports monotonic results suitable
-for simple timing and latency measurements:
+`realtimeclock.c` gives the wall clock's time as a Double, in seconds since 1970,
+as fine as the system has it. It jumps when somebody sets the clock, so measure
+durations with `GetTickCount64`.
 
-```c
-static Value vmBuiltinRealTimeClock(struct VM_s* vm, int arg_count, Value* args) {
-    if (arg_count != 0) {
-        runtimeError(vm, "RealTimeClock expects no arguments.");
-        return makeDouble(0.0);
-    }
-    struct timespec ts;
-    clock_gettime(CLOCK_REALTIME, &ts);
-    long double seconds = ts.tv_sec + ts.tv_nsec / 1000000000.0L;
-    return makeDouble((double)seconds);
-}
+`swap.c` accepts two `VAR` parameters and exchanges their contents. A value's type and
+content are read with macros such as `VALUE_TYPE`, `AS_POINTER` and `asI64`, never through
+its fields:
 
-void registerRealTimeClockBuiltin(void) {
-    registerVmBuiltin("realtimeclock", vmBuiltinRealTimeClock,
-                      BUILTIN_TYPE_FUNCTION, "RealTimeClock", FX_CLOCK);
-}
-```
-
-`swap.c` accepts two `VAR` parameters and exchanges their contents:
-
+<!-- from components/pscal-core/src/ext_builtins/system/swap.c -->
 ```c
 #include "core/utils.h"
 #include "backend_ast/builtin.h"
@@ -354,24 +339,22 @@ static Value vmBuiltinSwap(struct VM_s* vm, int arg_count, Value* args) {
         runtimeError(vm, "Swap expects exactly 2 arguments.");
         return makeVoid();
     }
-    if (args[0].type != TYPE_POINTER || args[1].type != TYPE_POINTER) {
+    if (VALUE_TYPE(args[0]) != TYPE_POINTER || VALUE_TYPE(args[1]) != TYPE_POINTER) {
         runtimeError(vm, "Arguments to Swap must be variables (VAR parameters).");
         return makeVoid();
     }
-    Value* varA = (Value*)args[0].ptr_val;
-    Value* varB = (Value*)args[1].ptr_val;
+    Value* varA = (Value*)AS_POINTER(args[0]);
+    Value* varB = (Value*)AS_POINTER(args[1]);
     if (!varA || !varB) {
         runtimeError(vm, "Swap received a NIL pointer for a VAR parameter.");
         return makeVoid();
     }
-    if (varA->type != varB->type) {
+    if (VALUE_TYPE(*varA) != VALUE_TYPE(*varB)) {
         runtimeError(vm, "Cannot swap variables of different types (%s and %s).",
-                     varTypeToString(varA->type), varTypeToString(varB->type));
+                     varTypeToString(VALUE_TYPE(*varA)), varTypeToString(VALUE_TYPE(*varB)));
         return makeVoid();
     }
-    Value temp = *varA;
-    *varA = *varB;
-    *varB = temp;
+    pscalValueSwap(varA, varB);
     return makeVoid();
 }
 
@@ -381,19 +364,16 @@ void registerSwapBuiltin(void) {
 }
 ```
 
-The category's `register.c` ties the helpers together:
+The category's `register.c` ties the helpers together: it names the category,
+its groups and functions, and calls each file's registration. In short:
 
 ```c
-#include "backend_ast/builtin.h"
-
-void registerFileExistsBuiltin(void);
-void registerGetPidBuiltin(void);
-void registerSwapBuiltin(void);
-
 void registerSystemBuiltins(void) {
-    registerFileExistsBuiltin();
-    registerGetPidBuiltin();
-    registerSwapBuiltin();
+  const char *category = "system";
+  extBuiltinRegisterCategory(category);
+  extBuiltinRegisterGroup(category, "process");
+  extBuiltinRegisterFunction(category, "process", "GetPid");
+  registerGetPidBuiltin();
 }
 ```
 

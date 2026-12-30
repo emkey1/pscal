@@ -1,103 +1,44 @@
-# PSCAL iOS Host Overview
+# The iOS, iPadOS and Mac apps
 
-This directory will contain the SwiftUI runner that embeds the PSCAL toolchain.
-The high-level structure we are targeting:
+This folder has the part of the apps that is written in Swift and Objective-C, the scripts
+that build and pack them, and their tests. How to build them is in
+[Docs/ios_build.md](../Docs/ios_build.md).
 
 ```
 ios/
-  README.md               # this file
-  PscalApp.xcodeproj      # SwiftUI workspace
-  Sources/
-    App/
-      PscalApp.swift      # entry point
-      TerminalView.swift  # VT100 renderer + keyboard capture
-      SDLContainer.swift  # SDL bridging layer
-    Bridge/
-      PSCALRuntime.mm     # Objective-C++ glue that calls the VM
-      PSCALRuntime.h
+  PSCAL.xcodeproj         the project; its schemes are PscalApp (iPhone, iPad) and PscalMac
+  Sources/App/            what both apps share: the tabs, the terminal page, Workspace, the Code
+                          Explorer, the settings, and what is copied to ~ at the first start
+  Sources/Mac/            the Mac app's windows, menus and keys
+  Sources/Bridge/         PSCALRuntime.mm, which starts the shell and passes input, output and
+                          the window's size between Swift and C
+  Tools/                  the build's scripts, app_smoke_test.py, workspace_test.py
+  MacTests/, KeyTests/    tests that work the Mac app, or type at the app's prompt
+  UITests/                the Workspace tests that Xcode runs
+  AppDocs/                the index of the documents that ship in the app
+  AppStore/               the texts for the App Store
 ```
 
-## Status
-- [x] Directory + documentation scaffolding.
-- [x] SwiftUI terminal (`PscalApp.swift` + `TerminalView.swift` + VT100 renderer).
-- [x] Actual Xcode project (`PscalApp.xcodeproj`).
-- [x] Swift/ObjC bridge that invokes `exsh_main` (via `PSCALRuntime.mm` + bridging header).
-- [ ] SDL view integration.
-
-As we implement each milestone the checklist above will be expanded and linked
-to the relevant commits.
-
-## Building the SwiftUI Host
-1. Configure and build the iOS static archives (plus the standalone tool
-   runner) via CMake. For example:
-   ```sh
-   cmake --preset ios-simulator-release
-   cmake --build --preset ios-simulator-release --target \
-       pscal_core_static \
-       pscal_exsh_static \
-       pscal_pascal_static \
-       pscal_dascal_static \
-       pscal_clike_static \
-       pscal_rea_static \
-       pscal_vm_static \
-       pscal_json2bc_static \
-       pscal_pscald_static \
-       pscal_tool_runner
-   ```
-   Repeat with `--preset ios-device-release` for real hardware. The legacy
-   `ios-simulator` / `ios-device` presets remain available for debug builds.
-2. Open `ios/PscalApp.xcodeproj` in Xcode. The target automatically adds
-   configuration-matched iOS build directories (debug or release) to the
-   library/header search paths so it can find the CMake-produced archives and
-   generated headers. Link `libpscal_core_static.a` along with the frontend
-   archives (`libpscal_exsh_static.a`, `libpscal_pascal_static.a`, etc.) so the
-   shared runtime is available at link time. The shell runs the other
-   frontends inside the app; the bundle carries no second executable, and
-   `Tools/check_app_bundle.sh PATH/PSCAL.app` checks that before a release.
-3. Select the desired destination (e.g., an iPad or iPhone simulator) and build/run. The app links against `libpscal_exsh_static.a`
-   and starts `exsh_main` through the bridge.
-4. `PSCALRuntimeConfigureHandlers` wires stdout/stderr into a PTY-backed pump so
-   Swift receives live output. `TerminalView` renders it via the VT100 buffer and
-   the hidden `TerminalInputBridge` feeds keystrokes straight into the PTY (no
-   auxiliary text field).
-5. `TerminalBuffer.swift` is a VT100-style screen model (cursor moves, colors,
-   SGR attributes, erase commands). `TerminalInputBridge` captures keyboard
-   events with an invisible `UITextView` so typing happens directly at the exsh
-   prompt, exactly like a hardware terminal.
-6. `TerminalInputBridge` automatically reclaims focus when you tap anywhere in
-   the terminal view, so typing always happens beside the prompt.
-
-## Built-in Tool Commands
-
-On iOS the shell exposes the PSCAL toolchain as pure builtins, so you can invoke
-them without external binaries:
-
-- `ls` – lightweight directory listing that works even without `/bin/ls`.
-- `pascal`, `dascal`, `clike`, `rea` – compiler frontends for each language.
-- `pscalvm` – run bytecode artifacts (`.pscalbc`) directly.
-- `pscaljson2bc` – convert AST JSON into bytecode inside the sandbox.
-- `pscald` – bytecode disassembler (available when `BUILD_PSCALD=ON`).
-
-All of these builtins are backed by the static libraries produced by CMake, so
-they stay in sync with the main toolchain.
-
-If you rebuild the static libs, simply rerun the CMake commands—Xcode will pick
-up the updated `.a` files without additional project changes.
+A tab is one shell. Swift makes a session (`ShellRuntimeSession.swift`), `PSCALRuntime.mm`
+starts `exsh_main` on a thread of its own with a pseudo-terminal, and the terminal page
+(`Sources/App/TerminalWeb`) draws what arrives there. Every command a shell starts runs in the
+app as well, because an iPhone or iPad lets no app start another program:
+[Docs/vproc_pty_overview.md](../Docs/vproc_pty_overview.md) says how. The languages, `pscalvm`,
+`pscald`, `pscalasm`, `pscaljson2bc` and all of SmallCLUE's tools are commands of that shell.
 
 ## In-App Command Test
-**Run this on a Release simulator build before any TestFlight upload.** CI only
-compiles the app and no host suite runs its commands, so code can be badly broken
-on iOS with every suite green.
+**Run this on a Release simulator build before any TestFlight upload.** CI does it, too,
+for every change that touches the apps. The suites for the computer don't replace it: code
+can be badly broken in the app with all of them green.
 
 ```sh
-SDK_NAME=iphonesimulator CONFIGURATION=Release bash ios/Tools/ensure_static_libs.sh
 xcodebuild -project ios/PSCAL.xcodeproj -scheme PscalApp -configuration Release \
     -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
     -derivedDataPath build/DerivedData-ios-sim CODE_SIGNING_ALLOWED=NO build
 ios/Tools/app_smoke_test.py
 ```
 
-`app_smoke_test.py` runs about 1350 commands inside the app and compares their output:
+`app_smoke_test.py` runs about 1400 commands inside the app and compares their output:
 applets, pipelines, redirections, absolute paths, subshells and background groups,
 every language in sequence and in pipelines, programs reading a file or pipe, scripts, Tiny and local `rsync`.
 The `net_` rows run `curl`, `wget`, `git` and Aether's `http_request` against a web server the script
@@ -133,14 +74,3 @@ To look into a failure:
 - `--bisect <test>` finds which earlier test makes a test fail.
 - `--keep` leaves the app installed and the simulator booted, and `-v` prints the
   known failures too.
-
-## Runtime Output Smoke Check (in-app)
-From the terminal tab, run:
-```sh
-pascal -v
-clike -v
-rea -v
-rea --badflag
-```
-Expected: each `-v` prints a version line, and the bad flag produces an error
-on stderr that still appears in the same terminal.

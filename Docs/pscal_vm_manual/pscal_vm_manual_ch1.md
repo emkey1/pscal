@@ -150,7 +150,7 @@ a full disassembly pass.
 
 ### 1.2 Memory Model
 
-The `VM` struct (`vm.h:215-270`) is the entire per-VM-instance runtime state.
+The `VM` struct (`components/pscal-core/src/vm/vm.h`) is the entire per-VM-instance runtime state.
 There is no separate "VM object" wrapping a heap — stacks and tables are
 inline members:
 
@@ -304,13 +304,31 @@ plugin.
 `CONSTANT`, parameter passing — is now a cheap word copy plus an atomic
 refcount increment on the pointee (`pscalObjRetain`), not a deep
 structural copy. Pascal's value semantics for records/arrays (mutating a
-copy must never affect the original) are preserved by copy-on-write: any
-mutation through an address (`SET_INDIRECT`, field/element writes) first
-calls `valueEnsureUnique()`, which clones the pointee if its refcount is
-greater than 1 before writing, so a shared reference is never mutated
-out from under another owner. `freeValue` is now `pscalObjRelease` — a
-decref that runs the type's registered destructor only when the
-refcount reaches zero.
+copy must never affect the original) are preserved by copy-on-write: before
+a cell is written or its address taken, `vmOwnCell()` makes sure that nobody
+shares its storage. A variable of such a type also has addresses that lead
+into it — a VAR parameter for `Items[1]`, `with`, `@Items[1]` — and they must
+stay good. So three rules hold:
+
+- **A variable keeps its storage; those that share it get the copy.** A
+  static array's or a record's storage is shared with values on the VM's own
+  operand stack only (parameters without VAR, operands), and `vmOwnCell()`
+  finds them there. `valueEnsureUnique()`, which gives the copy to the cell
+  itself, is what remains for a parameter changed by its own routine, and for
+  types that no address leads into.
+- **What leaves the stack is a copy.** An assignment writes into the storage
+  that the target has (`valueAssignAggregateInPlaceFor()`), and a captured
+  variable, a thread's argument or a channel's item get storage of their own.
+  While VM threads run nothing is shared at all, and what was shared before is
+  separated when the first one starts (`vmUnshareStack()`).
+- **An address is a pin, not a share.** It keeps the storage alive
+  (`pscalStoragePin()`) without counting as somebody who shares the value.
+
+A store through an address inside a variable doesn't look for sharers, so a
+program that takes such addresses copies its by-value arrays and records at
+the call (`__pas_value_array`). `Tests/value_copies` checks all this with
+random programs. `freeValue` is now `pscalObjRelease` — a decref that runs the
+type's registered destructor only when the refcount reaches zero.
 
 **Call/frame stack.** `frames` (VM 2.0 Phase 3: a heap array grown via
 ordinary `realloc()`, starting small and doubling up to a configurable
@@ -369,13 +387,13 @@ case GET_CHAR_ADDRESS: {
     }
     ...
     Value* string_val = (Value*)AS_POINTER(*string_ptr_val);
-    // VM 2.0 Phase 4j (Stage B): clone-on-write before handing out an
-    // address into this string, so a mutation through it can never be
-    // observed by another owner sharing the same StringObj.
-    valueEnsureUnique(string_val);
-    Value popped_string_ptr = pop(vm);          // base IS consumed before the push
-    freeValue(&popped_string_ptr);
-    push(vm, makePointer(&AS_STRING(*string_val)[char_offset], STRING_CHAR_PTR_SENTINEL));
+    // Nobody else may share the text once its address is out (see
+    // "Ownership" above).
+    vmOwnCell(vm, string_val);
+    Value popped_string_ptr = pop(vm);          // base IS consumed
+    bool pushed = vmPushStringCharAddress(vm, string_val, pscal_index, frontendIsPascal());
+    freeValue(&popped_string_ptr);              // after the character is pinned
+    ...
     break;
 }
 ```
@@ -469,8 +487,9 @@ are still ordinary builtin calls, via two opcodes that both dispatch into
 native C functions:
 
 - `CALL_BUILTIN` — operands: 2-byte name-constant index + 1-byte argument
-  count. The builtin is resolved **by name** at each call (with a
-  lowercase-name constant cached alongside for the lookup).
+  count. The builtin is resolved **by name**, once per name constant: the
+  chunk keeps the id it found (`builtin_resolved_ids`), and later calls take
+  it from there.
 - `CALL_BUILTIN_PROC` — operands: 2-byte builtin registry id + 2-byte
   name-constant index + 1-byte argument count. The baked-in id is a fast
   path, but it is only trusted when it agrees with the name compiled next to

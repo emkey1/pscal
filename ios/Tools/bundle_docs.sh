@@ -9,7 +9,8 @@
 # A page comes from the repository's Docs, or from the docs folder of the
 # language it is about. The app's copy differs a little: a program is called by
 # its name, not build/bin/<name>, examples are in ~/Examples, source citations
-# are gone, and a link to a page that does not ship is plain text.
+# are gone, a link to a page's copy on GitHub is one to the copy here, and a link
+# to a page that does not ship is plain text.
 #
 # This empties the bundle's Docs first. bundle_aether_docs.sh and
 # bundle_licences.sh then add Docs/Aether and Docs/Licenses.
@@ -48,13 +49,17 @@ done < <(/usr/bin/grep -oE '\]\([^):]+\)' "${index}" | /usr/bin/sed 's/^](//;s/)
 /usr/bin/find "${dest}" -name '*.md' ! -name NextVi.md ! -path "${dest}/README.md" -print0 |
     /usr/bin/xargs -0 /usr/bin/perl -0pi -e '
         use File::Basename;
+        use File::Spec;
         s/【.*?】//gs;
         s{(?:\./)?\bbuild/bin/}{}g;
         s{\bcomponents/(pascal|clike|rea|exsh)/examples/}{~/Examples/$1/}g;
         s{(?<![/\w])examples/(base|sdl)/}{~/Examples/pascal/$1/}g if $ARGV =~ m{/pascal_};
         my $here = dirname($ARGV);
+        BEGIN { $docs = shift }
+        s{\]\(https://github\.com/emkey1/[\w-]+/blob/main/docs/([\w./-]+\.md)(#[^)]*)?\)}
+         {-e "$docs/$1" ? "](" . File::Spec->abs2rel("$docs/$1", $here) . ($2 // "") . ")" : $&}gei;
         s{\[([^\]]+)\]\((?!\w+:)([^)#\s]+\.md)(#[^)]*)?\)}
          {(-e "$here/$2" || $2 =~ /^Aether\//) ? $& : $1}ge;
-    '
+    ' "${dest}"
 /usr/bin/touch "${bundle_root}/.bundle_docs.stamp"
 echo "[bundle docs] staged the index and ${count} page(s) into ${dest}"

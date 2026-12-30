@@ -36,6 +36,8 @@ export HOME="$WORK/home"
 export PSCAL_NATIVE_CACHE="${NATIVE_TESTS_CACHE:-$WORK/cache}"
 # The first run of a program compiles it, which can take longer than a test may.
 export TEST_TIMEOUT="${TEST_TIMEOUT:-300}" EXSH_TEST_TIMEOUT="${EXSH_TEST_TIMEOUT:-300}"
+# Hundreds of scripts of one line would take minutes to compile and show nothing the others don't.
+export EXSH_NO_SMALL_SCRIPTS=1
 
 failed=""
 [ $# -gt 0 ] || set -- clike pascal rea aether exsh
@@ -45,6 +47,10 @@ for name in "$@"; do
     : > "$PSCAL_NATIVE_LOG"
     echo "=== $name, translated ==="
     env "${upper}_BIN=$WORK/bin/$name" bash "$ROOT/components/$name/tests/run.sh" < /dev/null || failed="$failed $name(tests)"
+    if [ "$name" = pascal ]; then
+        python3 "$ROOT/Tests/value_copies/run.py" "$WORK/bin/pascal" --programs 40 || failed="$failed pascal(value copies)"
+        python3 "$ROOT/Tests/value_places/run.py" "$WORK/bin/pascal" --native --every 30 || failed="$failed pascal(value places)"
+    fi
     native="$(grep -c '^native' "$PSCAL_NATIVE_LOG")"
     vm="$(grep -c '^VM' "$PSCAL_NATIVE_LOG")"
     echo "$name: $native programs ran translated, $vm in the VM"

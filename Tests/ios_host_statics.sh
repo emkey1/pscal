@@ -14,9 +14,6 @@ fi
 
 # Read-only in practice, or process-wide on purpose. Add here only with a reason.
 ALLOWED='
-_CLIKE_USAGE
-_PASCAL_USAGE
-_REA_USAGE
 _holdPendingWarnings.registered
 _aetherCollectionTypeAdvice.arrayNames
 _aetherCollectionTypeAdvice.mapNames

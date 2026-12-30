@@ -7,7 +7,6 @@ TINY_BIN="$ROOT_DIR/tools/tiny"
 VM_BIN="$ROOT_DIR/build/bin/pscalvm"
 DCOMP_BIN="$ROOT_DIR/build/bin/pscald"
 CLIKE_BIN="$ROOT_DIR/build/bin/clike"
-TINY_CLIKE_SRC="$ROOT_DIR/bin/tiny.clike"
 TINY_PBC="$ROOT_DIR/build/bin/tiny.pbc"
 
 . "$SCRIPT_DIR/tools/harness_utils.sh"
@@ -121,7 +120,9 @@ run_tiny_fixture() {
 
 # bin/tiny.clike, the CLike port of the same compiler, run either as source
 # under clike or precompiled (build/bin/tiny.pbc) under pscalvm. Its output
-# must load and run, and must match tools/tiny's byte for byte.
+# must load and run, and must match tools/tiny's byte for byte. "installed" is
+# the source with only the files beside it that the apps carry: no core/cache.c,
+# whose file format the compiler then has to know itself.
 run_tiny_clike_fixture() {
     local mode="$1"
     local src="$2"
@@ -139,7 +140,9 @@ run_tiny_clike_fixture() {
         PSCALI_WORKSPACE_ROOT="$ROOT_DIR" "$VM_BIN" "$TINY_PBC" "$src" "$bytecode_file" \
             > "$compile_log" 2>&1 || compile_status=$?
     else
-        PSCALI_WORKSPACE_ROOT="$ROOT_DIR" "$CLIKE_BIN" --no-cache "$TINY_CLIKE_SRC" "$src" "$bytecode_file" \
+        local root="$ROOT_DIR"
+        [ "$mode" != "installed" ] || root="$INSTALLED_ROOT"
+        PSCALI_WORKSPACE_ROOT="$root" "$CLIKE_BIN" --no-cache "$root/bin/tiny.clike" "$src" "$bytecode_file" \
             > "$compile_log" 2>&1 || compile_status=$?
     fi
 
@@ -158,6 +161,7 @@ run_tiny_clike_fixture() {
 
     local label="tiny.clike under clike"
     [ "$mode" = "pbc" ] && label="tiny.pbc under pscalvm"
+    [ "$mode" = "installed" ] && label="tiny.clike as the apps have it"
     if [ "$status" = "PASS" ]; then
         harness_report PASS "tiny_${mode}_${test_name}" "Tiny fixture $test_name ($label)"
     else
@@ -189,6 +193,14 @@ else
 fi
 if [ -x "$CLIKE_BIN" ]; then
     CLIKE_MODES+=(clike)
+    INSTALLED_ROOT="$(mktemp -d)"
+    trap 'rm -rf "$INSTALLED_ROOT"' EXIT
+    # The step of the apps' build that copies the files; it refuses a tiny.clike of another file format.
+    if staged="$(bash "$ROOT_DIR/ios/Tools/bundle_tiny_assets.sh" "$INSTALLED_ROOT" 2>&1)"; then
+        CLIKE_MODES+=(installed)
+    else
+        harness_report FAIL "tiny_installed" "Tiny's files for the apps" "$staged"
+    fi
 else
     harness_report SKIP "tiny_clike" "tiny.clike under clike" "clike not found at $CLIKE_BIN"
 fi

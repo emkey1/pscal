@@ -36,6 +36,7 @@ The VM reference (overview, builtins, assembler) now lives in the [pscal-core](h
 - [bundled_executables.md](bundled_executables.md): one-file executables (`--bundle`, `--build`) and their format.
 - [extended_builtins.md](extended_builtins.md): how to add custom built-in routines.
 - [standalone_vm_frontends.md](standalone_vm_frontends.md): writing external frontends that emit Pscal bytecode.
+- [xcode.md](xcode.md): working on the command-line programs in Xcode.
 
 ## Networking and security
 - [http_security.md](http_security.md): TLS, pinning, and proxy configuration for the HTTP APIs.
@@ -46,17 +47,14 @@ The VM reference (overview, builtins, assembler) now lives in the [pscal-core](h
 - [object_layout.md](../components/pscal-core/docs/object_layout.md): runtime memory layout of objects.
 
 ## The iOS and iPadOS app
-- [ios_build.md](ios_build.md) and [xcode.md](xcode.md): building the app.
-- [ipados_scope.md](ipados_scope.md): what the app sets out to be.
+- [ios_build.md](ios_build.md): building the iPhone, iPad and Mac apps. [ios/README.md](../ios/README.md) says what is where and how they are tested.
 - [pty_limitations.md](pty_limitations.md): the terminal layer, what it does and what still differs from Linux.
 - [vproc_pty_overview.md](vproc_pty_overview.md): virtual processes, sessions and terminals.
 - [ios_output_pipeline.md](ios_output_pipeline.md): how output gets from a program to the screen, stage by stage.
 - [clean-room/](clean-room/README.md): the specifications the terminal layer and the terminal page were rewritten from, for the licence change.
-- [ios_vproc_kernel_control_plane.md](ios_vproc_kernel_control_plane.md) and [ios_vproc_proc_emulation.md](ios_vproc_proc_emulation.md): the vproc "kernel" and its `/proc`.
 - [ios_terminal_scrollback.md](ios_terminal_scrollback.md): scrollback in the terminal view.
 - [ios_micro_nextvi_integration_contract.md](ios_micro_nextvi_integration_contract.md) and [NextVi.md](NextVi.md): the editors.
-- [ios_ssh_debug_race_retest.md](ios_ssh_debug_race_retest.md) and [scp_ios_challenges.md](scp_ios_challenges.md): ssh and scp in the app.
-- [notes_smallclu_ios.md](notes_smallclu_ios.md): SmallCLUE's applets in the app.
+- [notes_smallclu_ios.md](notes_smallclu_ios.md): adding a tool to SmallCLUE.
 - [ish_guest_stage0.md](ish_guest_stage0.md): PSCAL as a guest under iSH.
 
 ## The Mac app
@@ -67,3 +65,4 @@ The VM reference (overview, builtins, assembler) now lives in the [pscal-core](h
 - [pscal_ext_plugin_guide.md](pscal_ext_plugin_guide.md): extension plugins.
 - [pscal_vm2_plan.md](pscal_vm2_plan.md) and [vm2_architecture_diagram.svg](vm2_architecture_diagram.svg): the VM 2 plan.
 - [turing_machine_example.md](turing_machine_example.md) and [the_pitch.md](the_pitch.md).
+- [archive/](archive/README.md): plans and journals whose work is done.

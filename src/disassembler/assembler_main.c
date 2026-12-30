@@ -17,6 +17,7 @@
 #include "core/globals.h"
 #include "core/type_registry.h"
 #include "ast/ast.h"
+#include "common/cli_help.h"
 #include "common/frontend_kind.h"
 #include "compiler/bytecode.h"
 #include "core/cache.h"
@@ -35,14 +36,18 @@
  * Aether function returning Text failed as "proc values out of range". */
 #define ASM_LAST_VAR_TYPE TYPE_CURRENCY  /* the last VarType (core/var_type.h) */
 
-static const char *PSCALASM_USAGE =
-    "Usage: pscalasm <assembly.txt|-> <output.pbc>\n"
-    "       pscald --emit-asm <input.pbc> > dump.asm\n"
-    "       pscalasm dump.asm rebuilt.pbc\n"
+static const char PSCALASM_USAGE[] =
+    "Usage: pscalasm program.asm program.bc\n"
+    "Make a bytecode file of a program's text, which pscald writes:\n"
     "\n"
-    "Legacy fallback remains supported:\n"
-    "       pscald --asm <input.pbc> 2> dump.txt\n"
-    "       pscalasm dump.txt rebuilt.pbc\n";
+    "  pscald --emit-asm program.bc > program.asm\n"
+    "  pscalasm program.asm rebuilt.bc\n"
+    "\n"
+    "A \"-\" in place of program.asm reads standard input. The output of pscald --asm\n"
+    "is taken as well.\n"
+    "\n"
+    "Options:\n"
+    PSCAL_HELP_ABOUT;
 
 typedef struct {
     int original_idx;
@@ -164,6 +169,7 @@ typedef struct {
     int expected_code_count;
     uint8_t *code;
     int *lines;
+    const char **files; /* interned; NULL: the program's own */
     int code_count;
     int code_capacity;
 } ParsedAsmProgram;
@@ -171,6 +177,7 @@ typedef struct {
 typedef struct {
     int asm_line_number;
     int line;
+    const char *file;
     uint8_t opcode;
     char **operands;
     int operand_count;
@@ -247,6 +254,7 @@ static void freeParsedAsmProgram(ParsedAsmProgram *program) {
     free(program->builtin_entries);
     free(program->code);
     free(program->lines);
+    free(program->files);
 
     initParsedAsmProgram(program);
 }
@@ -487,7 +495,7 @@ static int appendTypeEntry(ParsedAsmProgram *program,
     return 1;
 }
 
-static int appendCodeByte(ParsedAsmProgram *program, uint8_t byte, int line) {
+static int appendCodeByte(ParsedAsmProgram *program, uint8_t byte, const ParsedInstruction *inst) {
     if (program->code_count >= program->code_capacity) {
         int new_capacity = program->code_capacity == 0 ? 256 : program->code_capacity * 2;
         uint8_t *new_code = (uint8_t *)realloc(program->code, sizeof(uint8_t) * (size_t)new_capacity);
@@ -501,10 +509,17 @@ static int appendCodeByte(ParsedAsmProgram *program, uint8_t byte, int line) {
             return 0;
         }
         program->lines = new_lines;
+
+        const char **new_files = (const char **)realloc(program->files, sizeof(*new_files) * (size_t)new_capacity);
+        if (!new_files) {
+            return 0;
+        }
+        program->files = new_files;
         program->code_capacity = new_capacity;
     }
     program->code[program->code_count] = byte;
-    program->lines[program->code_count] = line;
+    program->lines[program->code_count] = inst->line;
+    program->files[program->code_count] = inst->file;
     program->code_count++;
     return 1;
 }
@@ -715,7 +730,7 @@ static int buildCodeFromInstructions(ParsedAsmProgram *program,
 
     for (int i = 0; i < instruction_count; ++i) {
         const ParsedInstruction *inst = &instructions[i];
-        if (!appendCodeByte(program, inst->opcode, inst->line)) {
+        if (!appendCodeByte(program, inst->opcode, inst)) {
             free(offsets);
             return 0;
         }
@@ -777,10 +792,10 @@ static int buildCodeFromInstructions(ParsedAsmProgram *program,
             }
 
             uint32_t encoded = (uint32_t)distance;
-            if (!appendCodeByte(program, (uint8_t)((encoded >> 24) & 0xFF), inst->line) ||
-                !appendCodeByte(program, (uint8_t)((encoded >> 16) & 0xFF), inst->line) ||
-                !appendCodeByte(program, (uint8_t)((encoded >> 8) & 0xFF), inst->line) ||
-                !appendCodeByte(program, (uint8_t)(encoded & 0xFF), inst->line)) {
+            if (!appendCodeByte(program, (uint8_t)((encoded >> 24) & 0xFF), inst) ||
+                !appendCodeByte(program, (uint8_t)((encoded >> 16) & 0xFF), inst) ||
+                !appendCodeByte(program, (uint8_t)((encoded >> 8) & 0xFF), inst) ||
+                !appendCodeByte(program, (uint8_t)(encoded & 0xFF), inst)) {
                 free(offsets);
                 return 0;
             }
@@ -795,7 +810,7 @@ static int buildCodeFromInstructions(ParsedAsmProgram *program,
                 free(offsets);
                 return 0;
             }
-            if (!appendCodeByte(program, byte, inst->line)) {
+            if (!appendCodeByte(program, byte, inst)) {
                 free(offsets);
                 return 0;
             }
@@ -1567,6 +1582,7 @@ static int parsePscalasm2(const char *input_text, ParsedAsmProgram *program) {
     ParsedInstruction *instructions = NULL;
     int instruction_count = 0;
     int instruction_capacity = 0;
+    const char *file = NULL;
     ParsedLabel *labels = NULL;
     int label_count = 0;
     int label_capacity = 0;
@@ -2202,6 +2218,20 @@ static int parsePscalasm2(const char *input_text, ParsedAsmProgram *program) {
             continue;
         }
 
+        /* The instructions below come from this file (a unit, an import), or without a name from the program's own. */
+        if (strcmp(directive, "file") == 0) {
+            char *path = NULL;
+            while (*cursor && isspace((unsigned char)*cursor)) cursor++;
+            if (*cursor && !parseQuotedStringToken(&cursor, &path)) {
+                fprintf(stderr, "pscalasm:%d: invalid file directive.\n", line_number);
+                free(copy);
+                return -1;
+            }
+            file = path ? pscalInternName(path) : NULL;
+            free(path);
+            continue;
+        }
+
         if (strcmp(directive, "inst") == 0) {
             long long line_no = 0;
             char mnemonic[64];
@@ -2221,6 +2251,7 @@ static int parsePscalasm2(const char *input_text, ParsedAsmProgram *program) {
                 return -1;
             }
             inst.line = (int)line_no;
+            inst.file = file;
             inst.opcode = (uint8_t)opcode;
 
             for (;;) {
@@ -2609,8 +2640,10 @@ static int assembleAndWritePscalasm2(const ParsedAsmProgram *program,
                                program->has_layout ? program->layout_pack_enum : 4);
 
     for (int i = 0; i < program->code_count; ++i) {
+        bytecodeSetEmitFile(program->files[i]);
         writeBytecodeChunk(&chunk, program->code[i], program->lines[i]);
     }
+    bytecodeSetEmitFile(NULL);
 
     if (program->procedures_count > 0) {
         if (!validateProcedureEnclosingGraph(program)) {
@@ -2670,9 +2703,20 @@ int pscalasm_main(int argc, char **argv) {
         return __pscalasm_rc;           \
     } while (0)
 
-    if (argc == 2 && (strcmp(argv[1], "-h") == 0 || strcmp(argv[1], "--help") == 0)) {
-        printf("%s", PSCALASM_USAGE);
-        PSCALASM_RETURN(EXIT_SUCCESS);
+    for (int i = 1; i < argc; ++i) {
+        if (argv[i][0] != '-' || !argv[i][1]) {
+            continue;
+        }
+        if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
+            printf("%s", PSCALASM_USAGE);
+            PSCALASM_RETURN(EXIT_SUCCESS);
+        }
+        if (strcmp(argv[i], "-v") == 0 || strcmp(argv[i], "--version") == 0) {
+            pscalPrintToolVersion("pscalasm");
+            PSCALASM_RETURN(EXIT_SUCCESS);
+        }
+        pscalUnknownOption("pscalasm", argv[i]);
+        PSCALASM_RETURN(EXIT_FAILURE);
     }
     if (argc != 3) {
         fprintf(stderr, "%s", PSCALASM_USAGE);

@@ -1399,9 +1399,9 @@ add({
 
 add({
     "id": "pattern_duplicate_binding_error",
-    "name": "Duplicate pattern binding rejected",
+    "name": "Pattern of two names rejected",
     "category": "pattern_scope",
-    "description": "Binding the same identifier twice in one pattern should raise an error.",
+    "description": "A pattern is one value or one name; a pair in parentheses is no pattern.",
     "expect": "compile_error",
     "code": """
         int main() {
@@ -1411,8 +1411,8 @@ add({
             }
         }
     """,
-    "expected_stderr_substring": "duplicate",
-    "failure_reason": "Pattern bindings must use unique identifiers per arm.",
+    "expected_stderr_substring": "expected ')' after the value in parentheses",
+    "failure_reason": "A pattern has no parts, so a comma in one is a syntax error.",
 })
 
 add({

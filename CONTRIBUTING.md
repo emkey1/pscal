@@ -1,65 +1,73 @@
 # Contributing
 
-Thanks for your interest in contributing to Pscal! This document explains the branch flow, PR policy, and how to submit changes.
-
-## Branch Strategy and PR Policy
-
-- Default branch: `main`. All work branches from `main` and merges back into it.
-  - CI runs the build, the ctest suites, example compilation, and an iOS build
-    on every pull request.
-- Releases are cut as tags on `main` (see `RELEASE_NOTES_*.md`).
-
-A simple flow:
-
-1) Create a topic branch from `main`, e.g. `feature/xyz`.
-2) Commit your changes and ensure tests/examples pass locally.
-3) Open a PR: base = `main`, head = `feature/xyz`.
-4) After review and green CI, merge into `main`.
+Thanks for your interest in PSCAL. This page says where the code is, how to build and test it, and how a change gets in.
 
 ## Where the code lives
 
-This repository is a thin umbrella. The languages and runtime live in the
-`components/` submodules — `pscal-core`, `rea`, `aether`, `clike`, `pascal`,
-`exsh` — each its own repository. A change to a frontend or the VM belongs in
-the component repo; the umbrella then records the new gitlink. Building here
-compiles the submodule working trees directly, so you can edit
-`components/<name>/` and rebuild without any extra step.
+This repository is a thin umbrella. The virtual machine and the languages are repositories of their own, here as git
+submodules: `components/pscal-core`, `components/pascal`, `components/clike`, `components/rea`, `components/aether`,
+`components/exsh`, and `src/smallclue` for the tools of the apps' shell. What is in this repository itself is the build,
+the tests over all languages, the library units in `lib`, the documentation in `Docs` and the iOS and Mac apps in `ios`.
+
+```sh
+git clone --recurse-submodules https://github.com/emkey1/pscal.git
+```
+
+The build compiles the submodules' files as they stand, so you can edit `components/rea` and build again without any
+step in between.
 
 ## Building
 
 ```sh
 cmake -S . -B build [-DSDL=ON]
-cmake --build build
+cmake --build build --parallel
 ```
 
-- SDL: When built with `-DSDL=ON`, GUI/audio routines are available.
-- Headless defaults in CI use dummy SDL drivers; SDL examples/tests are skipped unless explicitly enabled.
+The programs land in `build/bin`. `-DSDL=ON` adds the graphics and sound routines. The [README](README.md) has the
+packages that each system needs, and [Docs/ios_build.md](Docs/ios_build.md) says how to build the apps.
 
-## Tests
-
-Run the regression suites after building:
+## Testing
 
 ```sh
-Tests/run_clike_tests.sh
-Tests/run_pascal_tests.sh
+ctest --test-dir build --parallel 8 --output-on-failure
 ```
 
-In CI, examples are also compiled in dump-only mode using:
+runs every suite, and `-R rea` those with `rea` in their names. A fix comes with a test that fails without it. Most
+languages have a table for that, where a test takes a few lines: `components/pascal/tests/programs.txt`,
+`components/clike/tests/c_programs.txt`, `components/rea/tests/one_liners.txt`. In exsh a test is a script in
+`components/exsh/tests/tests`, and most of them are compared with bash.
 
-- CLike: `--dump-bytecode-only`
-- Pascal: `--dump-bytecode-only`
+A new suite needs a line in `CMakeLists.txt` (`pscal_add_suite`): CI runs that list.
 
-## Environment Variables
+`Tests/docs/run.py` checks that the files, folders and headings which the documentation names are there. If you change
+what a program does, change what its manual says in the same commit.
 
-- `CLIKE_LIB_DIR`: search directory for CLike `import` modules.
-- `PASCAL_LIB_DIR`: root directory for Pascal units (`.pl`).
-- `SDL_VIDEODRIVER`, `SDL_AUDIODRIVER`: set `dummy` in headless runs.
-- `RUN_SDL=1`: opt-in to run SDL tests/examples.
+[AGENTS.md](AGENTS.md) has more on the tests: the slow ones, those for the apps, and which to run after which change.
 
-## Code Style
+## Sending a change
 
-- Keep changes minimal and focused.
-- Prefer adding targeted tests where appropriate.
-- Avoid introducing new warnings; releases aim for a clean (warning-free) build.
+- `main` is the branch to start from and the one to send pull requests to. CI builds on Linux and macOS, runs the
+  suites, compiles the examples and builds the apps for every pull request.
+- A change to a language or to the VM goes to that component's own repository. The umbrella records which commit of each
+  component it uses, so a second, small change here takes the new one in. If a change needs two components, give the
+  branch the same name in both: the CI of each then takes the other's.
+- `lib/pascal`, `lib/rea` and `lib/clike` are copied into the languages' own repositories by
+  `tools/sync_frontend_units.sh`. Run it after a change to a unit; CI compares the copies.
+- Releases are tags on `main`. Their notes are the `RELEASE_NOTES_*.md` files.
+
+## Style
+
+- C11, four spaces, braces on the same line, camelCase for functions, capitals for macros.
+- Keep a change small and about one thing.
+- Add no new warnings.
+
+## Environment variables
+
+- `CLIKE_LIB_DIR`: where CLike looks for imported modules.
+- `PASCAL_LIB_DIR`: where Pascal looks for units (`.pl`).
+- `REA_IMPORT_PATH`: where Rea looks for modules, with `:` between the folders.
+- `SDL_VIDEODRIVER`, `SDL_AUDIODRIVER`: `dummy` for a run without a screen or sound.
+- `RUN_SDL=1`: also run the tests that open windows.
+- `RUN_NET_TESTS=1`: also run the tests that need a network.
 
 Thank you for contributing!

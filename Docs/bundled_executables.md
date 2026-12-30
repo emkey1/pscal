@@ -26,11 +26,12 @@ and reads no options of its own: every word on the command line, `--help`
 and `-v` included, goes to the program (`ParamStr`, `args()`, `$1`...).
 
 In an exsh bundle `$0` and `BASH_SOURCE` give the path the bundle was
-started by, where a source run gives the script's path. A
-bundled script has no separate interpreter to call, so one that starts its
-shell again with another script (the shell found through
-`ps -o args= -p $$`, say) gets the bundle back, which runs itself. Call
-`exsh` by name for that.
+started by, where a source run gives the script's path. `$BASH` is the
+bundle as well: there is no separate shell to call. A script that starts its
+shell again (`"$BASH" -c '...'`, `exec "$BASH" other.sh`) starts the
+bundle, which runs the same script from its beginning, again and again. Call
+`exsh` or `sh` by name for that. Other scripts, with or without a `#!` line,
+run as usual when they are called by their path or read with `source`.
 
 A run-time error from a Rea or Aether bundle starts with the source's file
 name and line (`prog.aether:3: ...`), as a run from source does. The bundle

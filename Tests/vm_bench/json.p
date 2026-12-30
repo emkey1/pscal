@@ -1,4 +1,5 @@
 program BenchJson;
+{$H+}
 { JSON parse + walk via the yyjson builtins: build a document text once,
   then repeatedly parse it and walk every element, summing fields.
   Exercises ext-builtin dispatch and the yyjson handle layer. }

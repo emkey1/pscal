@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.18)
 project(pscal_examples NONE)
 
-# Path to the pascal interpreter built by main project
+# Path to the Pascal front end built by main project
 set(PASCAL_BIN ${CMAKE_BINARY_DIR}/bin/pascal)
 # Path to the Rea front end built by main project
 set(REA_BIN ${CMAKE_BINARY_DIR}/bin/rea)

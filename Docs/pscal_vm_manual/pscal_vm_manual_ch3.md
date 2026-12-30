@@ -2,23 +2,22 @@
 
 ## Chapter 3: The Instruction Set Architecture (ISA) Reference
 
-> Source of truth for this chapter: the `OpCode` enum in
-> `components/pscal-core/src/compiler/bytecode.h:20-157` (opcode numbering),
-> `disassembleInstruction()` in `src/compiler/bytecode.c:567-1349` (operand
-> encodings — the disassembler's `return offset + N` values are the
-> authoritative instruction widths), and the `switch` bodies in
-> `src/vm/vm.c` (semantics). Handle-based JSON operations (§3.4) are builtin
-> functions, not opcodes, and are documented from
-> `src/ext_builtins/yyjson/yyjson_builtins.c`.
+> Source of truth for this chapter, all in `components/pscal-core/src/`:
+> `opcodes.def` in `compiler/` (each opcode's number, operands and stack
+> effect; the enum, the disassembler, the assembler and the VM's table are
+> made from it), and the dispatch loop in `vm.c` in `vm/` (semantics).
+> Handle-based JSON operations (§3.4) are builtin functions, not opcodes, and
+> are documented from `yyjson_builtins.c` in `ext_builtins/yyjson/`.
 
 ### 3.0 ISA Conventions
 
-- **106 opcodes** in bytecode (`0x00`–`0x69`. VM 2.0 Phase 2b
+- **107 opcodes** in bytecode (`0x00`–`0x69` and `0x95`. VM 2.0 Phase 2b
   took it from 100/`0x63` to 104/`0x67`, `PUSH_TYPE_DEFAULT` (`0x68`)
-  was appended in 2026-09 and `FORMAT_VALUE16` (`0x69`) in 2026-10), and
-  43 load-time fused opcodes after them (`0x6A`–`0x94`, 2026-12;
-  `OPCODE_COUNT == 0x95`) that only the VM writes and the verifier
-  rejects in bytecode: see §3.7. Opcode values are pinned explicit
+  was appended in 2026-09, `FORMAT_VALUE16` (`0x69`) in 2026-10 and
+  `INIT_FIELD_ARRAY16` (`0x95`) in 2026-12), and 43 load-time fused
+  opcodes between them (`0x6A`–`0x94`, 2026-12) that only the VM writes
+  and the verifier rejects in bytecode: see §3.7. `OPCODE_COUNT` is
+  `0x96`. Opcode values are pinned explicit
   ordinals in `opcodes.def` (not implicit enum-declaration order — that
   changed back in Phase 1a specifically so append-only opcode additions no
   longer renumber the whole page). `PSCAL_VM_VERSION` (Chapter 2) still
@@ -180,8 +179,9 @@ at runtime, one `u8` operand each.
 | 0x32 | `INIT_LOCAL_POINTER` | `op slot:u8 tname:u16` | `( -- )` | Initialize a typed local pointer (nil) |
 | 0x33 | `INIT_LOCAL_STRING` | `op slot:u8 len:u8` | `( -- )` | Initialize a fixed-length `string[len]` local |
 | 0x34 | `INIT_FIELD_ARRAY` | `op field:u8 dims:u8 (lo:u16 hi:u16)×dims elem:u8 ename:u16` | `( obj -- obj )` | Like `INIT_LOCAL_ARRAY` but targets a field of the object on top of stack; used in constructors |
+| 0x95 | `INIT_FIELD_ARRAY16` | `op field:u16 dims:u8 (lo:u16 hi:u16)×dims elem:u8 ename:u16` | `( obj -- obj )` | `INIT_FIELD_ARRAY` for a field behind the 256th |
 | 0x35 | `GET_LOCAL_ADDRESS` | `op slot:u8` | `( -- addr )` | Push pointer to the slot's `Value` cell (basis for `var` parameters) |
-| 0x63 | `RESET_LOCAL` | `op slot:u8` | `( -- )` | Clear slot back to nil before reuse (scope re-entry hygiene; last opcode in the enum) |
+| 0x63 | `RESET_LOCAL` | `op slot:u8` | `( -- )` | Clear slot back to nil before reuse (scope re-entry hygiene) |
 | 0x36 | `GET_UPVALUE` | `op slot:u8` | `( -- v )` | Push value captured from an enclosing frame via `frame->upvalues[slot]` |
 | 0x37 | `SET_UPVALUE` | `op slot:u8` | `( v -- )` | Store through the capture |
 | 0x38 | `GET_UPVALUE_ADDRESS` | `op slot:u8` | `( -- addr )` | Address of the captured cell |
@@ -242,7 +242,7 @@ semantics are frontend lowerings onto `JUMP_IF_FALSE` + builtin error calls.
 | 0x58 | `PROC_CALL_INDIRECT` | `op argc:u8` | `( args… fnptr -- )` | Statement-context indirect call; sets `discard_result_on_return` so any result is dropped |
 | 0x57 | `CALL_METHOD` | `op midx:u8 argc:u8` | `( self args… -- ret )` | Virtual dispatch: fetch entry `midx` from the integer array in the receiver's field named `__vtable`, then call; the entry must be a procedure's entry address and `midx` must be inside the array, or it is a runtime error. `frame->vtable` is set for nested dispatch. No compiler emits it (virtual calls use `GET_INDIRECT` + `PROC_CALL_INDIRECT`) |
 | 0x50 | `CALL_BUILTIN` | `op name:u16 argc:u8` | `( args… -- ret )` | Invoke a registered builtin *function* by name-constant (case-normalized via the Chapter 2 lowercase map) |
-| 0x51 | `CALL_BUILTIN_PROC` | `op id:u16 name:u16 argc:u8` | `( args… -- )` | Invoke a builtin *procedure* by pre-resolved numeric `id` (name kept for diagnostics) — the fastest builtin path, no lookup |
+| 0x51 | `CALL_BUILTIN_PROC` | `op id:u16 name:u16 argc:u8` | `( args… -- )` | Invoke a builtin *procedure*. The VM takes the one with the number `id` if it has the name `name`, and otherwise looks the name up, so a file from a build with other numbers runs right. Once a name constant has been checked, later calls skip that |
 | 0x53 | `CALL_HOST` | `op id:u8` | `( … -- v )` | Invoke a `HostFunctionID` from `vm->host_functions[]` (`HOST_FN_CREATE_CLOSURE`, `HOST_FN_INTERFACE_LOOKUP`, shell loop hooks…) — the VM↔frontend-runtime seam, distinct from user-visible builtins |
 | 0x00 | `RETURN` | `op` | `( ret -- )` in callee | Pop the current `CallFrame`, restore `ip = return_address`, hand the result to the caller (or drop it if `discard_result_on_return`) |
 
@@ -254,7 +254,7 @@ story is "integers on the stack, meaning in a native-side table." (The
 original design brief's "TOON handles" do not exist under that name; this is
 the real mechanism.)
 
-The handle table (`yyjson_builtins.c:11-29`):
+The handle table (`yyjson_builtins.c`):
 
 ```c
 typedef enum { JSON_HANDLE_UNUSED = 0, JSON_HANDLE_DOC, JSON_HANDLE_VAL } JsonHandleKind;

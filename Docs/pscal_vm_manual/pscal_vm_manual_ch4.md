@@ -2,12 +2,10 @@
 
 ## Chapter 4: Built-in Subsystems & Native Bindings
 
-> Source of truth for this chapter:
-> `components/pscal-core/src/backend_ast/builtin.c` (the registry),
-> `src/ext_builtins/` (the extension categories and their registration),
-> `src/backend_ast/builtin_network_api.c` (HTTP/TLS/sockets, 3665 lines),
-> `src/ext_builtins/sqlite/sqlite_builtins.c`, and
-> `src/ext_builtins/openai/openai_chat.c`.
+> Source of truth for this chapter, all in `components/pscal-core/src/`:
+> `builtin.c` in `backend_ast/` (the registry), `builtin_network_api.c` beside
+> it (HTTP, TLS, sockets), and `ext_builtins/` (the extension categories and
+> their registration, SQLite and the chat API among them).
 
 ### 4.0 The Extensibility Model: One Registration, Every Frontend
 
@@ -19,12 +17,16 @@ calls down to the same `CALL_BUILTIN` opcode (§3.3), resolved against one
 shared registry. Adding a native capability is one C function plus one
 registration call; no frontend changes at all.
 
-The registration primitive (`builtin.c:2203`):
+The registration primitive (`builtin.c`):
 
 ```c
 void registerVmBuiltin(const char *name, VmBuiltinFn handler,
-                       BuiltinRoutineType type, const char *display_name);
+                       BuiltinRoutineType type, const char *display_name,
+                       EffectMask effect_mask);
 ```
+
+The last argument says what the builtin does to the world outside the program
+(§4.0a).
 
 where `VmBuiltinFn` is `Value (*)(struct VM_s* vm, int arg_count, Value* args)`
 — arguments arrive as a `Value` slice off the operand stack, and the returned
@@ -50,9 +52,10 @@ Names are case-insensitive at the call site (canonicalized on registration
 and lookup; the Chapter 2 "builtin lowercase map" persists the pairing into
 `.bc` files so the VM never re-lowercases at runtime).
 
-**Extension categories.** Stock extensions live under `src/ext_builtins/`,
-one directory per category, each gated by a CMake option and registered
-exactly once per process via `pthread_once` (`register.c:25-60`):
+**Extension categories.** Stock extensions live under
+`components/pscal-core/src/ext_builtins/`, one directory per category, each
+gated by a CMake option and registered exactly once per process via
+`pthread_once` (`register.c`):
 
 | Category | Gate | Surface |
 |----------|------|---------|
@@ -76,21 +79,20 @@ VM↔frontend-runtime hooks like closure creation).
 
 ### 4.0a Effect classes, the `--deny` sandbox, and record/replay (VM 2.0 Phase 6)
 
-> Source of truth: `src/backend_ast/builtin.h`/`.c` (effect-mask storage and
-> classification) and `src/vm/vm_fx_policy.{h,c}` (the CLI/env surface,
-> the deny check, and the record/replay journal). Docs/pscal_vm2_plan.md §6.3
+> Source of truth, in `components/pscal-core/src/`: `builtin.h` and
+> `builtin.c` in `backend_ast/` (effect-mask storage and classification) and
+> `vm_fx_policy.h` and `vm_fx_policy.c` in `vm/` (the CLI/env surface, the
+> deny check, and the record/replay journal). Docs/pscal_vm2_plan.md §6.3
 > has the full design history, including two real bugs this feature's own
 > adversarial testing found and fixed.
 
-`registerVmBuiltin()` (§4.0) now takes a fifth argument, `EffectMask
-effect_mask` — a bitmask over `FX_PURE | FX_IO | FX_NET | FX_PROC | FX_CLOCK
+The fifth argument of `registerVmBuiltin()` (§4.0), `EffectMask
+effect_mask`, is a bitmask over `FX_PURE | FX_IO | FX_NET | FX_PROC | FX_CLOCK
 | FX_RANDOM` (`core/effect_mask.h`). Every call site across `ext_builtins/*`
-passes one explicitly; the ~500-entry core dispatch table (§4.0's static
-`vmBuiltinDispatchTable[]`) is classified by name instead, against the same
-name table (`kEffectClassifiedNames`, 157 names as of 2026-10-06) that
-`pscalBuiltinNameIsEffectful()` already used for the Aether
-FX-001 gate — so that predicate's behavior didn't change, only its backing
-data type (bool → mask).
+passes one explicitly; the core dispatch table (the static
+`vmBuiltinDispatchTable[]` in `builtin.c`) is classified by name instead,
+against the name table (`kEffectClassifiedNames`) that
+`pscalBuiltinNameIsEffectful()` reads for the Aether FX-001 gate, too.
 
 **`pscalBuiltinNameIsEffectful()`/`pscalBuiltinNameEffectMask()` are
 static-table-only — use `pscalBuiltinNameEffectMaskLive()` for a name-based
@@ -140,9 +142,15 @@ the `thread_spawn_named` / `thread_pool_submit` wrappers behind Aether's
 `task_*`) is checked against the deny mask when the job is queued, because
 the worker runs its handler directly rather than through the dispatch-time
 gate; without that check a `dnslookup` on the pool ran under `--deny net`.
-A refusal is one line in every frontend. Pascal, which prints a crash context
-and stack dump for a runtime error, leaves them out for a refusal
-(`vmRunWasDenied()`).
+A refusal is one line in every frontend, also when `PSCAL_VM_DUMP=1` asks for
+the VM's state at a runtime error (`vmRunWasDenied()`).
+
+A class covers what its builtins do themselves. `io` is files, the terminal,
+the arguments and the environment, so under `--deny io` a program can't print
+either, and in exsh even `echo` is refused. Starting another program is not
+`io` but `proc`: a program that may run `sh -c '…'` can write files that way. To
+keep a program away from the disk, deny `io,proc`; to keep it from everything
+outside, `all`.
 
 In exsh, `--deny proc` means "builtins only". The shell's own commands,
 functions, control flow, pipelines of builtins and `$(...)` still run.
@@ -376,7 +384,7 @@ typedef struct HttpSession_s {
     struct curl_slist* resolve;   // host:port:address pinning entries
     long timeout_ms;              // default 15000
     long follow_redirects;        // default 1
-    char* user_agent;             // default "PscalInterpreter/1.0"
+    char* user_agent;             // default "PSCAL/1.0"
     long last_status;
     // TLS / proxy
     char* ca_path;                // CURLOPT_CAINFO
@@ -541,8 +549,8 @@ blocking.
 
 #### Sockets and DNS
 
-Below the HTTP engine sits a raw socket layer (`SocketInfo_s`,
-`builtin_network_api.c:46`) with the classic BSD surface as builtins:
+Below the HTTP engine sits a raw socket layer
+(`builtin_network_api.c`) with the classic BSD surface as builtins:
 `SocketCreate/Close/Connect/Bind/Listen/Accept/Send/Receive`,
 `SocketSetBlocking`, `SocketPoll`, and `DnsLookup` — again integer handles,
 again available identically from every frontend. HTTP is a convenience tier,
@@ -620,7 +628,8 @@ languages.
 The subsystem layer obeys four rules, uniformly:
 
 1. **Handles are integers**; native state lives in mutex-guarded tables
-   (sessions: fixed 32; async jobs: fixed 32; sqlite/json: growable).
+   (HTTP sessions: 32; sqlite/json: growable; async jobs are tasks of the
+   VM's thread pool).
    Nothing native ever crosses the operand stack.
 2. **Lifecycles are explicit** (`*Close`/`*Free`/`*Finalize`); the VM does
    not garbage-collect native resources, but destructors are defensive

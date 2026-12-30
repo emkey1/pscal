@@ -14,6 +14,7 @@
 #include "backend_ast/builtin.h"
 #include "ast/ast.h"
 #include "compiler/bytecode.h"
+#include "common/cli_help.h"
 #include "common/frontend_kind.h"
 #include "disassembler/opcode_meta.h"
 #include "shell/function.h"
@@ -55,9 +56,16 @@ static void initSymbolSystem(void) {
 #endif
 }
 
-static const char *PSCALD_USAGE =
-    "Usage: pscald [--asm] [--emit-asm] <bytecode_file>\n"
-    "       pscald --help\n";
+static const char PSCALD_USAGE[] =
+    "Usage: pscald [options] program.bc\n"
+    "Print the instructions of a bytecode file, on standard error.\n"
+    "\n"
+    "Options:\n"
+    PSCAL_HELP_ABOUT
+    "      --emit-asm            Write the program's text to standard output as well;\n"
+    "                            pscalasm makes a bytecode file of that.\n"
+    "  -a, --asm                 Print the bytes of the file in hexadecimal as well;\n"
+    "                            pscalasm takes these too.\n";
 
 typedef struct {
     Symbol **items;
@@ -401,8 +409,10 @@ static int emitAsmV2ValuePayload(FILE *out, const Value *value) {
             break;
         case TYPE_FLOAT:
         case TYPE_DOUBLE:
-        case TYPE_LONG_DOUBLE:
             fprintf(out, " %.21Lg", AS_REAL(*value));
+            break;
+        case TYPE_LONG_DOUBLE:
+            fprintf(out, " %La", AS_REAL(*value)); // all its digits, as the cache keeps them
             break;
         case TYPE_STRING:
         case TYPE_UNICODE_STRING: {
@@ -910,7 +920,22 @@ static int emitAsmV2(FILE *out, const BytecodeChunk *chunk, HashTable *procedure
     }
 
     fprintf(out, "code %d\n", chunk->count);
+    const char *file = NULL; /* the instructions below come from it; NULL: from the program's own */
+    int span = 0;
     for (int offset = 0; offset < chunk->count; ) {
+        const char *next_file = file;
+        while (span < chunk->file_span_count && chunk->file_spans[span].start <= offset) {
+            next_file = chunk->file_spans[span++].path;
+        }
+        if (next_file != file) {
+            file = next_file;
+            fprintf(out, "file");
+            if (file) {
+                fputc(' ', out);
+                printEscapedQuoted(out, file);
+            }
+            fputc('\n', out);
+        }
         if (label_offsets[offset]) {
             fprintf(out, "label L%04d\n", offset);
         }
@@ -1035,15 +1060,18 @@ int pscald_main(int argc, char* argv[]) {
         frontendPopKind(previousKind);  \
         return __pscald_rc;             \
     } while (0)
-    if (argc == 2 && (strcmp(argv[1], "-h") == 0 || strcmp(argv[1], "--help") == 0)) {
-        printf("%s", PSCALD_USAGE);
-        PSCALD_RETURN(EXIT_SUCCESS);
-    }
-
     bool emit_asm_block = false;
     bool emit_asm_v2 = false;
     const char *path = NULL;
     for (int i = 1; i < argc; ++i) {
+        if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
+            printf("%s", PSCALD_USAGE);
+            PSCALD_RETURN(EXIT_SUCCESS);
+        }
+        if (strcmp(argv[i], "-v") == 0 || strcmp(argv[i], "--version") == 0) {
+            pscalPrintToolVersion("pscald");
+            PSCALD_RETURN(EXIT_SUCCESS);
+        }
         if (strcmp(argv[i], "--asm") == 0 || strcmp(argv[i], "-a") == 0) {
             emit_asm_block = true;
             continue;
@@ -1051,6 +1079,10 @@ int pscald_main(int argc, char* argv[]) {
         if (strcmp(argv[i], "--emit-asm") == 0) {
             emit_asm_v2 = true;
             continue;
+        }
+        if (argv[i][0] == '-' && argv[i][1]) {
+            pscalUnknownOption("pscald", argv[i]);
+            PSCALD_RETURN(EXIT_FAILURE);
         }
         if (!path) {
             path = argv[i];

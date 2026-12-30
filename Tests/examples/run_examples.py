@@ -5,10 +5,14 @@ import os
 import pty
 import re
 import selectors
+import shutil
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+import web_server
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TIMEOUT = 20.0
@@ -266,6 +270,30 @@ def apply_checks(entry, stdout_text: str):
     return issues
 
 
+def run_make_demo(harness):
+    """The README offers this command."""
+    test_id, description = "examples_make", "make -C Examples threads-procptr-demo runs the demo"
+    if not shutil.which("make"):
+        harness.report("SKIP", test_id, description, ["make is not installed"])
+        return
+    done = subprocess.run(["make", "-C", str(REPO_ROOT / "Examples"), "threads-procptr-demo"], text=True, timeout=60,
+                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    good = done.returncode == 0 and "Running ThreadsProcPtrDemo..." in done.stdout and "Error" not in done.stdout
+    harness.report("PASS" if good else "FAIL", test_id, description, None if good else [done.stdout[-500:]])
+
+
+def run_web_servers(harness):
+    """The two example web servers, each asked the same things."""
+    servers = (("clike", "components/clike/examples/base/simple_web_server"),
+               ("pascal", "components/pascal/examples/base/OOWebServer"))
+    with ThreadPoolExecutor() as pool:
+        commands = [[str(INTERPRETERS[language]["binary"]), "--no-cache", str(REPO_ROOT / path)]
+                    for language, path in servers]
+        for (language, path), wrong in zip(servers, pool.map(web_server.check, commands)):
+            harness.report("FAIL" if wrong else "PASS", f"examples_web_server_{language}",
+                           f"{path} answers as a web server should and leaves nothing behind", wrong)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Run example program tests")
     parser.add_argument(
@@ -337,6 +365,8 @@ def main(argv=None):
         else:
             harness.report("PASS", test_id, description)
 
+    run_make_demo(harness)
+    run_web_servers(harness)
     harness.summary("Example")
     return harness.exit_code()
 

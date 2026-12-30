@@ -1,88 +1,89 @@
-# CLike Simple Web Server
+# The example web server
 
-## Overview
-- Purpose: Minimal HTTP 1.1 server implemented in CLike for demos and local testing.
-- Default root: Populates `/tmp/htdocs.<PID>` by copying `${PSCAL_INSTALL_ROOT}/misc/htdocs` (defaults to `${CMAKE_INSTALL_PREFIX}/pscal/misc/htdocs` unless overridden); falls back to a minimal `index.html` if the copy fails.
-- Design: Single listener socket, multi-threaded worker pool, bounded in-memory queue, simple static file serving.
+`components/clike/examples/base/simple_web_server` is a small web server written in
+CLike, for trying things out on your own computer. It serves the files of one folder,
+with several threads. `components/pascal/examples/base/OOWebServer` does the same in
+Pascal, one connection after the other, and shows how an interface keeps the HTTP part
+apart from the part that knows the files.
 
-## Features
-- Index handling: `GET /` serves on-disk `index.html` if present; otherwise returns a directory listing.
-- Static files: Serves files under the configured root; MIME type chosen by file extension.
-- Path safety: Percent-decodes, strips query string, canonicalizes `.`/`..`, collapses duplicate `/`.
-- Worker pool: Fixed-size pool consumes from a bounded queue; prevents unbounded thread growth.
-- Metrics: Counters for accepted, enqueued, served, dropped; queue depth. Periodic heartbeat logs once/minute.
-- Logging: Per-request line with date/time, method, path, status, and detail; periodic heartbeat with throughput.
+## Starting it
 
-## Usage
-Binary: `build/bin/clike`
+```sh
+build/bin/clike components/clike/examples/base/simple_web_server                        # the sample site, port 5555
+build/bin/clike components/clike/examples/base/simple_web_server ~/site                 # a folder of yours
+build/bin/clike components/clike/examples/base/simple_web_server 8080 ~/site            # and another port
+build/bin/clike components/clike/examples/base/simple_web_server ~/site 8080 16 128     # 16 threads, a queue of 128
+build/bin/pascal components/pascal/examples/base/OOWebServer 8080 ~/site
+```
 
-Source: `components/clike/examples/base/simple_web_server`
+Port and folder may stand in either order. The number of threads goes from 1 to 64 (8 if
+you don't say) and the queue from 8 to 256 (64); a number outside is moved to the nearest
+that is allowed. The Pascal server knows only the port and the folder. With arguments it
+can't use, a server says why and ends with exit status 2; if the port is taken, with 1.
 
-Examples:
-- Default temp root (port 5555):
-  - `build/bin/clike components/clike/examples/base/simple_web_server`
-- Serve existing directory on default port:
-  - `build/bin/clike components/clike/examples/base/simple_web_server /path/to/htdocs`
-- Custom port and root:
-  - `build/bin/clike components/clike/examples/base/simple_web_server 8080 /path/to/htdocs`
-  - or `build/bin/clike components/clike/examples/base/simple_web_server /path/to/htdocs 8080`
-- Tuning threads and queue capacity (3rd/4th args):
-  - `build/bin/clike components/clike/examples/base/simple_web_server /path 8080 16 128`
-  - Threads clamped to 1..64; queue capacity to 8..256.
+Open `http://127.0.0.1:5555/` in a browser. Ctrl-C ends the server.
 
-## HTTP Behavior
-- Request line: Parses the first line only; headers are ignored.
-- Method: Logs the method; only GET is intended.
-- Path parsing:
-  - Strips query string (`?` and after).
-  - Percent-decodes `%XX` hex sequences with validation.
-  - Normalizes path: removes `.` segments, resolves `..`, collapses `//`.
-- Routing:
-  - `/`: If `index.html` exists, serves it; else lists the directory.
-  - `/index.html`: If file exists, serves from disk; otherwise falls back to a default in-memory page.
-  - Other paths: Serves file if present; 404 if missing.
-- Headers: Sends `Content-Type` and `Content-Length`.
+**Which folder?** The one you name, as it is. Without one, the first of these that is
+there:
 
-## Error Handling
-- 404 Not Found: Returned when the requested file does not exist under the root.
-- 500 Internal Server Error: Returned when a readable file unexpectedly fails to load.
-- VM I/O safety: Uses `fileexists(path)` before attempting `mstreamloadfromfile` to avoid VM runtime errors.
+1. the folder in `PSCALI_DOC_ROOT`,
+2. `var/htdocs` in the folder that `PSCALI_WORKSPACE_ROOT` names, which the apps set,
+3. `/var/htdocs`,
+4. the sample site that comes with PSCAL, `lib/misc/simple_web_server/htdocs`,
+5. none: then the server has a single page of its own.
 
-## Security
-- Traversal protection: After decoding, canonicalization prevents `..` from escaping the root.
-- Static-only: No script execution, no directory write operations, no network exposure recommended.
+The Pascal server goes straight to 4. The servers only read: they make and change no file
+and no folder.
 
-## MIME Types
-- Mapped: `.html|.htm`, `.css`, `.js`, `.json`, `.txt`, `.png`, `.jpg|.jpeg`.
-- Default: `application/octet-stream` for unknown extensions.
+## What it answers
 
-## Concurrency Model
-- Accept loop: Accepts sockets; enqueues with brief retries; drops (closes) if queue is full.
-- Workers: `MaxThreads` workers dequeue sockets, call `serveConn`, and update metrics.
-- Queue: Bounded ring buffer (`QCap`) guarded by a mutex.
+| Request | Answer |
+| --- | --- |
+| `GET` of a file | 200 and the file, with the content type that goes with its ending |
+| `GET` of a folder, with a slash at the end | its `index.html`; without one, a page with links to all that lies in it |
+| the same without the slash | 301, to the address with the slash |
+| `HEAD` | what `GET` would answer, without the content |
+| something that isn't there, or can't be read | 404 |
+| another method | 405 |
+| a request that isn't HTTP/1, a path without a `/` in front, a `%` without two hex digits | 400 |
+| a request whose end doesn't come within five seconds | 408 |
 
-## Metrics & Heartbeat
-- Counters: `accepted`, `enqueued`, `served`, `dropped`; live queue depth.
-- Per‑request log: `YYYY-MM-DD HH:MM:SS [GET] /path -> 200 detail | q=depth served=S enq=E drop=D`.
-- Heartbeat (every 60s): `YYYY-MM-DD HH:MM:SS [HB] q=depth/cap thr=T accepted=A enq=E served=S drop=D dps=ΔS`.
+What follows a `?` in the address is ignored. `%XX` stands for a byte, so names with
+blanks and other characters work. Each connection serves one request.
 
-## Tests
-- Network test: `components/clike/tests/SimpleWebServerClient.cl` (marked `.net`).
-  - Verifies index handling, percent-decoding (spaces), and traversal blocking.
-- Run with: `RUN_NET_TESTS=1 ctest --test-dir build --output-on-failure -R clike_tests`.
+Content types are known for `.html`, `.htm`, `.css`, `.js`, `.json`, `.txt`, `.png`,
+`.gif`, `.svg`, `.jpg` and `.jpeg`; everything else is `application/octet-stream`.
 
-## Implementation Notes
-- File: `components/clike/examples/base/simple_web_server`.
-- Important functions:
-  - `serveConn(int)`: Request parsing, routing, response assembly.
-  - `decodePercent(str)`: Percent-decoding with hex validation.
-  - `normalizePath(str)`: Canonical path processing (`.`/`..`, slashes).
-  - `worker()`, `enqueue/dequeue`: Concurrency and queue control.
-  - `heartbeat()`: Periodic metrics logging.
-- Builtins used: sockets (`socket*`), memory streams (`mstream*`), filesystem helpers (`fileexists`, `findfirst/findnext`).
+## Is it safe?
 
-## Limitations
-- Minimal HTTP (no keep-alive, no header processing beyond basics).
-- No caching, compression, TLS, or non-GET methods.
-- For demo and local testing only; do not expose publicly.
+It is made for your own computer: it listens on `127.0.0.1`, which other computers don't
+reach. No path leads out of the folder, neither with `..` nor with its encoded forms. But
+a symbolic link in the folder is followed wherever it leads, and there is no encryption, no
+password and no limit on what one client may ask for. Don't put it on a network.
 
+## What it prints
+
+A line for each request, and once a minute a line that begins with `[HB]`:
+
+```
+2026-12-30 14:05:11 [127.0.0.1] GET /style.css HTTP/1.1 -> 200, 935 bytes | q=0 served=2 drop=0
+2026-12-30 14:06:03 [HB] q=0/64 thr=8 accepted=2 served=2 drop=0 in this minute=2
+```
+
+`q` is how many connections wait for a thread, `served` how many got an answer and `drop`
+how many were turned away with 503 because the queue was full.
+
+## How it works
+
+The main program accepts connections and puts them in a ring of fixed size, `Queue`.
+`worker()` runs in several threads; each takes the connection that has waited longest,
+reads the request (`readRequest`), and answers it (`serveConnection`). A mutex guards the
+queue and the counters. `heartbeat()` runs in a thread of its own.
+
+What a client sends may be any bytes, and so may a file's name. The functions that work on
+such text go through it byte by byte with a `char*`; `length()` and `s[i]` count whole
+characters. For the same reason `bytesIn()` gives the `Content-Length`.
+
+`Tests/examples/web_server.py` asks both servers the same things: files, folders, names
+with odd characters, paths out of the folder, broken requests, many clients at once. It
+runs with the other example tests: `ctest --test-dir build -R examples`.

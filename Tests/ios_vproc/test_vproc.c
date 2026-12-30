@@ -6342,9 +6342,9 @@ static void assert_env_keeps_only_so_much(void) {
     vprocEnvRelease(env);
 }
 
-/* A glob's directory comes from the program's PWD, never from libc's, which is the whole app's: a tab's cd only
- * reaches its own environment, and a pattern that matched nothing there went on to the app's directory. */
-static void assert_glob_reads_the_programs_pwd(void) {
+/* A pattern looks in the program's folder and nowhere else. One that matched nothing there went on to $PWD, which a
+ * script can set to anything, and without an environment of its own to libc's, which is the whole app's. */
+static void assert_glob_reads_the_programs_folder(void) {
     char templ[] = "/tmp/vproc-pwd-XXXXXX";
     char *root = mkdtemp(templ);
     assert(root);
@@ -6352,30 +6352,40 @@ static void assert_glob_reads_the_programs_pwd(void) {
     assert(pscalPathVirtualized_mkdir("/here", 0700) == 0);
     assert(pscalPathVirtualized_mkdir("/there", 0700) == 0);
     char path[PATH_MAX];
-    snprintf(path, sizeof(path), "%s/there/onlythere", root);
-    FILE *file = fopen(path, "w");
-    assert(file);
-    fclose(file);
+    const char *const names[] = {"/here/onlyhere", "/there/onlythere"};
+    for (size_t i = 0; i < 2; ++i) {
+        snprintf(path, sizeof(path), "%s%s", root, names[i]);
+        FILE *file = fopen(path, "w");
+        assert(file);
+        fclose(file);
+    }
     snprintf(path, sizeof(path), "%s/here", root);
     assert(chdir(path) == 0);
     char *saved_pwd = getenv("PWD") ? strdup(getenv("PWD")) : NULL;
     setenv("PWD", "/there", 1);
 
+    VProc *vp = vprocCreate(NULL);
+    assert(vp);
+    vprocActivate(vp);
+    assert(vprocChdirShim("/here") == 0);
     VProcEnv *env = vprocEnvCapture();
     assert(env);
     VProcEnv *previous = vprocEnvActivate(env);
-    assert(vprocSetenvShim("PWD", "/here", 1) == 0);
-    glob_t matches;
-    memset(&matches, 0, sizeof(matches));
-    assert(pscalPathVirtualized_glob("onlyth*", 0, NULL, &matches) == GLOB_NOMATCH);
-    vprocEnvActivate(previous);
-    vprocEnvRelease(env);
-
-    /* With no environment of its own, a program's PWD is libc's, and the same pattern finds the file. */
-    memset(&matches, 0, sizeof(matches));
-    assert(pscalPathVirtualized_glob("onlyth*", 0, NULL, &matches) == 0);
-    assert(matches.gl_pathc == 1);
-    globfree(&matches);
+    assert(vprocSetenvShim("PWD", "/there", 1) == 0);
+    for (int own = 1; own >= 0; --own) {
+        glob_t matches;
+        memset(&matches, 0, sizeof(matches));
+        assert(pscalPathVirtualized_glob("onlyth*", 0, NULL, &matches) == GLOB_NOMATCH);
+        assert(pscalPathVirtualized_glob("only*", 0, NULL, &matches) == 0);
+        assert(matches.gl_pathc == 1 && strcmp(matches.gl_pathv[0], "onlyhere") == 0);
+        globfree(&matches);
+        if (own) {
+            vprocEnvActivate(previous);
+            vprocEnvRelease(env);
+        }
+    }
+    vprocDeactivate();
+    vprocDestroy(vp);
 
     if (saved_pwd) {
         setenv("PWD", saved_pwd, 1);
@@ -10442,8 +10452,8 @@ int main(void) {
     assert_env_capture_survives_changes();
     fprintf(stderr, "TEST env_keeps_only_so_much\n");
     assert_env_keeps_only_so_much();
-    fprintf(stderr, "TEST glob_reads_the_programs_pwd\n");
-    assert_glob_reads_the_programs_pwd();
+    fprintf(stderr, "TEST glob_reads_the_programs_folder\n");
+    assert_glob_reads_the_programs_folder();
 #endif
 #if defined(PSCAL_TARGET_IOS)
     /* Ensure path virtualization macros remain visible even when vproc shim is included. */

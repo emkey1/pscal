@@ -88,6 +88,11 @@ int pscalOpcodeOperandInfo(uint8_t opcode, int *exact_operand_count_out, int *mi
                 *minimum_operand_count_out = 5;
             }
             return 1;
+        case INIT_FIELD_ARRAY16:
+            if (minimum_operand_count_out) {
+                *minimum_operand_count_out = 6;
+            }
+            return 1;
         case DEFINE_GLOBAL:
             if (minimum_operand_count_out) {
                 *minimum_operand_count_out = 4;

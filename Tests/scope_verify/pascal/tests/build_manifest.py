@@ -1230,10 +1230,10 @@ add({
 
 add({
     "id": "type_leak_error",
-    "name": "Local type declaration leaks outside",
+    "name": "Local type is not visible outside its routine",
     "category": "type_scope",
-    "description": "The compiler currently leaks procedure-local type declarations into the surrounding scope.",
-    "expect": "runtime_ok",
+    "description": "A type that a procedure declares is unknown to the program around it.",
+    "expect": "compile_error",
     "code": """
         program TypeLeak;
 
@@ -1260,19 +1260,15 @@ add({
           writeln('outside=', other^.Value);
         end.
     """,
-    "expected_stdout": """
-        inside=1
-        outside=2
-    """,
-    "failure_reason": "Capture the observed leaking behaviour for regression coverage.",
+    "expected_stderr_substring": "Undefined type 'pinternal'",
 })
 
 add({
-    "id": "type_sibling_leak_visible",
-    "name": "Sibling routines see leaked local type",
+    "id": "type_sibling_leak_error",
+    "name": "Local type is not visible in the next routine",
     "category": "type_scope",
-    "description": "Type declarations made inside one routine remain available to other routines in the same unit.",
-    "expect": "runtime_ok",
+    "description": "A type that one procedure declares is unknown to the others.",
+    "expect": "compile_error",
     "code": """
         program TypeSiblingLeak;
 
@@ -1304,11 +1300,7 @@ add({
           Consumer;
         end.
     """,
-    "expected_stdout": """
-        maker=1
-        consumer=2
-    """,
-    "failure_reason": "Current implementation leaks routine-local type aliases into the global namespace.",
+    "expected_stderr_substring": "Undefined type 'pitem'",
 })
 
 add({

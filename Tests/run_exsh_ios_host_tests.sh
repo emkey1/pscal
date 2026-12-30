@@ -247,6 +247,10 @@ corpus bash_parity_wait_beside_tools
 corpus bash_parity_long_echo
 corpus bash_parity_readonly_locals
 corpus command_v_applets_ios
+corpus help_every_command
+# What a pattern or a cd -P gives comes from the apps' own translation of paths.
+corpus bash_parity_glob_text
+corpus bash_parity_cd_logical
 corpus compiler_dump_ios
 corpus fstat_regular_file_ios
 corpus who_file_ios
@@ -288,6 +292,11 @@ corpus pipeline_bg_tool_simple_web_redirect_shell_vproc_ios
 RUN_IOS_TIME_TESTS=1 corpus time_frontend_example
 RUN_IOS_FRONTEND_STDIN_TESTS=1 corpus frontend_stdin_findprimes_direct
 RUN_IOS_FRONTEND_STDIN_TESTS=1 corpus frontend_stdin_findprimes_time
+
+# Small scripts against what bash prints for them, and Tab.
+step python3 "${ROOT}/components/exsh/tests/tools/small_scripts.py" "${EXE}" --app \
+  "${ROOT}/components/exsh/tests/tests/small_scripts.txt" "${ROOT}/components/exsh/tests/tests/known_differences.txt"
+step env RUN_VPROC_TESTS=1 python3 "${INTERACTIVE_HARNESS}" --executable "${EXE}" --only interactive_tilde_completion
 
 # Runs under its own throwaway roots, not the harness: a regression here removes files.
 step bash "${ROOT}/Tests/ios_vproc/test_empty_path.sh" "${EXE}"

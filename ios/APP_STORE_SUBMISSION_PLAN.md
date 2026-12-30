@@ -201,7 +201,7 @@ before quoting them to App Review):
 - **Working Copy**: a git client on libgit2, relevant to the licence question in 4.1.
 
 What made those apps acceptable: the code is the user's, or fetched by the user on
-purpose; the interpreter is in the binary; the app does not change its own features
+purpose; what runs it is in the binary; the app does not change its own features
 by downloading; there is no store for executable add-ons. PSCAL meets all four once
 the tool runner payload is gone.
 
@@ -393,7 +393,7 @@ again at submission time: <https://developer.apple.com/support/third-party-SDK-r
 
 - Remove `pscal_tool_runner.deflate` from iOS builds (section 0).
 - `Docs/` is copied whole into the bundle: internal plans and debugging notes
-  (`ios_ssh_debug_race_retest.md`, `pscal_vm2_plan.md`, `the_pitch.md`, `archive/`
+  (`pscal_vm2_plan.md`, `the_pitch.md`, `archive/`
   and so on) ship to users. Copy a curated user-facing set instead (the VM manual,
   language guides, licences). Not a guideline issue, but it is what users see.
 - `Tests/libs` ships as `TestsLibs`. Check whether users need it.

@@ -238,6 +238,8 @@ def aether_app_label() -> str:
     return (AETHER / "RELEASE").read_text().split("\n")[0].strip()
 
 
+LANGUAGES = ("pascal", "clike", "rea", "aether", "exsh")
+VERSIONS = "".join((AETHER.parent / name / "VERSION").read_text().split("\n")[0].strip() + "+\n" for name in LANGUAGES)
 AETHER_VERSION_LINE = (f"Aether Compiler Version: {(AETHER / 'VERSION').read_text().split(chr(10))[0].strip()} "
                        f"({aether_app_label()})\n")
 
@@ -644,6 +646,9 @@ TESTS: List[Tuple[str, str, Union[None, str, Callable[[Optional[str]], bool]]]] 
     # The app's aether reports the released language it ships, and the commit it was built from.
     ("aether_version_label", f"aether --version | sed 's/+[0-9a-z-]* / /; s/, latest tag: [^)]*)$/)/' {R}", AETHER_VERSION_LINE),
     ("aether_version_commit", f"aether --version | cut -d' ' -f4 | tr -d '0-9a-z-' {R}", "+\n"),
+    # So do the others: up to build 38 they gave the time of the app's build. And the tools know --version and --help.
+    ("language_versions", f"for p in {' '.join(LANGUAGES)}; do $p --version; done | sed -n 's/.*Version: \\([^ +]*+\\).*/\\1/p' {R}", VERSIONS),
+    ("tool_versions", f"for p in pscalvm pscald pscalasm pscaljson2bc; do {{ $p --version; $p --help; }} | grep -c \"^$p Version: [^ ]*+\\|^Usage: $p \"; done {R}", "2\n" * 4),
     # ~/Docs carries the full Aether guide, and its builtin inventory is this binary's.
     ("aether_guide_bundled", f"{{ cmp Docs/Aether/aether_for_llms_and_others.md smoke/guide.md && echo same; }} {R}", "same\n"),
     # Docs holds the pages its index lists, and no plan or specification of ours.

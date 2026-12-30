@@ -21,7 +21,7 @@ _pscaljson2bc()
     fi
 
     # Options list
-    opts="--dump-bytecode --dump-bytecode-only --frontend -o --output -h --help"
+    opts="--dump-bytecode --dump-bytecode-only --frontend -o --output -h --help -v --version"
 
     if [[ "$cur" == -* ]]; then
         COMPREPLY=( $(compgen -W "$opts" -- "$cur") )

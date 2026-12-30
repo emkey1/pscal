@@ -14,7 +14,7 @@ graph LR
     FE["Frontends\npascal · rea · clike · aether · exsh"]
     AST["AST\n(--dump-ast-json ⇄ pscaljson2bc)"]
     BC["PSB3 bytecode\n(.bc / cache)"]
-    VM["interpretBytecode()\n106-opcode stack VM\n(+43 fused at load)"]
+    VM["interpretBytecode()\n107-opcode stack VM\n(+43 fused at load)"]
     NB["Builtin registry\nHTTP/TLS · sockets · SQLite · JSON · AI · Tasks ·\nChannels · dlopen plugins · custom"]
 
     FE --> AST --> BC --> VM --> NB
@@ -66,8 +66,8 @@ bounded MPMC queue — `ChannelCreate`/`Send`/`Receive`/`TrySend`/
 ### [Chapter 2 — The Bytecode & Binary File Specification](pscal_vm_manual_ch2.md)
 The **PSB3** container (VM 2.0 Phase 1b, a hard cutover from the retired
 PSB2 format — no PSB2 reader exists anywhere in the VM): magic
-`0x50534233`, format version 3 (a container-shape epoch counter, bumped
-1→2→3 across Phase 2a/2b; distinct from `PSCAL_VM_VERSION`=9, the
+`0x50534233`, format version 9 (an epoch counter that moves whenever an
+older file would be misread, §2.1; distinct from `PSCAL_VM_VERSION`=9, the
 semantic/AST-cache version), explicit little-endian fields throughout, an
 8-byte-aligned section directory (`CODE`/`LINE`/`CONS`/`BMAP`/`PROC`/`TYPE`),
 and a varint-run-length line table replacing PSB2's per-code-byte array;
@@ -79,7 +79,7 @@ which stayed stable across the Phase 4 collapse (accessor macros, not the
 container, absorbed that change).
 
 ### [Chapter 3 — The Instruction Set Architecture Reference](pscal_vm_manual_ch3.md)
-All 106 bytecode opcodes (`0x00`–`0x69`) in category tables, and the 43
+All 107 bytecode opcodes (`0x00`–`0x69`, `0x95`) in category tables, and the 43
 load-time fused opcodes (`0x6A`–`0x94`, §3.7) that only the VM writes: hex, mnemonic, exact
 operand encoding, Forth-style stack effect, and mechanics. Covers
 **VM 2.0 Phase 2a**'s global-access cache side table (replacing the old
@@ -94,8 +94,9 @@ call forms; JSON handle semantics (builtins, not opcodes); threading/mutex
 opcodes; and a byte-for-byte validation against the Chapter 2 disassembly.
 **No opcodes were added by Phase 4, 5, 6, or 7** — Tasks, Channels, effect
 policies, and plugin loading are all builtins/host-API surface, not new
-ISA entries. Since Phase 2b only `PUSH_TYPE_DEFAULT` (`0x68`) and
-`FORMAT_VALUE16` (`0x69`) were added to the bytecode, for 106.
+ISA entries. Since Phase 2b only `PUSH_TYPE_DEFAULT` (`0x68`),
+`FORMAT_VALUE16` (`0x69`) and `INIT_FIELD_ARRAY16` (`0x95`) were added to
+the bytecode, for 107.
 
 ### [Chapter 4 — Built-in Subsystems & Native Bindings](pscal_vm_manual_ch4.md)
 The extensibility model: `registerVmBuiltin()` (now carrying a Phase 6
@@ -120,9 +121,9 @@ source: `Value` is **16 bytes** (`{ VarType type; uint64_t bits; }`), not
 the ~176-byte tagged-union struct that predates VM 2.0 Phase 4 — every
 non-trivial type is a refcounted `ObjHeader`-based heap object reached
 through an accessor macro, never a raw struct field (Chapter 1 §1.2a); the
-ISA has **106** bytecode opcodes (not 100, and not 141), and Tasks,
+ISA has **107** bytecode opcodes (not 100, and not 150), and Tasks,
 Channels and plugins, all shipped after Phase 2b, needed none of them; the
-43 fused opcodes after them (`0x6A`–`0x94`) are written by the VM at load
+43 fused opcodes among them (`0x6A`–`0x94`) are written by the VM at load
 and never appear in a file; instruction-stream operands are **big-endian** while the
 **PSB3** container header and every section body are **explicit
 little-endian by design** (not incidentally host-endian — PSB2, which was

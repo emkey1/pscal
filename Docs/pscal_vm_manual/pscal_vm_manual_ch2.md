@@ -51,7 +51,7 @@ The header is written by `psb3Write()` (`cache.c`):
 
 ```
 [magic   u32le]  0x50534233 ('PSB3'; little-endian bytes on disk read "3BSP")
-[format_ver u16] container-format version (currently 8, up from 1;
+[format_ver u16] container-format version (currently 9, up from 1;
                  independent of the VM semantic version below —
                  this axis can move without a VM version bump. The 1→2 bump
                  was CODE's cache_count field, §2.2 (the first section-shape
@@ -70,10 +70,15 @@ The header is written by `psb3Write()` (`cache.c`):
                  6→7 added parameter nodes to PROC entries and the
                  GVAR section, see cache.c;
                  7→8 added a second string to each AST token, the
-                 identifier's source spelling, see §2.2's TYPE entry)
+                 identifier's source spelling, see §2.2's TYPE entry;
+                 8→9 took the second slot for the methods' table out of
+                 Rea's objects, so a field's number in an older file is
+                 another field's, added INIT_FIELD_ARRAY16, and gave a PROC
+                 entry the names of all the routines around it)
 [vm_ver  u16]    chunk->version (PSCAL_VM_VERSION at compile time)
 [flags   u32]    bits 0..7: the FrontendKind that compiled this chunk
-                 (PSB3_FLAG_FRONTEND_MASK); bits 8..31 reserved, always 0
+                 (PSB3_FLAG_FRONTEND_MASK); bits 8..10: how Pascal lays out
+                 sets and enumerations, below; bits 11..31 reserved, always 0
 [section_count u32]
 section_count × { id:u32  offset:u32  length:u32 }   ; the section directory
 <pad to 8-byte boundary>
@@ -119,13 +124,22 @@ axis — what a hand-written `.asm` or `tools/tiny` writes — and every
 frontend predicate already treats `UNKNOWN` exactly like Pascal, so those
 artifacts behave as they always have.
 
+**The layout bits** (`flags` bits 8..10, container format 7). `SizeOf` is
+calculated when the program runs, and Pascal's switches change its answer, so
+the header keeps them as the compiler left them: bit 8 is set for packed sets
+(`{$packset 1}`, `{$mode delphi}`), and bits 9..10 give the size of an
+enumeration (`{$packenum N}`): 0 for 4 bytes, 1 for 1, 2 for 2. Other
+frontends leave the three bits 0.
+
 Producers: each frontend stamps `frontendGetKind()` onto the chunk in
 `initBytecodeChunk()`, so the cache and `.bc` writers pick it up for free.
 `pscalasm` is the exception — it assembles chunks that belong to no
 frontend, so it defaults to `UNKNOWN` and takes an optional `frontend
 <name>` directive instead; `pscald --emit-asm` emits that directive for any
 chunk that names a frontend, which is what keeps a disassemble/reassemble
-round trip from quietly turning an Aether chunk into a Pascal one.
+round trip from quietly turning an Aether chunk into a Pascal one. In the same
+way a `file "<path>"` line among the instructions says which file those below
+it come from, and `file` alone goes back to the program's own.
 `pscaljson2bc` takes `--frontend <kind>`, because AST JSON does not record
 which frontend produced it.
 
@@ -139,7 +153,7 @@ target fleet is little-endian everywhere PSCAL ships, so this was latent
 until it wasn't — see `Docs/pscal_vm2_plan.md` §9 risk register).
 
 Section ids are four ASCII bytes read in file order (a "FourCC"), matching
-the current seven sections:
+the sections there are:
 
 | id (on disk) | Constant | Contents |
 |---|---|---|
@@ -151,10 +165,11 @@ the current seven sections:
 | `TYPE` | `PSB3_SEC_TYPE` | Named type table (§2.2) |
 | `GVAR` | `PSB3_SEC_GVAR` | Optional (format 7): compiler-entered variable globals (§2.2); absent when there are none |
 | `META` | `PSB3_SEC_META` | Cache-only: source path + integrity hashes (§2.2); absent from explicit `.bc` files |
+| `FILE` | `PSB3_SEC_FILE` | Optional: which file each part of the code comes from (§2.2); absent when all of it is the program's own |
 
-Unknown section ids are simply never looked up by the reader, so a future
-phase can add an 8th section without another format break — a loader built
-before that section existed just ignores it.
+Unknown section ids are simply never looked up by the reader, so a section
+can be added without another format break — a loader built before that
+section existed just ignores it, as `FILE` was.
 
 **Loader hardening (VM 2.0 Phase 1d).** Every read goes through a
 bounds-checked `Cursor` (`cache.c`: `curU8`/`curU16LE`/`curVarint`/etc.) that
@@ -280,9 +295,9 @@ payload, all little-endian:
 | `TYPE_UINT8`..`UINT64` | `u_val` as `u64le` |
 | `TYPE_FLOAT` | `f32_val` as `u32le`-encoded IEEE754 bits |
 | `TYPE_REAL` | `d_val` as `u64le`-encoded IEEE754 bits |
-| `TYPE_LONG_DOUBLE` | truncated to `double` and stored as `u64le` IEEE754 bits (see below) |
+| `TYPE_LONG_DOUBLE` | its value in C's hexadecimal form (`0x1.8p+1`) as a varint-length-prefixed byte string (see below) |
 | `TYPE_CHAR` | `c_val` as `u32le` |
-| `TYPE_STRING` | presence byte (`0`/`1`; distinguishes NULL from empty), then if present a varint-length-prefixed byte string |
+| `TYPE_STRING` | presence byte (`0`/`1`; distinguishes NULL from empty), then if present a varint-length-prefixed byte string; `2` stands for a Pascal `string[N]` in an array, with N (`varint`, 1 to 255) in front of the byte string |
 | `TYPE_NIL` | nothing |
 | `TYPE_ENUM` | varint-length-prefixed name, then `ordinal` as `i32le` |
 | `TYPE_SET` | `set_size` as `i32le`, then that many `u64le` members |
@@ -314,13 +329,11 @@ when a cache entry's header and `META` parse but its body does not, since
 that means the writer and reader disagree. With `--verbose` it prints
 `Cache miss: <reason>` for every recompile.
 
-`TYPE_LONG_DOUBLE` is stored as a plain `double`, not the host's native
-`long double` width. Every deployment target in the fleet (macOS and Linux,
-both ARM64) already has `sizeof(long double) == sizeof(double)`, so this is
-lossless there; on a hypothetical extended-precision x86 host it would
-truncate mantissa bits beyond `double` precision. This is the accepted
-trade documented in `Docs/pscal_vm2_plan.md` §9 (`TYPE_LONG_DOUBLE` is rare
-in generated code per the Phase 4 note); acceptable-diff, not a bug.
+A `long double` has 53, 64 or 113 bits of digits, by the machine: Apple's are
+plain doubles, x86-64 Linux has 80-bit numbers and ARM Linux 128-bit ones.
+`TYPE_LONG_DOUBLE` is therefore stored as text (`%La`), which keeps all of
+them and is read on any machine, rounded where it has fewer. Up to format 8
+it was stored as a `double`, so a constant lost digits on Linux.
 
 Kind 1 of `writePointerValue` (an embedded `ShellCompiledFunction`, used by
 exsh's compiled shell functions) recurses through the *same* six section
@@ -364,7 +377,12 @@ then `proc_count` procedure entries (recursing into nested-procedure scopes
 exactly as PSB2 did, just with LE/varint primitives): varint-length-prefixed
 name, `bytecode_address` (`i32le`), `locals_count` (`u16le`),
 `upvalue_count` (`u8`), `type` (`u32le`), `arity` (`u8`), `has_enclosing`
-(`u8`) plus a varint-length-prefixed parent name if set, then
+(`u8`: 0 for a routine that stands alone, 1 for one declared inside another,
+2 for one that belongs to another but is kept with those that stand alone)
+plus, unless it is 0, the varint-length-prefixed names of the routines around
+it, outermost first with a line feed between (since format 9: before, only the
+name of the nearest one, and two routines `a` and `b` that each have an `x`
+with a `y` in it got both `y` into the `x` of one of them), then
 `upvalue_count × (index:u8, isLocal:u8, is_ref:u8)`, then (format 7) a
 routine flags byte (bit 0: virtual method) and the routine's parameter
 nodes: `[u8 count]` and per parameter `node type (u16le), var_type (u32le),
@@ -401,6 +419,19 @@ change), then a varint-length-prefixed absolute source path. Loading from
 the cache reads this section first to validate the source hash and path
 before trusting the rest of the file; `loadBytecodeFromFile` (explicit `.bc`
 execution) never looks for `META` at all.
+
+**FILE** (`writeFileSection`/`readFileSection`, optional): the files the code
+comes from — units, imported modules, included files. `LINE` counts within
+the file an instruction was written in, and this section tells which file that
+is, so that a run-time error in a unit is reported with the unit's name and
+line. `[varint path_count]` and that many varint-length-prefixed paths, then
+`[varint span_count]` and that many `(start_delta:uvarint, file:uvarint)`
+pairs in code order: how far the span starts behind the start of the one
+before, and which path it belongs to, counted from 1; 0 is the program's own
+file, as is the code in front of the first span. The cache keeps whole paths.
+Explicit `.bc` files and bundled executables keep only each file's name, as
+their directories are those of the machine that compiled them. The Code
+Explorer reads the same table (`files` in its `code` record).
 
 ### 2.3 The Compilation Pipeline: `pscaljson2bc`
 
@@ -448,7 +479,7 @@ $ build/bin/pscalvm add2.bc
 
 Header + section directory (`xxd add2.bc`, first 96 bytes; regenerated post
 VM 2.0 Phase 2b — `format_ver` 3, explained below. A current build writes
-`0400` there, format 4, §2.1):
+`0900` there, format 9, §2.1):
 
 ```
 00000000: 3342 5350 0300 0900 0000 0000 0600 0000  3BSP............

@@ -284,11 +284,13 @@ last=
 i=0
 while [ $i -lt 300 ]; do
     i=$((i + 1))
+    began=$SECONDS
     (cd "$T" && PATH_TRUNCATE="$T" HOME="$T" TMPDIR="$T" /usr/bin/perl "$HERE/within.pl" 15 "$EXE" --no-cache t.sh > out.txt 2>/dev/null < /dev/null)
     rc=$?
     if [ "$rc" != 0 ] || [ "$(cat "$T/out.txt")" != "wait 143" ]; then
         bad=$((bad + 1))
-        last="status $rc"
+        # 137 is the time limit after 15 s; sooner, something else killed the shell.
+        last="status $rc after $((SECONDS - began)) s, printed: $(cat "$T/out.txt")"
     fi
 done
 if [ "$bad" != 0 ]; then

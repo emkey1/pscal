@@ -7,6 +7,9 @@ execution time (RealTimeClock delta, which excludes compile time), verifies
 the deterministic check value, and appends one JSON line per invocation to
 history.jsonl with git SHAs and the date so per-phase history accumulates.
 
+`ctest` runs each of them once as the suite `vm_bench` (--no-record --runs 1),
+for the check values alone.
+
 Usage:
   python3 Tests/vm_bench/run_vm_bench.py                 # all benches, 5 runs
   python3 Tests/vm_bench/run_vm_bench.py --runs 9
@@ -50,7 +53,10 @@ BENCHES = {
     # correct result and 820389702 was the bug's output, not a regression.
     "arith":   ("arith.p",   "820389738"),
     "calls":   ("calls.p",   "19641820"),
-    "strings": ("strings.p", "9766500"),
+    # 1500 rounds of a string of 600 characters and one of 55 (50 and the
+    # first 5 in capitals), times ten, and one hit in each. (UpCase of a
+    # string once gave its first letter only, which made it 9766500.)
+    "strings": ("strings.p", "9826500"),
     "globals": ("globals.p", "3547984"),
     "json":    ("json.p",    "8011500"),
     "io_http": ("io_http.p", "2205120"),
@@ -142,6 +148,12 @@ def main():
         if unknown:
             sys.exit(f"error: unknown benchmark(s) {unknown}; "
                      f"available: {list(BENCHES)}")
+
+    # The JSON routines are left out of some builds.
+    if "json" in names and "yyjson" not in subprocess.run(
+            [str(bin_path), "--dump-ext-builtins"], capture_output=True, text=True).stdout.lower():
+        names.remove("json")
+        print("[json] left out: this pascal is built without yyjson")
 
     results = {}
     failures = []

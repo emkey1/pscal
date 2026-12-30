@@ -871,6 +871,16 @@ EOF
         return
     fi
 
+    # The same with a field's place in two bytes: one operand more than INIT_FIELD_ARRAY.
+    sed -e 's/^code 4$/code 6/' -e 's/^inst 0 INIT_LOCAL_ARRAY 0 0 0$/inst 0 INIT_FIELD_ARRAY16 1 0 0 0 0/' \
+        "$tmpd/invalid_init_array.asm" > "$tmpd/invalid_init_field.asm"
+    if "$PSCALASM_BIN" "$tmpd/invalid_init_field.asm" "$tmpd/invalid_init_field.pbc" > "$tmpd/invalid_init_field.out" 2> "$tmpd/invalid_init_field.err"; then
+        fail_with_details "pscalasm_operand_validation" "reject invalid operand shapes" "INIT_FIELD_ARRAY16 with too few operands unexpectedly assembled"
+        trap - RETURN
+        rm -rf "$tmpd"
+        return
+    fi
+
     harness_report PASS "pscalasm_operand_validation" "reject invalid operand shapes"
     trap - RETURN
     rm -rf "$tmpd"
@@ -1215,6 +1225,16 @@ run_real_source_roundtrip_tests() {
         "components/pascal/tests/Pascal/FpcArrayOfConstKinds" \
         "pas" \
         "in_place"
+
+    # An Extended constant, all of whose digits must come back: a machine's
+    # long double can have more than the 21 that `%.21Lg` writes.
+    run_real_source_roundtrip_test \
+        "pscalasm_source_roundtrip_pascal_extended" \
+        "source->bytecode cache round-trip (pascal Extended)" \
+        "pascal" \
+        "$PASCAL_BIN" \
+        "Tests/tools/fixtures/asm_roundtrip.pas" \
+        "pas"
 
     # Every constant kind and procedure type pscald or pscalasm used to
     # reject in a real Aether chunk; see the fixture's comments.

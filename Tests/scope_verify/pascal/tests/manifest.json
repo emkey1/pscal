@@ -352,23 +352,21 @@
     },
     {
       "id": "type_leak_error",
-      "name": "Local type declaration leaks outside",
+      "name": "Local type is not visible outside its routine",
       "category": "type_scope",
-      "description": "The compiler currently leaks procedure-local type declarations into the surrounding scope.",
-      "expect": "runtime_ok",
+      "description": "A type that a procedure declares is unknown to the program around it.",
+      "expect": "compile_error",
       "code": "program TypeLeak;\n\nprocedure Factory;\ntype\n  PInternal = ^TInternal;\n  TInternal = record\n    Value: Integer;\n  end;\nvar\n  item: PInternal;\nbegin\n  new(item);\n  item^.Value := 1;\n  writeln('inside=', item^.Value);\nend;\n\nvar\n  other: PInternal;\nbegin\n  Factory;\n  new(other);\n  other^.Value := 2;\n  writeln('outside=', other^.Value);\nend.",
-      "expected_stdout": "inside=1\noutside=2",
-      "failure_reason": "Capture the observed leaking behaviour for regression coverage."
+      "expected_stderr_substring": "Undefined type 'pinternal'"
     },
     {
-      "id": "type_sibling_leak_visible",
-      "name": "Sibling routines see leaked local type",
+      "id": "type_sibling_leak_error",
+      "name": "Local type is not visible in the next routine",
       "category": "type_scope",
-      "description": "Type declarations made inside one routine remain available to other routines in the same unit.",
-      "expect": "runtime_ok",
+      "description": "A type that one procedure declares is unknown to the others.",
+      "expect": "compile_error",
       "code": "program TypeSiblingLeak;\n\nprocedure Maker;\ntype\n  PItem = ^TItem;\n  TItem = record\n    Value: Integer;\n  end;\nvar\n  inst: PItem;\nbegin\n  new(inst);\n  inst^.Value := 1;\n  writeln('maker=', inst^.Value);\nend;\n\nprocedure Consumer;\nvar\n  inst: PItem;\nbegin\n  new(inst);\n  inst^.Value := 2;\n  writeln('consumer=', inst^.Value);\nend;\n\nbegin\n  Maker;\n  Consumer;\nend.",
-      "expected_stdout": "maker=1\nconsumer=2",
-      "failure_reason": "Current implementation leaks routine-local type aliases into the global namespace."
+      "expected_stderr_substring": "Undefined type 'pitem'"
     },
     {
       "id": "type_interface_self_return",

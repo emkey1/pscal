@@ -1,4 +1,5 @@
 program BenchStrings;
+{$H+}
 { String concatenation and manipulation: repeated builds, copy, pos,
   comparisons.  Exercises string alloc/copy/free churn in the VM. }
 

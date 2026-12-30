@@ -246,16 +246,17 @@ pulls in `pscal-core` (and, for `aether`, `rea`) automatically.
 
 PSCAL also uses other submodules and vendored source trees:
 
-- Submodules (pinned in `.gitmodules`): `src/smallclue`, `third-party/SDL`,
-  `third-party/micro`, `third-party/dvtm`, `third-party/libgit2`,
-  `third-party/openrsync`.
-- Vendored in-tree sources: notably `third-party/nextvi` and
-  `third-party/openssh-10.6p2`.
+- Submodules (pinned in `.gitmodules`): `src/smallclue`, which has the Unix
+  tools of the apps' shell, and `third-party/micro`, `third-party/dvtm`,
+  `third-party/libgit2` and `third-party/openrsync`.
+- Vendored in-tree sources: `third-party/SDL2`, `third-party/openssl-4.1.1`,
+  `third-party/openssh-10.6p2`, `third-party/hterm` and `third-party/elvis`,
+  and nextvi in `components/pscal-core/third-party/nextvi`.
 
-SmallCLUE note: `src/smallclue/third-party` is bootstrap-generated and
-intentionally not tracked as submodules; it is populated by the SmallCLUE
-setup scripts via `src/smallclue/fetch_dependencies.sh`. For applet coverage
-(`git`, `ssh/scp/sftp`, `rsync`, etc.) see `src/smallclue/README.md`.
+SmallCLUE also builds by itself. For that its repository has submodules of its
+own in `src/smallclue/third-party`, which the build here doesn't use. Its tools
+(`git`, `ssh`, `scp`, `sftp`, `rsync` and many more) are listed in
+`src/smallclue/README.md`.
 
 ## Tests
 
@@ -339,6 +340,8 @@ Environment variables:
 
 - `CLIKE_LIB_DIR`: search directory for CLike `import "..."` modules.
 - `PASCAL_LIB_DIR`: root directory for Pascal units (`.pl` files).
+- `REA_IMPORT_PATH`: directories with Rea's modules, with `:` between them.
+- `PSCAL_VM_DUMP=1`: show the VM's state with a run-time error.
 - `SDL_VIDEODRIVER` / `SDL_AUDIODRIVER`: `dummy` by default in headless runs.
 - `RUN_NET_TESTS=1`: enables network-dependent tests and demos.
 
@@ -405,8 +408,10 @@ Example programs live in `Examples/tiny`.
 ## Running programs: options every front end shares
 
 Pascal, CLike, Rea and Aether take the same run options; exsh takes the ones
-marked. `pscalvm` runs a compiled bytecode file and takes `--native` and the
-`--deny` family.
+marked. `pscalvm` runs a compiled bytecode file and takes `--native`, `--ext`
+and the `--deny` family. Each of these programs, and `pscald`, `pscalasm`,
+`pscaljson2bc` and `clike-repl` too, prints its options with `-h` or `--help`
+and its version with `-v` or `--version`.
 
 | Option | What it does |
 |---|---|
@@ -422,10 +427,20 @@ marked. `pscalvm` runs a compiled bytecode file and takes `--native` and the
 | `--step=FILE`, `--step-from=FILE` | Run the program, writing the VM's state as JSON before each instruction it stops at. `--step-from` reads how far to go next (`step`, `line`, `over`, `out`, `to N`, `until N`, `run`), so both can be pipes. See `components/pscal-core/src/vm/step.h`. |
 | `--dump-ast-json`, `--dump-bytecode`, `--dump-bytecode-only` | Show the tree or the bytecode. exsh too. |
 | `--vm-trace-head=N` | Trace the first N VM instructions. exsh too. |
+| `--ext FILE` | Load more builtins from a shared library ([how to write one](Docs/pscal_ext_plugin_guide.md)). exsh and `pscalvm` too. |
+| `--dump-ext-builtins` | List the optional builtins of this build, then exit. In exsh: the shell's own commands. |
+| `--verbose` | Say whether the program was compiled or its cached bytecode used. exsh too. |
 
-In exsh, `--deny proc` gives a builtins-only shell: its own commands,
-functions, control flow and `$(...)` still run, and starting a program ends
-with status 126.
+`io` is files, the terminal, the arguments and the environment, so a program
+under `--deny io` can't print either. Starting another program is `proc`: a
+program that may do that can write files through it, so deny `io,proc`
+together, or `all`. In exsh, `--deny proc` gives a builtins-only shell: its own
+commands, functions, control flow and `$(...)` still run, and starting a
+program ends with status 126.
+
+A run-time error ends the program with a message that says what went wrong and
+in which line. With `PSCAL_VM_DUMP=1` in the environment, the VM's state comes
+after it: the instructions before the error and what is on the stack.
 
 ## Speed
 
@@ -549,9 +564,12 @@ installer backs up the running binary to `exsh.previous` before upgrading.
 
 ## Extending built-ins
 
-Drop C source files into `src/ext_builtins`; each implements a
-`registerExtendedBuiltins` function. See `Docs/extended_builtins.md` and the
-example exposing the host PID in `src/ext_builtins/getpid.c`.
+Optional builtins are C files under `components/pscal-core/src/ext_builtins`, one
+folder per category, each registered by its category's `register.c`.
+`Docs/extended_builtins.md` shows how to add one, with
+`components/pscal-core/src/ext_builtins/system/getpid.c` as the example. A builtin
+can also come from a shared library that `--ext FILE` loads when a program starts:
+see `Docs/pscal_ext_plugin_guide.md`.
 
 ## License
 

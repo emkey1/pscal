@@ -25,9 +25,10 @@ ioctls as missing. None of that is true any more.
   `TIOCGPKT`, `TIOCGPTN`, `TIOCSPTLCK` and `TIOCGPTPEER`.
 
 ## What still differs
-- Signals reach a program when it next enters one of the shims (a read, a write, a wait),
+- Signals reach a tool when it next enters one of the shims (a read, a write, a wait),
   because nothing can interrupt a thread from outside. A loop that makes no such call is not
-  stopped by Ctrl-C until it does.
+  stopped by Ctrl-C until it does. A program in one of PSCAL's languages is, because the VM
+  looks for a signal between instructions.
 - A "process" is a thread with a vproc, so what one program does to state the shims don't
   own (a libc global, say) can be seen by another.
 - Each release's notes list the differences known at that release under "Differs from Linux

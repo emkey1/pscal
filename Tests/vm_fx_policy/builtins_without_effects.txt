@@ -14,7 +14,7 @@ tan tanh trunc
 
 # Text. SysErrorMessage is a fixed table from a number to its text; JsonGet reads the
 # text it is given.
-__pas_ansi_index __pas_float_to_str_f __pas_fmt_settings __pas_format_field
+__pas_ansi_index __pas_chars_of_text __pas_float_to_str_f __pas_fmt_settings __pas_format_field
 __pas_pchar_to_string ansicomparestr ansicomparetext binstr comparestr comparetext concat
 copy delete format formatfloat hexstr insert inttostr jsonget length pos realtostr str
 strcat strcomp strcopy strdelete strend stricomp stringofchar strinsert strlcomp strlcopy

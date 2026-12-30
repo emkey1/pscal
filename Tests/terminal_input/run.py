@@ -12,14 +12,24 @@ Ctrl-D. Every read used to leave line mode until the next one, for programs
 that never ask for a key too: that Ctrl-D was a character on Linux, and the
 program waited for ever.
 
+The last tests are about what the terminal gets: text in the colours that a
+program puts into TextAttr, and what a text window clears. An assignment to
+TextAttr used to do nothing in Pascal, ClrScr in a window emptied the whole
+screen, WhereX straight after GotoXY told the place before, and the terminal
+went on scrolling the window's rows after the program.
+
 Usage: run.py [directory with pascal, clike and rea]
 """
+import fcntl
 import os
 import pty
+import re
 import select
 import signal
+import struct
 import sys
 import tempfile
+import termios
 import time
 from pathlib import Path
 
@@ -75,6 +85,110 @@ SCANF = """int main() {
     return 0;
 }
 """
+COLOURS = {
+    "pascal": """program p; uses crt;
+begin
+  writeln('a'); TextAttr := $1E; writeln('b'); TextColor(Red); writeln('c'); TextAttr := TextAttr xor 3; writeln('d=', TextAttr)
+end.
+""",
+    "rea": """#import "crt"
+writeln("a"); CRT.TextAttr = 30; writeln("b"); textcolor(CRT.Red); writeln("c"); CRT.TextAttr = CRT.TextAttr ^ 3; writeln("d=", CRT.TextAttr);
+""",
+}
+WINDOW = """program p; uses crt;
+var x, y, row: integer; s: string;
+begin
+  ClrScr;
+  for row := 1 to 8 do begin GotoXY(1, row); write('..........') end;
+  Window(3, 2, 7, 5); ClrScr;
+  writeln('ab'); write('cdefg'); GotoXY(3, 2); x := WhereX; y := WhereY; ClrEol;
+  GotoXY(1, 3); write('?'); readln(s); write('<', s, '>');
+  Window(1, 1, 80, 25); GotoXY(1, 10); SaveCursor; GotoXY(20, 1); write('!'); RestoreCursor;
+  PushScreen; ClrScr; write('other'); PopScreen;
+  writeln(x, ',', y, ' ', WhereX, ',', WhereY);
+  Window(1, 12, 80, 14); writeln('1'); writeln('2'); writeln('3'); write('4')
+end.
+"""
+WINDOW_SHOWS = """..........         !
+..ab   ...
+..cd   ...
+..?hi  ...
+..<hi> ...
+..........
+..........
+..........
+
+3,2 1,10
+
+2
+3
+4"""
+
+
+class Screen:
+    """What a terminal of 24 rows and 80 columns shows, as far as the screen routines go."""
+
+    def __init__(self):
+        self.clear()
+        self.row = self.column = 0
+        self.first, self.last = 0, 23  # the rows that scroll
+        self.kept = (0, 0)
+        self.other = None
+        self.rest = b""
+
+    def clear(self):
+        self.rows = [[" "] * 80 for _ in range(24)]
+
+    def text(self):
+        return "\n".join("".join(row).rstrip() for row in self.rows).rstrip()
+
+    def feed(self, data):
+        """Shows the bytes, and gives back what the terminal answers to them."""
+        answer = b""
+        self.rest += data
+        while True:
+            match = re.match(rb"\x1b\[([?\d;]*)([A-Za-z])|\x1b\][^\x07]*\x07|\x1b([78])|([^\x1b])", self.rest)
+            if not match:  # nothing more, or the rest of a sequence is still to come
+                return answer
+            self.rest = self.rest[match.end():]
+            digits, letter, keep, char = [(part or b"").decode() for part in match.groups()]
+            numbers = [int(number or 0) for number in digits.strip("?").split(";")]
+            many = max(numbers[0], 1)
+            if letter == "H":
+                self.row, self.column = many - 1, max(numbers[-1], 1) - 1 if len(numbers) > 1 else 0
+            elif letter == "J" and numbers[0] == 2:
+                self.clear()
+            elif letter == "K":
+                self.rows[self.row][self.column:] = [" "] * (80 - self.column)
+            elif letter == "X":
+                self.rows[self.row][self.column:self.column + many] = [" "] * min(many, 80 - self.column)
+            elif letter == "C":
+                self.column = min(self.column + many, 79)
+            elif letter == "r":
+                self.first, self.last = (many - 1, numbers[1] - 1) if len(numbers) > 1 else (0, 23)
+                self.row = self.column = 0
+            elif letter == "s" or keep == "7":
+                self.kept = (self.row, self.column)
+            elif letter == "u" or keep == "8":
+                self.row, self.column = self.kept
+            elif digits == "6" and letter == "n":
+                answer += b"\x1b[%d;%dR" % (self.row + 1, self.column + 1)
+            elif digits == "?1049" and letter == "h":
+                self.other = (self.rows, self.row, self.column)
+                self.clear()
+            elif digits == "?1049" and letter == "l":
+                self.rows, self.row, self.column = self.other
+            elif letter and letter not in "mhl":
+                raise AssertionError(f"the screen doesn't know {match.group(0)!r}")
+            elif char == "\r":
+                self.column = 0
+            elif char == "\n" and self.row == self.last:
+                self.rows[self.first:self.last + 1] = self.rows[self.first + 1:self.last + 1] + [[" "] * 80]
+            elif char == "\n":
+                self.row += 1
+            elif char >= " ":
+                self.rows[self.row][self.column] = char
+                self.column = min(self.column + 1, 79)
 
 
 class Session:
@@ -87,7 +201,7 @@ class Session:
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             try:
-                os.environ["HOME"] = home
+                os.environ.update(HOME=home, PASCAL_LIB_DIR=f"{ROOT}/lib/pascal", REA_IMPORT_PATH=f"{ROOT}/lib/rea")
                 os.execv(str(BIN / language), [language, "--no-cache", str(path)])
             finally:
                 os._exit(127)
@@ -110,6 +224,33 @@ class Session:
                 raise AssertionError(f"ended without {text!r}: {self.seen!r}")
             self.seen += more
         self.before, self.seen = self.seen.split(text, 1)
+
+    def takes_a_line(self, seconds=20):
+        """Waits for the terminal's line mode: only then what is typed is shown."""
+        end = time.time() + seconds
+        while not termios.tcgetattr(self.fd)[3] & termios.ECHO:
+            if time.time() > end:
+                raise AssertionError("the terminal didn't go into line mode")
+            time.sleep(0.01)
+
+    def watch(self, screen, text=None):
+        """Has the screen show what the program prints, up to `text` or to the program's end."""
+        seen = b""
+        while text is None or text not in seen:
+            if not select.select([self.fd], [], [], 20)[0]:
+                raise AssertionError(f"no more than {seen!r}")
+            try:
+                more = os.read(self.fd, 4096)
+            except OSError:  # Linux: the program has ended
+                more = b""
+            if not more and text is None:
+                return
+            if not more:
+                raise AssertionError(f"ended without {text!r}: {seen!r}")
+            seen += more
+            answer = screen.feed(more)
+            if answer:
+                self.type(answer)
 
     def ends(self, seconds=20):
         end = time.time() + seconds
@@ -191,6 +332,28 @@ def number_and_word(session):
     session.wait_for(b"<12>[word]")
 
 
+def colours(session):
+    session.wait_for(b"a\r\n")
+    if b"\x1b" in session.before:
+        raise AssertionError(f"a colour before one was set: {session.before!r}")
+    session.wait_for(b"\x1b[1;93;44mb")
+    session.wait_for(b"\x1b[31;44mc")
+    session.wait_for(b"\x1b[37;44md=23")
+
+
+def window(session):
+    fcntl.ioctl(session.fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
+    screen = Screen()
+    session.watch(screen, b"?")
+    session.takes_a_line()
+    session.type(b"hi\n")
+    session.watch(screen)
+    if screen.text() != WINDOW_SHOWS:
+        raise AssertionError(f"the screen shows\n{screen.text()}\nand not\n{WINDOW_SHOWS}")
+    if (screen.first, screen.last) != (0, 23):
+        raise AssertionError(f"the terminal still scrolls only the rows {screen.first + 1} to {screen.last + 1}")
+
+
 def main():
     for language in LOOP:
         if not os.access(BIN / language, os.X_OK):
@@ -201,6 +364,8 @@ def main():
     cases.append(("pascal, key_meanwhile", "pascal", KEYS, key_meanwhile))
     cases.append(("pascal, read and then readln", "pascal", READ_THEN_READLN, rest_of_the_line))
     cases.append(("clike, scanf twice", "clike", SCANF, number_and_word))
+    cases += [(f"{language}, colours", language, COLOURS[language], colours) for language in COLOURS]
+    cases.append(("pascal, window", "pascal", WINDOW, window))
     failed = 0
     for name, language, source, steps in cases:
         with tempfile.TemporaryDirectory() as home:
@@ -214,7 +379,7 @@ def main():
                 print(f"[FAIL] {name}: {problem}")
             finally:
                 session.close()
-    print(f"Ran {len(cases)} terminal input test(s); {failed} failure(s)")
+    print(f"Ran {len(cases)} terminal test(s); {failed} failure(s)")
     return 1 if failed else 0
 
 

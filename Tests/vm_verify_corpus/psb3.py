@@ -13,7 +13,7 @@ SECTION_ALIGN = 8
 # read_psb3() carries whatever a real file says, so this is only needed when
 # synthesising a header from nothing; it is asserted against a real file by
 # check_format_version() so a bump on the C side can't go unnoticed here.
-FORMAT_VERSION = 8
+FORMAT_VERSION = 9
 
 # Header `flags` bits 0..7 carry the FrontendKind the chunk was compiled
 # under (cache.c's PSB3_FLAG_FRONTEND_MASK, common/frontend_kind.h). This is
@@ -37,6 +37,7 @@ SEC_TYPE = struct.unpack("<I", b"TYPE")[0]
 SEC_BMAP = struct.unpack("<I", b"BMAP")[0]
 SEC_META = struct.unpack("<I", b"META")[0]
 SEC_GVAR = struct.unpack("<I", b"GVAR")[0]  # optional (format 7)
+SEC_FILE = struct.unpack("<I", b"FILE")[0]  # optional
 
 
 def encode_varint(value):

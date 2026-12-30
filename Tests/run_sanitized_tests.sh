@@ -10,8 +10,8 @@
 #   cmake -S . -B build -DCMAKE_C_FLAGS="$F" -DCMAKE_CXX_FLAGS="$F" -DCMAKE_EXE_LINKER_FLAGS="$F" \
 #     -DPSCAL_SUITE_TIMEOUT=7200
 #   ASAN_OPTIONS=detect_leaks=0 cmake --build build --parallel      (the build runs clike once)
-# GCC 13 has an AddressSanitizer whose allocator can stay locked in a child that was forked while another thread was
-# allocating. A subshell of exsh hangs then, now and then, and its test runs out of time. CI has a newer one.
+# GCC 13 and 14 have an AddressSanitizer whose allocator can stay locked in a child that was forked while another thread was
+# allocating. A subshell of exsh hangs then, now and then, and its test runs out of time. CI has GCC 15.
 #
 # A test can expect its program to fail, or not look at what it wrote to
 # stderr, so every report goes to a file of its own, and any file is a failure.
@@ -34,7 +34,7 @@ export ASAN_OPTIONS="detect_leaks=0:halt_on_error=1:detect_stack_use_after_retur
 ASAN_OPTIONS+=":allocator_may_return_null=1:log_path=$REPORTS/address:log_exe_name=1"
 export UBSAN_OPTIONS="print_stacktrace=1:log_path=$REPORTS/undefined:log_exe_name=1"
 # The checks take their time.
-export TEST_TIMEOUT="${TEST_TIMEOUT:-120}" EXSH_TEST_TIMEOUT="${EXSH_TEST_TIMEOUT:-120}"
+export TEST_TIMEOUT="${TEST_TIMEOUT:-300}" EXSH_TEST_TIMEOUT="${EXSH_TEST_TIMEOUT:-120}"
 export ROBUSTNESS_PATIENCE="${ROBUSTNESS_PATIENCE:-10}"
 
 status=0

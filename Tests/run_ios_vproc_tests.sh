@@ -187,7 +187,8 @@ cc -DVPROC_ENABLE_STUBS_FOR_TESTS=1 -DPSCAL_TARGET_IOS=1 \
 echo "Running ios_vproc tests..."
 "${OUT_TTY_CONTRACT}"
 tty_diff() { /usr/bin/perl -MPOSIX -e 'POSIX::setsid(); alarm shift; exec @ARGV' "$1" "${OUT_TTY_DIFF}" "${@:2}"; }
-timed() { awk '/^== / { on = $0 == "== L8 VMIN and VTIME" } on' "$1"; }
+# Without empty lines: run alone, this part has none before the next.
+timed() { awk '/^== / { on = $0 == "== L8 VMIN and VTIME" } on && NF' "$1"; }
 untimed() { awk '/^== / { on = $0 == "== L8 VMIN and VTIME" } !on' "$1"; }
 tty_diff 300 > "${OUT_TTY_DIFF}.out"
 diff -u <(untimed "${ROOT}/Tests/ios_vproc/tty_diff.linux.out") <(untimed "${OUT_TTY_DIFF}.out")

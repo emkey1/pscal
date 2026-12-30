@@ -1,0 +1,15 @@
+# What looks like a commit in a document and is none of ours, or a placeholder that belongs there (as FILE:<sha>).
+# One per line, with the reason behind it. Read by commits.py.
+e55830e9   # term-web-spec.md: the state it was written from, on a branch that never left its machine
+f6fe2d30   # a commit of iSH-AOK, the version that ish_guest_stage0.md measured
+431f8459   # Docs/archive/reflection_notes_2026-07.md names sessions of work by such numbers
+0d795c7d   # the same
+7b57085e   # the same
+e2a11793   # the same
+19c7592a   # the same
+900150983cd24fb0d6963f7d28e17f72   # the MD5 sum of "abc", in Pascal's reference
+CLAUDE.md:<sha>                    # the form of a command
+.claude/skills/ship/SKILL.md:<sha> # the same
+RELEASE_NOTES_V.1R33.md:<commit>   # the form of a version line
+RELEASE_NOTES_V.1R35.md:<commit>   # the same
+COMPARISON_LINUX_GUEST.md:<sha>    # the form of what `git submodule status` prints

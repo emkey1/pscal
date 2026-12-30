@@ -65,7 +65,18 @@ jobs:
           SDL_AUDIODRIVER: dummy
         run: xvfb-run -s "-screen 0 1024x768x24" Tests/run_sdl_signal_test.sh build/bin/pascal
 
-      # Every other job builds without SDL and leaves out the tests that draw.
+      # Every other job builds without SDL and leaves out the examples and tests that draw.
+      - name: Compile all examples
+        if: ${{ !cancelled() }}
+        env:
+          AETHER_EXAMPLES_SDL: "1"
+          AETHER_BIN: ${{ github.workspace }}/build/bin/aether
+        run: |
+          status=0
+          ctest --test-dir build --output-on-failure -R '^examples_compile_' || status=1
+          components/aether/tests/run_examples.sh || status=1
+          exit $status
+
       - name: Run the suites of Pascal and CLike
         if: ${{ !cancelled() }}
         env:

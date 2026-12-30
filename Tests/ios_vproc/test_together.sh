@@ -240,7 +240,7 @@ after 254
 
 # What waits for a time looks at the clock, however long its naps are. Delay took 6 seconds for these 2, and top the same.
 HELD=1 NAPS=3 start waits_by_the_clock '
-echo "uses crt; begin Delay(2000); end." > d.pas
+echo "begin Delay(2000); end." > d.pas
 took() {
     local t=${EPOCHREALTIME/./}
     "$@" > /dev/null

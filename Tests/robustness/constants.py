@@ -72,7 +72,7 @@ end.
     pascal("div 0 in a constant", "program p;\nconst Z = 5 div 0;\nbegin writeln(Z); end.\n", "", 1, says="Division by zero in constant expression."),
     pascal("div 0 in an array's bounds", "program p;\nvar a: array[1..5 div 0] of Integer;\nbegin writeln(Length(a)); end.\n", "", 1,
            says="Division by zero in constant expression."),
-    pascal("mod of a real", "program p;\nconst Z = 5.5 mod 2;\nbegin writeln(Z); end.\n", "", 1, says="must be integers"),
+    pascal("mod of a real", "program p;\nconst Z = 5.5 mod 2;\nbegin writeln(Z); end.\n", "", 1, says="L2: Compile-time Error: 'mod' needs integers"),
 
     Case("constants/clike/the lowest integer and -1", "clike", """const long MN = -9223372036854775807L - 1L;
 const long A = 9223372036854775807L + 1L;

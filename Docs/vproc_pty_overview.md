@@ -1,65 +1,92 @@
-# Virtual Processes and PTYs in PSCAL (iOS/Catalyst)
+# Virtual processes and terminals in the apps
 
-This note summarizes how the virtual process (vproc) and pseudo-tty (vpty) layers are wired for the iOS/Catalyst ports and how different executable classes (front-end languages, applets/smallclue, nextvi, etc.) ride on top of them.
+An iPhone or iPad lets no app start another program, so in the apps every command runs in the app itself: on a thread,
+with a *virtual process* (vproc) that stands for the process it would have on a computer. The Mac app is built the same
+way. This page says how that layer works, what goes through it and where to look when something behaves oddly.
+What the terminal does, and what still differs from Linux, is in [pty_limitations.md](pty_limitations.md).
 
-## High-level architecture
-- **vproc** is a clean-room process abstraction used on iOS/Catalyst when the global syscall shims are active. Each vproc maintains its own fd table, pid/pgid/sid, job-control state, and limited signal delivery. Shimmed libc calls (open/read/write/dup/ioctl/poll/select/kill/waitpid/etc.) route into vproc when a vproc is current on the thread; otherwise they fall back to host syscalls.
-- **vpty** is the pseudo-tty stack used by the shell/runtime to provide interactive terminals. It presents master/slave pairs backed by `pscal_fd` objects (see `pscal_pty.c` and `pscal_tty.c` in `components/pscal-core/src/runtime/vproc/tty/`) and is exposed to userland as `/dev/ptmx` + `/dev/pts/N` via the vproc device handlers.
-- **Session plumbing**: the PSCAL runtime (Swift side) creates a shell session (exsh) per tab. On startup it sets environment, builds a `VProcSessionStdio` bundle (stdin/stdout/stderr, pty master/slave), and registers output handlers. The session input thread feeds keystrokes into the vpty master; output is drained from the master and pushed to the UI. Foreground pgid tracking is maintained so ^C/^Z can be dispatched to the active job.
+The code is in `components/pscal-core/src/runtime/vproc/`: `vproc.c` has the processes, `tty/` the terminals.
 
-## Execution model by executable class
-- **Front-end languages (clike, pascal, rea)**: launched via the exsh front-end. Each command spawns a vproc (via `vprocCommandScopeBegin`) inheriting the session stdio. The vproc fd table maps STDIN/STDOUT/STDERR to the session pty slave; job-control metadata (pid/pgid/sid/fg_pgid) is tracked in `gVProcTasks`. Signals (`kill`, `tcsetpgrp`, etc.) are routed through the vproc tables.
-- **Applets / smallclue binaries**: built as standalone tools but still run under exsh. Because the global shims are injected (`-include ios/vproc_shim.h`), their libc calls resolve to vproc shims when a current vproc exists. They inherit the session pty via the same `vprocCommandScopeBegin` path, so job-control and signal delivery match the front-end languages.
-- **nextvi/editor (nextvi, built-in editor window)**: runs inside the same session when invoked from exsh. The editor uses the session pty (alt-screen, cursor control) like other curses-style tools. Its syscalls go through the vproc shims as long as a current vproc is active on the thread.
-- **Runtime helper binaries (tool runner, PSCAL toolchain utilities)**: when invoked from the Swift runtime (e.g., asset installer or background tasks), a shell context and vproc may be installed explicitly via `PSCALRuntimeSetShellContext`. If no current vproc exists, calls fall back to host syscalls and thus bypass vproc state (no virtual pid/pgid, no vpty).
-- **Non-shimmed code paths**: Some low-level components (path virtualization, path truncate helpers, pty primitives) are compiled with `VPROC_SHIM_DISABLED` to avoid recursive interception. These use host syscalls directly and do not consume vproc fd slots.
+## Virtual processes
 
-## Device and path handling
-- **Device shims**: vproc handles `/dev/tty`, `/dev/console`, `/dev/ptmx`, `/dev/pts/*`, `/dev/location` (and legacy `/dev/gps` aliases). Opening these paths via shimmed `open` dispatches to vproc-specific handlers (pty creation, location pipe, etc.).
-- **Path virtualization**: On iOS/Catalyst, `path_virtualization` truncates absolute paths to the sandbox root (`PATH_TRUNCATE`/`PSCALI_CONTAINER_ROOT`) and special-cases device paths so they bypass truncation and route to vproc devices. Components compiled with `VPROC_SHIM_DISABLED` call host syscalls directly to avoid shim recursion.
+A vproc has what a program expects of the system to be its own:
 
-## Job control and signals
-- vproc tracks per-task pid/pgid/sid and maintains a task table in `gVProcTasks`. Foreground pgid per session is recorded so control characters (^C/^Z) from the session input thread can be mapped to the active job (`vprocDispatchControlSignalToForeground`).
-- Signal delivery is cooperative: pending signals are queued and drained on syscall boundaries (`vprocDeliverPendingSignalsForCurrent` in read/write/dup/open, etc.). Default actions mark the vproc as exited/zombie and, when the current thread is the target, cause `pthread_exit`.
-- `tcsetpgrp`/`tcgetpgrp` operate on the session pty to mirror Unix terminal semantics for foreground/background jobs.
+- a pid, a parent, a process group and a session, and the state that `wait`, `ps` and `jobs` ask for;
+- a table of descriptors, a working directory, an environment and limits;
+- its signals: which are blocked, ignored or caught, and which are waiting.
 
-### VM suspend path on iOS (`Ctrl-Z`)
-- iOS cannot suspend the host app process, so local suspend is handled logically.
-- `Ctrl-Z` requests flow through `pscalRuntimeRequestSigtstp()` (`components/pscal-core/src/backend_ast/builtin.c`):
-  - If a non-shell foreground process group exists, vproc sends `SIGTSTP` to that foreground pgid.
-  - If the shell is foreground (local builtin/VM work), runtime sets a VM-visible suspend request flag instead of stopping the host process.
-- VM and blocking builtin loops consume that flag via `pscalRuntimeConsumeSigtstp()` (`src/vm/vm.c` and `src/backend_ast/builtin.c` in `components/pscal-core`) and normalize status to `128 + SIGTSTP` (148) so shell job-control logic can treat it as a cooperative stop.
-- For tool-runner threads, shell builtins also forward pending runtime `SIGTSTP` to worker threads (`components/pscal-core/src/backend_ast/shell/shell_builtins.inc`).
-- In vproc kill delivery, shell-thread `SIGTSTP` now requests runtime suspend callbacks (`pscalRuntimeRequestSigtstp`) analogously to `SIGINT`, preventing shell-thread deadlocks and dropped local suspend requests.
+All of them are in one table (`gVProcTasks`), which `ps` and `/proc` read through `vprocSnapshot`.
 
-## PTY lifecycle
-- **Creation**: `/dev/ptmx` open creates a new master/slave pair via `pscalPtyOpenMaster`, registers both `pscal_fd` objects in the session pty table, and returns a vproc fd for the master. Slave is exposed as `/dev/pts/N` and inherits permissions from the master or ioctl calls.
-- **I/O**: `read`/`write` on vproc fds tied to a pty delegate to the `pscal_fd_ops` in `pscal_tty.c`, which manage line discipline, canonical mode, and winsize. Host threads pumping output (`vprocSessionWriteToMaster`) run outside the vproc shims to avoid deadlock.
-- **Winsize**: UI resize events call `PSCALRuntimeUpdateWindowSize`, which updates the session pty winsize and notifies foreground jobs via `SIGWINCH`.
+Programs don't know about it. The build puts `vproc_shim.h` in front of every C file (`-include` in `CMakeLists.txt`),
+and its macros turn `open`, `read`, `write`, `dup`, `poll`, `ioctl`, `kill`, `waitpid`, `getpid`, `exit` and the like
+into functions of `vproc.c`. Such a function looks up the vproc of the thread it is on. If there is none, because the
+thread belongs to the app's Swift part or to a library, it calls the system.
 
-## How it all ties together at runtime
-1. Swift runtime launches exsh and installs a shell context (`PSCALRuntimeSetShellContext`).
-2. A session pty is created; stdin/stdout/stderr of the initial vproc map to the pty slave.
-3. User commands spawn vprocs (per command/job) that inherit the session stdio and job-control metadata.
-4. All shimmed syscalls from those processes pass through vproc: fd lookups, device opens, pty ioctls, signal checks, and job-control state updates.
-5. Control characters from the UI input thread are detected and dispatched to the foreground pgid; signal delivery is realized when the target vproc hits a syscall boundary.
+A few files are compiled without the macros (`VPROC_SHIM_DISABLED` in `CMakeLists.txt`): the layer itself, the files that
+translate paths, and Objective-C. What they do doesn't show in a vproc.
 
-## When things bypass vproc
-- If no current vproc is set on the thread (e.g., code running purely on the Swift side or in a helper thread without `vprocSetShellSelfPid`/`vprocActivate`), libc calls go straight to the host. In that case, there is no virtual pid/pgid, no vpty, and device opens hit the sandbox filesystem directly (e.g., the `/dev/location` stub FIFO).
-- Components compiled with `VPROC_SHIM_DISABLED` (path virtualization, truncate helpers, tty primitives) always use host syscalls.
+## Who runs where
 
-## Practical checkpoints for debugging
-- Verify the shims are active: in LLDB, break on `vprocLocationDeviceOpen` or `vprocOpenShim` while `cat /dev/location` runs. If it doesn’t hit, the shim is bypassed.
-- Inspect vproc task state via `vprocSnapshot` or the `gVProcTasks` table to ensure pgid/sid/fg_pgid are set when debugging job control.
-- For PTY issues, confirm `/dev/ptmx` and `/dev/pts/*` open paths hit `pscalPtyOpenMaster/Slave` and that the session pty entry in `gVProcSessionPtys` is populated.
-- For `/dev/location`, a stub FIFO is created (including legacy `/dev/gps` aliases) under the sandbox so `stat`/`ls` succeed even outside a vproc. Each reader blocks until a new payload arrives; partial reads drain a single payload; poll wakes on new data or disable. Reader count changes are observable via `vprocLocationDeviceRegisterReaderObserver`, which the iOS host uses to pause CoreLocation when no readers are present.
+- **The shell.** A tab is one session with one shell on a thread of its own. `PSCALRuntime.mm` starts `exsh_main` there.
+- **The languages** (Pascal, CLike, Rea, Aether) and `pscalvm`: each program gets a vproc and a thread, on which its
+  front end and the VM run. The threads a program starts belong to the same vproc.
+- **SmallCLUE's tools**: a command alone in front can run on the shell's own thread, with a vproc for as long as it lasts
+  (`vprocCommandScopeBegin`). In a pipeline or in the background each has a thread.
+- **The editors** `nextvi` and `micro` are commands like the others. What is special about them is in
+  [ios_micro_nextvi_integration_contract.md](ios_micro_nextvi_integration_contract.md).
 
-## Regression coverage for VM suspend plumbing
-- `Tests/ios_vproc/test_vproc.c`
-  - `assert_sigint_runtime_callback_reenters_without_deadlock`
-  - `assert_sigtstp_runtime_callback_reenters_without_deadlock`
-  - These verify runtime callback re-entry from vproc signal delivery does not deadlock for shell-thread `SIGINT`/`SIGTSTP`.
-- `components/exsh/tests/tests/watch_top_vproc.exsh` and `components/exsh/tests/tests/watch_top_foreground_vproc.exsh`
-  - These cover watch/top synthetic vproc behavior and foreground label stability after job-control/signal-path changes.
+A tool's global variables are the app's, and two tabs may run the same tool at once. State that a tool keeps is therefore
+`_Thread_local` or belongs to its vproc; `Tests/ios_host_statics.sh` finds what isn't.
 
-This overview should give enough context to reason about how applets, front-end interpreters, nextvi, and other tools interact with the virtual process/pty layers on iOS/Catalyst, and where to look when job control or device handling behaves unexpectedly. 
+## Files and devices
+
+- Paths are those of the app's own small system: `/` is a folder of the app, and `~`, `/etc`, `/bin` and `/tmp` are below
+  it (`path_truncate.c` and `path_virtualization.c` in `components/pscal-core/src/common`).
+- `/dev/tty`, `/dev/console`, `/dev/ptmx` and `/dev/pts/N` are the layer's terminals, and `/proc` shows its table.
+- `/dev/location` gives the device's position while that is on in the app's settings: a reader waits for the next one. The
+  app asks the system for it only while someone reads.
+
+## Terminals
+
+Each session has a pseudo-terminal. The shell and what it starts have its slave side as descriptors 0, 1 and 2. A thread of
+the session reads the master side and hands the output to the app, and what is typed goes in there
+([ios_output_pipeline.md](ios_output_pipeline.md) follows the output to the screen). When the view changes its size,
+`PSCALRuntimeUpdateWindowSize` sets that of the terminal, and the group in front gets `SIGWINCH`. A program can open more
+terminals through `/dev/ptmx`, as `ssh`, `script` and `dvtm` do.
+
+## Signals
+
+A signal for a vproc is noted in its table and acted on by its own threads:
+
+- **A handler** runs on the program's thread, the next time that is in one of the layer's functions. A wait there ends for
+  it.
+- **A signal that ends the program** sets the status that `wait` will see and cancels the program's threads
+  (`pthread_cancel`). They end at the next place where a thread can be cancelled: a read, a write, a wait, and in the VM also
+  between instructions. A tool that computes without any of that goes on until it reaches one. So a tool must give back what
+  it holds in a `pthread_cleanup_push` handler, and code that must not be interrupted stands between `vprocKillsWait` and
+  `vprocKillsAct`.
+- **A stop** (`SIGSTOP`, `SIGTSTP`) makes the program's threads wait in the layer until `SIGCONT` comes. A tool on the
+  shell's own thread can't wait there, or the shell would stand still. It is marked with `vprocSetStopUnsupported`, finds the
+  signal waiting (`pscalRuntimeConsumeSigtstp`) and ends with the status 128 + `SIGTSTP`.
+
+Nothing here sends a signal to the app's real process.
+
+### Ctrl-C and Ctrl-Z
+
+The app doesn't type these keys. It calls `PSCALRuntimeSendSignalForSession` with `SIGINT` or `SIGTSTP`, which goes to the
+group in front in that tab's terminal (`vprocRequestControlSignalForSession`). It gets the answer "no" when the program in
+front wants the key itself: `ssh`, which passes it on to the other computer, or an editor whose terminal is in raw mode. Then
+the app types it after all. When a tab is closed, its session gets `SIGTERM` the same way and everything in it ends.
+
+## Looking for a mistake
+
+- `ps -ef` and `ls -l /proc/PID/fd` in the app show most of it: which groups there are, which one is in front, what is open.
+- `PSCALI_VPROC_DEBUG=1` logs the layer's work ([ios_build.md](ios_build.md) says where the log is), and
+  `PSCALI_LOCATION_DEBUG=1` that of `/dev/location`.
+- In a debugger, a breakpoint on `vprocOpenShim` shows whether a file's calls come here at all.
+
+## Tests
+
+`Tests/run_ios_vproc_tests.sh` tests the layer by itself on a Mac: tasks, signals, descriptors, and the terminal against what
+the same program does on Linux (`Tests/ios_vproc/tty_diff.c`). `Tests/run_exsh_ios_host_tests.sh` runs the shell, the tools
+and the languages on it, and `ios/Tools/app_smoke_test.py` does so in the app. Run the first two after any change here.

@@ -16,7 +16,7 @@ glob Tests/vm_bench/history.jsonl home-path  # archived bench records carry bina
 Docs/ish_guest_stage0.md 514fc49a6ee4  # home path in pre-existing tooling or notes (line 53 at adoption)
 Docs/ish_guest_stage0.md f3f19c9f6f1e  # home path in pre-existing tooling or notes (line 362 at adoption)
 build.app 25d7ef3031fe  # home path in pre-existing tooling or notes (line 3 at adoption)
-reflection-notes.md 90ede28e7cc7  # home path in pre-existing tooling or notes (line 189 at adoption)
+Docs/archive/reflection_notes_2026-07.md 90ede28e7cc7  # home path in pre-existing tooling or notes (line 189 at adoption)
 tools/build_pscal_pure_glibc_rootfs.sh 86568a4e9766  # a sudoers-syntax parser comment, not a fleet note (line 460 at adoption)
 tools/lldb-pty-launch.lldb 02ef88510855  # home path in pre-existing tooling or notes (line 1 at adoption)
 tools/lldb-pty-postinit.lldb bacb4c1182fd  # home path in pre-existing tooling or notes (line 3 at adoption)

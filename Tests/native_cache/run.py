@@ -152,7 +152,7 @@ def main():
             done = subprocess.run([os.path.join(bin_dir, lang), *options, source], cwd=home, env=environment,
                                   stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                   timeout=300)
-            text = done.stdout.decode("latin-1").split("--- VM Crash Context")[0]
+            text = done.stdout.decode("latin-1")
             ran = open(log).read().split("\n")[:-1] if os.path.exists(log) else []
             if ran:
                 os.unlink(log)
