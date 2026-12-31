@@ -2,7 +2,7 @@
 
 Base: `V.1R36`
 
-Status: in preparation
+Status: released 2026-12-31 as tag `V.1R37`. Build 39 (version 0.1) for iPad, iPhone and Mac, made from umbrella `1e46d1aba`, is uploaded to TestFlight.
 
 This release fixes what a review of the whole project found. The review, with everything it brought up, is in [Docs/archive/project_review_2026-12-26.md](Docs/archive/project_review_2026-12-26.md). Some programs and scripts behave differently now: see [What behaves differently](#what-behaves-differently).
 
