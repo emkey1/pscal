@@ -76,6 +76,7 @@ shell.c _gShellAliasTable
 shell.c _gShellAliasTableCount
 shell.c _gShellFunctionTable
 shell.c _gShellFunctionTableCount
+shell.c _gShellFunctionTableIndex
 shell.c _gShellOptionTable
 shell.c _gShellProcessExportFlags
 # Atomic counters and flags, right for every thread.
@@ -277,6 +278,10 @@ terrain_shader.c _gCurrentLightingPreset
 terrain_shader.c _gCurrentPalette
 terrain_shader.c _gCurrentPalettePreset
 terrain_shader.c _gStyleInitialised
+# The terminal that the host build stands in for, with one session. The app has none of it.
+main.c _gHostBridgeDone
+main.c _gHostBridgeResized
+main.c _gHostBridgeStatus
 # Switches and counters for debugging.
 main.c _shellDebugLog.log_line
 main.c _shellDebugLog.log_line_checked
@@ -336,7 +341,7 @@ list_writable_openssh() {
 
 list_writable_shared() {
     local objects="$BUILD_DIR/CMakeFiles"
-    find "$objects/pscal_exsh_static.dir" "$objects/pscal_core_static.dir/components/pscal-core/src" \
+    find "$objects/exsh.dir" "$objects/pscal_core_static.dir/components/pscal-core/src" \
         "$objects/pscal_core_static.dir/src/smallclue/src" "$objects/pscal_vm_static.dir" \
         -name '*.c.o' ! -path '*/runtime/vproc/*' | sort | while read -r object; do
         nm -m "$object" 2>/dev/null | awk -v obj="$(basename "$object" .o)" '
