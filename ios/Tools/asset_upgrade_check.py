@@ -23,6 +23,7 @@ MAIN = """import Foundation
 enum AppPaths {
     static let documents = URL(fileURLWithPath: ProcessInfo.processInfo.environment["T_DOCS"]!, isDirectory: true)
 }
+func pscalRuntimeRenewLinks() -> Int { 0 }
 RuntimeAssetInstaller.shared.prepareWorkspace()
 """
 TOKEN = "@PSCAL_INSTALL_ROOT_RESOLVED@"
