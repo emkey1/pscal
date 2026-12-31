@@ -16,6 +16,7 @@ open points are those of their day. What holds now is in the pages that [the ind
 | [ipados_scope.md](ipados_scope.md) | January 2026 | What to review before the first iPad release. |
 | [pascal_goto_support_plan.md](pascal_goto_support_plan.md) | 2025 | `goto` in Pascal. |
 | [rea_method_dispatch_runtime_2025-09.md](rea_method_dispatch_runtime_2025-09.md) | September 2025 | A bug in Rea's method calls. |
+| [rea_original_plan.md](rea_original_plan.md) | 2025 | The first design of Rea, from before there was one. The language is described in the Rea repository's `docs/`. |
 | [reflection_notes_2026-07.md](reflection_notes_2026-07.md) | July 2026 | How the work on the project went, and what was changed because of it. |
 | [scp_ios_challenges.md](scp_ios_challenges.md) | February 2026 | What `scp` in the app would need. |
 | [shell_cache_progress_2025-10.md](shell_cache_progress_2025-10.md) | October 2025 | Steps for a cache in the shell. |

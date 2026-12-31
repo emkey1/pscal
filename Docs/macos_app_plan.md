@@ -94,7 +94,7 @@ file touches UIKit:
   (1,884), `TerminalFontSettings`, `WorkspaceTheme`, `SshWindowManager` (session
   logic shared; window and picker code per platform).
 - **SwiftUI views (about 2,300 lines), mostly shared:** `TerminalSettingsView`,
-  `AppDiagnosticsView`, `TerminalView`, `ShellTerminalView`, `SshTerminalView`;
+  `AppDiagnosticsView`, `TerminalView`, `ShellTerminalView`;
   the `UIColor`/`UIFont` uses go through a small typealias layer.
 - **UIKit views and controllers (about 19,000 lines), rewritten in AppKit:**
   Workspace (controller, window view, applet kit and the applets), the terminal

@@ -21,8 +21,6 @@
 		14E9F2052BE2B8D400A1E3C0 /* Examples in Resources */ = {isa = PBXBuildFile; fileRef = 14E9F2042BE2B8D400A1E3C0 /* Examples */; };
 		14E9F2212BE2B9A300A1E3C0 /* RuntimeAssetInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14E9F2202BE2B9A300A1E3C0 /* RuntimeAssetInstaller.swift */; };
 		14F2C4F82BE1B12300DE9FD9 /* TerminalInputBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14F2C4F72BE1B12300DE9FD9 /* TerminalInputBridge.swift */; };
-		1A7B6C1E3F00123400ABC011 /* SshRuntimeSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A7B6C1E3F00123400ABC001 /* SshRuntimeSession.swift */; };
-		1A7B6C1E3F00123400ABC012 /* SshTerminalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A7B6C1E3F00123400ABC002 /* SshTerminalView.swift */; };
 		1A7B6C1E3F00123400ABC013 /* SshWindowManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A7B6C1E3F00123400ABC003 /* SshWindowManager.swift */; };
 		1A7B6C1E3F00123400ABC014 /* ShellRuntimeSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A7B6C1E3F00123400ABC004 /* ShellRuntimeSession.swift */; };
 		1A7B6C1E3F00123400ABC015 /* ShellTerminalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A7B6C1E3F00123400ABC005 /* ShellTerminalView.swift */; };
@@ -81,8 +79,6 @@
 		6D0C01223FFAA00000AAA001 /* AppDiagnosticsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A0D10013A00000100ABC001 /* AppDiagnosticsView.swift */; };
 		6D0C001F3FFAA00000AAA001 /* TerminalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 145F4FC82BE071D600603B3F /* TerminalView.swift */; };
 		6D0C00203FFAA00000AAA001 /* SshWindowManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A7B6C1E3F00123400ABC003 /* SshWindowManager.swift */; };
-		6D0C00213FFAA00000AAA001 /* SshRuntimeSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A7B6C1E3F00123400ABC001 /* SshRuntimeSession.swift */; };
-		6D0C00223FFAA00000AAA001 /* SshTerminalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A7B6C1E3F00123400ABC002 /* SshTerminalView.swift */; };
 		6D0C00233FFAA00000AAA001 /* ShellRuntimeSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A7B6C1E3F00123400ABC004 /* ShellRuntimeSession.swift */; };
 		6D0C00243FFAA00000AAA001 /* ShellTerminalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A7B6C1E3F00123400ABC005 /* ShellTerminalView.swift */; };
 		6D0C00253FFAA00000AAA001 /* PscalRuntimeBootstrap.swift in Sources */ = {isa = PBXBuildFile; fileRef = 145F4FCA2BE071F400603B3F /* PscalRuntimeBootstrap.swift */; };
@@ -197,8 +193,6 @@
 		14E9F2042BE2B8D400A1E3C0 /* Examples */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Examples; path = ../Examples; sourceTree = "<group>"; };
 		14E9F2202BE2B9A300A1E3C0 /* RuntimeAssetInstaller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RuntimeAssetInstaller.swift; sourceTree = "<group>"; };
 		14F2C4F72BE1B12300DE9FD9 /* TerminalInputBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalInputBridge.swift; sourceTree = "<group>"; };
-		1A7B6C1E3F00123400ABC001 /* SshRuntimeSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SshRuntimeSession.swift; sourceTree = "<group>"; };
-		1A7B6C1E3F00123400ABC002 /* SshTerminalView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SshTerminalView.swift; sourceTree = "<group>"; };
 		1A7B6C1E3F00123400ABC003 /* SshWindowManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SshWindowManager.swift; sourceTree = "<group>"; };
 		1A7B6C1E3F00123400ABC004 /* ShellRuntimeSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellRuntimeSession.swift; sourceTree = "<group>"; };
 		1A7B6C1E3F00123400ABC005 /* ShellTerminalView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellTerminalView.swift; sourceTree = "<group>"; };
@@ -386,8 +380,6 @@
 				5F9A00152F00000100ABC001 /* TerminalWeb */,
 				14B7F7E02BE5F46B00E6D40B /* EditorWindowManager.swift */,
 				1A7B6C1E3F00123400ABC003 /* SshWindowManager.swift */,
-				1A7B6C1E3F00123400ABC001 /* SshRuntimeSession.swift */,
-				1A7B6C1E3F00123400ABC002 /* SshTerminalView.swift */,
 				1A7B6C1E3F00123400ABC004 /* ShellRuntimeSession.swift */,
 				1A7B6C1E3F00123400ABC005 /* ShellTerminalView.swift */,
 				14CF02B32BE1481D0037FB7E /* KeyboardAwareHostingController.swift */,
@@ -698,8 +690,6 @@
 				145F4FC92BE071D600603B3F /* TerminalView.swift in Sources */,
 				14B7F7E12BE5F46B00E6D40B /* EditorWindowManager.swift in Sources */,
 				1A7B6C1E3F00123400ABC013 /* SshWindowManager.swift in Sources */,
-				1A7B6C1E3F00123400ABC011 /* SshRuntimeSession.swift in Sources */,
-				1A7B6C1E3F00123400ABC012 /* SshTerminalView.swift in Sources */,
 				1A7B6C1E3F00123400ABC014 /* ShellRuntimeSession.swift in Sources */,
 				1A7B6C1E3F00123400ABC015 /* ShellTerminalView.swift in Sources */,
 				145F4FCB2BE071F400603B3F /* PscalRuntimeBootstrap.swift in Sources */,
@@ -766,8 +756,6 @@
 				6D0C001E3FFAA00000AAA001 /* TerminalBuffer.swift in Sources */,
 				6D0C001F3FFAA00000AAA001 /* TerminalView.swift in Sources */,
 				6D0C00203FFAA00000AAA001 /* SshWindowManager.swift in Sources */,
-				6D0C00213FFAA00000AAA001 /* SshRuntimeSession.swift in Sources */,
-				6D0C00223FFAA00000AAA001 /* SshTerminalView.swift in Sources */,
 				6D0C00233FFAA00000AAA001 /* ShellRuntimeSession.swift in Sources */,
 				6D0C00243FFAA00000AAA001 /* ShellTerminalView.swift in Sources */,
 				6D0C00253FFAA00000AAA001 /* PscalRuntimeBootstrap.swift in Sources */,

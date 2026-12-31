@@ -23,8 +23,10 @@ Tests/src_to_file.txt
 Tests/dst_to_file.txt
 Tests/headers_test.txt
 third-party/curl-8.24.0
-ios/PSCAL.xcodeproj/project.xcworkspace/xcuserdata/
-ios/PSCAL.xcodeproj/xcuserdata/mke.xcuserdatad/
+xcuserdata/
+.clang-module-cache/
+Tests/scope_verify/*/out/*
+!Tests/scope_verify/exsh/out/.gitignore
 ios/DerivedData/
 tmp/
 .tmp_tests/
