@@ -80,6 +80,17 @@ else
         "clike binary not found at $CLIKE_BIN"
 fi
 
+# A C program: it asks for the members of 4,096 new sets a round, which no program does that fast.
+out="$(mktemp -d "${TMPDIR:-/tmp}/set_members.XXXXXX")"
+if "${CC:-cc}" -std=gnu11 -O2 -I"$ROOT_DIR/components/pscal-core/src" -I"$ROOT_DIR/components/pscal-core" \
+       "$SCRIPT_DIR/test_set_members.c" -lpthread -o "$out/set_members" > "$out/log" 2>&1 &&
+   "$out/set_members" 3 2 >> "$out/log" 2>&1; then
+    harness_report PASS "vm_thread_stress_set_members" "Two threads ask for the members of a new set"
+else
+    harness_report FAIL "vm_thread_stress_set_members" "Two threads ask for the members of a new set" "$(cat "$out/log")"
+fi
+rm -rf "$out"
+
 harness_summary "vm_thread_stress"
 harness_exit_code
 exit $?
