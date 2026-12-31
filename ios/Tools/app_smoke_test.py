@@ -2497,6 +2497,12 @@ class Run(NamedTuple):
 
 
 def simctl(*args: str, timeout: float = 300) -> subprocess.CompletedProcess:
+    # A simulator that has just booted can leave a request without an answer. These two can be made again.
+    if args[0] in ("terminate", "uninstall"):
+        try:
+            return subprocess.run(["xcrun", "simctl", *args], text=True, capture_output=True, timeout=timeout / 3)
+        except subprocess.TimeoutExpired:
+            print(f"warning: simctl {args[0]} did not finish in {timeout / 3:.0f} s, once more", file=sys.stderr)
     try:
         return subprocess.run(["xcrun", "simctl", *args], text=True, capture_output=True, timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -2612,7 +2618,8 @@ class Session:
                                  "workspace: choose another device, or pass --replace-installed")
         # A fresh container, like a first install from TestFlight. This also clears
         # the record a rebooted simulator can keep of an app whose files are gone.
-        simctl("terminate", udid, self.bundle)
+        if has_app(self.device, self.app):
+            simctl("terminate", udid, self.bundle)
         simctl("uninstall", udid, self.bundle)
         if has_app(self.device, self.app):
             raise SetupError(f"could not remove the old app from {self.device}")
