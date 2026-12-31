@@ -96,6 +96,12 @@ else
     echo
 fi
 
+echo "Running Large Program Tests"
+python3 ./run_large_program_tests.py
+echo "Large Program Tests End"
+
+echo "====================================="
+
 echo "Running JSON2BC Tests"
 bash ./run_json2bc_tests.sh
 echo "JSON2BC Tests End"
@@ -119,3 +125,8 @@ echo "====================================="
 echo "Checking the paths that the workflows name"
 python3 ./tools/verify_workflow_paths.py
 echo "Workflow path check End"
+
+echo "====================================="
+echo "Checking the word list"
+python3 ../tools/make_word_list.py --check
+echo "Word list check End"

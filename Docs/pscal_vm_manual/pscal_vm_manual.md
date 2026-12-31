@@ -14,7 +14,7 @@ graph LR
     FE["Frontends\npascal · rea · clike · aether · exsh"]
     AST["AST\n(--dump-ast-json ⇄ pscaljson2bc)"]
     BC["PSB3 bytecode\n(.bc / cache)"]
-    VM["interpretBytecode()\n107-opcode stack VM\n(+43 fused at load)"]
+    VM["interpretBytecode()\n108-opcode stack VM\n(+43 fused at load)"]
     NB["Builtin registry\nHTTP/TLS · sockets · SQLite · JSON · AI · Tasks ·\nChannels · dlopen plugins · custom"]
 
     FE --> AST --> BC --> VM --> NB
@@ -79,7 +79,7 @@ which stayed stable across the Phase 4 collapse (accessor macros, not the
 container, absorbed that change).
 
 ### [Chapter 3 — The Instruction Set Architecture Reference](pscal_vm_manual_ch3.md)
-All 107 bytecode opcodes (`0x00`–`0x69`, `0x95`) in category tables, and the 43
+All 108 bytecode opcodes (`0x00`–`0x69`, `0x95`, `0x96`) in category tables, and the 43
 load-time fused opcodes (`0x6A`–`0x94`, §3.7) that only the VM writes: hex, mnemonic, exact
 operand encoding, Forth-style stack effect, and mechanics. Covers
 **VM 2.0 Phase 2a**'s global-access cache side table (replacing the old
@@ -95,8 +95,8 @@ opcodes; and a byte-for-byte validation against the Chapter 2 disassembly.
 **No opcodes were added by Phase 4, 5, 6, or 7** — Tasks, Channels, effect
 policies, and plugin loading are all builtins/host-API surface, not new
 ISA entries. Since Phase 2b only `PUSH_TYPE_DEFAULT` (`0x68`),
-`FORMAT_VALUE16` (`0x69`) and `INIT_FIELD_ARRAY16` (`0x95`) were added to
-the bytecode, for 107.
+`FORMAT_VALUE16` (`0x69`), `INIT_FIELD_ARRAY16` (`0x95`) and `WIDE_LOCAL`
+(`0x96`) were added to the bytecode, for 108.
 
 ### [Chapter 4 — Built-in Subsystems & Native Bindings](pscal_vm_manual_ch4.md)
 The extensibility model: `registerVmBuiltin()` (now carrying a Phase 6
@@ -121,7 +121,7 @@ source: `Value` is **16 bytes** (`{ VarType type; uint64_t bits; }`), not
 the ~176-byte tagged-union struct that predates VM 2.0 Phase 4 — every
 non-trivial type is a refcounted `ObjHeader`-based heap object reached
 through an accessor macro, never a raw struct field (Chapter 1 §1.2a); the
-ISA has **107** bytecode opcodes (not 100, and not 150), and Tasks,
+ISA has **108** bytecode opcodes (not 100, and not 150), and Tasks,
 Channels and plugins, all shipped after Phase 2b, needed none of them; the
 43 fused opcodes among them (`0x6A`–`0x94`) are written by the VM at load
 and never appear in a file; instruction-stream operands are **big-endian** while the

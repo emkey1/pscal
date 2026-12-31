@@ -354,16 +354,12 @@ paths.
 
 ### exsh, and the gate (2026-12-14): phase 1 done
 
-exsh takes `--native` (a script, or the `-c` text; never what is typed at
-the prompt or the startup files) and `--build` (the `--bundle` executable
-with the translated script after it, as above). Its output matches the
-VM's, and since the C calls host functions (`CALL_HOST`) itself, a shell
-loop does not go back to the VM. It is not faster: a shell script's time is
-in the shell's own commands and expansions, which are host functions both
-ways. The first compile of a big script is slow: 20 to 90 seconds for the
-largest bash-parity tests, more than the test harness's 20-second limit,
-so those tests time out under `--native` until the C is cached; after that
-they pass.
+exsh took `--native` and `--build` for two weeks and translated its scripts.
+The output matched the VM's, but it was no faster: a shell script's time is in
+the shell's own commands and expansions, which are host functions both ways,
+and the first compile of a big script took 20 to 90 seconds. Since 2026-12-31
+exsh accepts `--native` and runs the script in the VM, and `--build` writes
+what `--bundle` does.
 
 The full gate ran on pscal-core e0d96c0, pascal 99f0c07, clike 61aa17b, rea
 d25acd7 and exsh 5e9dcf8, on macOS (build, every suite, thread stress,

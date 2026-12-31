@@ -417,10 +417,10 @@ and its version with `-v` or `--version`.
 |---|---|
 | `--no-cache` | Compile fresh, and neither read nor write the bytecode cache (`~/.pscal/bc_cache`). exsh too. |
 | `--prune-cache` | Remove cache entries whose source file is gone, then exit. exsh too. |
-| `--native` | Translate the program to C, compile it with the system C compiler and run that. See [Speed](#speed). exsh and `pscalvm` too. |
+| `--native` | Translate the program to C, compile it with the system C compiler and run that. See [Speed](#speed). `pscalvm` too. exsh accepts it and runs the script in the VM: a script's time goes into its commands. |
 | `-O0` | Turn off the compiler's and the VM's optimizations, for debugging or A/B timing. Implies `--no-cache`. |
 | `--bundle [-o out]` | Write the program as one executable instead of running it. exsh too. See below. |
-| `--build [-o out]` | As `--bundle`, with the program translated to C and compiled inside. exsh too. |
+| `--build [-o out]` | As `--bundle`, with the program translated to C and compiled inside. For exsh the same as `--bundle`. |
 | `--deny LIST` | Refuse builtins of these effect classes: `io`, `net`, `proc`, `clock`, `random`, `ext`, `sys`, `all`. A refused call stops the program with one line naming it. exsh and `pscalvm` too. |
 | `--fx-record FILE`, `--fx-replay FILE` | Record the results of effectful builtins, or replay a recording, for a deterministic rerun. exsh and `pscalvm` too. |
 | `--explore=FILE` | Write every step of the compile (tokens, trees, bytecode) to FILE as JSON, then exit. `-` is standard output. Format: `components/pscal-core/src/compiler/explore.h`. |

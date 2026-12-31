@@ -88,6 +88,11 @@ int pscalOpcodeOperandInfo(uint8_t opcode, int *exact_operand_count_out, int *mi
                 *minimum_operand_count_out = 5;
             }
             return 1;
+        case WIDE_LOCAL: // the slot's high byte, the instruction it holds and that one's operands
+            if (minimum_operand_count_out) {
+                *minimum_operand_count_out = 3;
+            }
+            return 1;
         case INIT_FIELD_ARRAY16:
             if (minimum_operand_count_out) {
                 *minimum_operand_count_out = 6;

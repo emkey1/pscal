@@ -881,6 +881,20 @@ EOF
         return
     fi
 
+    # WIDE_LOCAL holds a whole instruction: GET_LOCAL (44) without its slot, and HALT (89), which has none.
+    local wide
+    for wide in "1" "1 44" "1 44 0 0" "1 89" "1 89 0"; do
+        sed -e 's/^code 4$/code 6/' -e "s/^inst 0 INIT_LOCAL_ARRAY 0 0 0\$/inst 0 WIDE_LOCAL $wide/" \
+            "$tmpd/invalid_init_array.asm" > "$tmpd/invalid_wide.asm"
+        if "$PSCALASM_BIN" "$tmpd/invalid_wide.asm" "$tmpd/invalid_wide.pbc" > /dev/null 2>&1 &&
+            "$VM_BIN" "$tmpd/invalid_wide.pbc" > /dev/null 2>&1; then
+            fail_with_details "pscalasm_operand_validation" "reject invalid operand shapes" "WIDE_LOCAL $wide was accepted"
+            trap - RETURN
+            rm -rf "$tmpd"
+            return
+        fi
+    done
+
     harness_report PASS "pscalasm_operand_validation" "reject invalid operand shapes"
     trap - RETURN
     rm -rf "$tmpd"
@@ -1179,6 +1193,14 @@ run_real_source_roundtrip_tests() {
         "components/rea/tests/rea/constructor_default.rea" \
         "rea" \
         "in_place"
+
+    run_real_source_roundtrip_test \
+        "pscalasm_source_roundtrip_many_locals" \
+        "source->bytecode cache round-trip (pascal, 300 variables in a routine)" \
+        "pascal" \
+        "$PASCAL_BIN" \
+        "Tests/tools/fixtures/many_locals.pas" \
+        "pas"
 
     # Interface dispatch needs each method's is_virtual and the interface
     # type's i_val, which only reach pscalasm through pscald's exact type JSON.

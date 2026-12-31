@@ -11,13 +11,13 @@
 
 ### 3.0 ISA Conventions
 
-- **107 opcodes** in bytecode (`0x00`–`0x69` and `0x95`. VM 2.0 Phase 2b
+- **108 opcodes** in bytecode (`0x00`–`0x69`, `0x95` and `0x96`. VM 2.0 Phase 2b
   took it from 100/`0x63` to 104/`0x67`, `PUSH_TYPE_DEFAULT` (`0x68`)
-  was appended in 2026-09, `FORMAT_VALUE16` (`0x69`) in 2026-10 and
-  `INIT_FIELD_ARRAY16` (`0x95`) in 2026-12), and 43 load-time fused
+  was appended in 2026-09, `FORMAT_VALUE16` (`0x69`) in 2026-10,
+  `INIT_FIELD_ARRAY16` (`0x95`) and `WIDE_LOCAL` (`0x96`) in 2026-12), and 43 load-time fused
   opcodes between them (`0x6A`–`0x94`, 2026-12) that only the VM writes
   and the verifier rejects in bytecode: see §3.7. `OPCODE_COUNT` is
-  `0x96`. Opcode values are pinned explicit
+  `0x97`. Opcode values are pinned explicit
   ordinals in `opcodes.def` (not implicit enum-declaration order — that
   changed back in Phase 1a specifically so append-only opcode additions no
   longer renumber the whole page). `PSCAL_VM_VERSION` (Chapter 2) still
@@ -182,6 +182,7 @@ at runtime, one `u8` operand each.
 | 0x95 | `INIT_FIELD_ARRAY16` | `op field:u16 dims:u8 (lo:u16 hi:u16)×dims elem:u8 ename:u16` | `( obj -- obj )` | `INIT_FIELD_ARRAY` for a field behind the 256th |
 | 0x35 | `GET_LOCAL_ADDRESS` | `op slot:u8` | `( -- addr )` | Push pointer to the slot's `Value` cell (basis for `var` parameters) |
 | 0x63 | `RESET_LOCAL` | `op slot:u8` | `( -- )` | Clear slot back to nil before reuse (scope re-entry hygiene) |
+| 0x96 | `WIDE_LOCAL` | `op high:u8`, then one of `GET_LOCAL`, `SET_LOCAL`, `GET_LOCAL_ADDRESS`, `INC_LOCAL`, `DEC_LOCAL`, `RESET_LOCAL`, `INIT_LOCAL_*` with its operands | as that one | The instruction it holds, on slot `high × 256 + slot`. One instruction with its contents: a jump can't lead to the inner one. The compiler emits it for a local behind slot 255, of which a routine can have 32,768; listings show the inner instruction with the whole slot |
 | 0x36 | `GET_UPVALUE` | `op slot:u8` | `( -- v )` | Push value captured from an enclosing frame via `frame->upvalues[slot]` |
 | 0x37 | `SET_UPVALUE` | `op slot:u8` | `( v -- )` | Store through the capture |
 | 0x38 | `GET_UPVALUE_ADDRESS` | `op slot:u8` | `( -- addr )` | Address of the captured cell |

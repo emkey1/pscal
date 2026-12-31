@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""A program compiled with --native is never given another program's library, and Ctrl-C ends one that is being compiled.
+"""A program compiled with --native is never given another program's library, Ctrl-C ends one that is being compiled,
+and a shell script is not compiled at all.
 
 The compiled libraries are kept in one folder and found by a name made from the
 program. The C has small arrays' bounds, elements' and fields' types written
@@ -129,8 +130,11 @@ INTERRUPTED = [
     ("clike", "cl", 'int main() { printf("ran\\n"); return 0; }\n'),
     ("rea", "rea", 'writeln("ran");\n'),
     ("aether", "aether", 'fn main() -> Void { fx { println("ran"); } }\n'),
-    ("exsh", "sh", "echo ran\n"),
 ]
+
+# A shell script runs in the VM whatever is asked for: its time goes into functions of the shell's, which C would call
+# as the VM does, and a script of 350 lines took half a minute to compile.
+SHELL = "n=0; for w in a b c; do n=$((n + 1)); done; echo $n $w\n"
 
 
 def main():
@@ -260,9 +264,42 @@ def main():
                 faults.append("left in the cache: %s" % left)
             return "Ctrl-C while %s compiles" % lang, faults
 
+        def shell(options):
+            home = os.path.join(work, "shell" + "".join(options))
+            os.mkdir(home)
+            source, tool, called = (os.path.join(home, name) for name in ("p.sh", "tool", "called"))
+            with open(source, "w") as out:
+                out.write(SHELL)
+            spy = os.path.join(home, "cc")
+            with open(spy, "w") as out:
+                out.write('#!/bin/sh\n: > "%s"\nexit 1\n' % called)
+            os.chmod(spy, 0o755)
+            environment = dict(os.environ, HOME=home, TMPDIR=home, PSCAL_CC=spy,
+                               PSCAL_NATIVE_CACHE=os.path.join(home, "native"))
+
+            def start(*words):
+                done = subprocess.run(words, cwd=home, env=environment, stdin=subprocess.DEVNULL,
+                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+                return done.returncode, done.stdout.decode("latin-1")
+
+            exsh, faults = os.path.join(bin_dir, "exsh"), []
+            if options == ("--build",):
+                wrote = start(exsh, "--build", source, "-o", tool)
+                if wrote[0] != 0:
+                    faults.append("--build: %r" % (wrote,))
+                got = start(tool) if os.path.exists(tool) else None
+            else:
+                got = start(exsh, *options, *([SHELL] if "-c" in options else [source]))
+            if got != (0, "3 c\n"):
+                faults.append("got %r" % (got,))
+            if os.path.exists(called) or os.path.exists(os.path.join(home, "native")):
+                faults.append("the C compiler was called")
+            return "exsh %s compiles nothing" % " ".join(options), faults
+
         with ThreadPoolExecutor(4) as pool:
             results = (list(pool.map(pair, range(len(PAIRS)))) + list(pool.map(again, range(len(AGAIN)))) +
-                       list(pool.map(interrupted, INTERRUPTED)))
+                       list(pool.map(interrupted, INTERRUPTED)) +
+                       list(pool.map(shell, [("--native",), ("--native", "-c"), ("--build",)])))
     failures = 0
     for what, faults in results:
         print("[%s] %s" % ("FAIL" if faults else "PASS", what))

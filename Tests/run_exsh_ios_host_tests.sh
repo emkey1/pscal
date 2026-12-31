@@ -306,6 +306,7 @@ step bash "${ROOT}/Tests/ios_vproc/test_empty_path.sh" "${EXE}"
 # $HOME names the home as pwd and realpath do (/home), under its own throwaway root.
 step bash "${ROOT}/Tests/ios_vproc/test_virtual_home.sh" "${EXE}"
 step bash "${ROOT}/Tests/ios_vproc/test_kill_blocked.sh" "${EXE}"
+step bash "${ROOT}/Tests/ios_vproc/test_script_ends.sh" "${EXE}"
 step bash "${ROOT}/Tests/ios_vproc/test_kill_vm_reader.sh" "${EXE}"
 step bash "${ROOT}/Tests/ios_vproc/test_kill_last_stage.sh" "${EXE}"
 step bash "${ROOT}/Tests/ios_vproc/test_cancel_wait_race.sh" "${EXE}"
@@ -334,7 +335,7 @@ for part in 1 2 3 4; do
 done
 # With threads that take their time to begin, as each of the first locks they take comes a millisecond late.
 step env RUN_VPROC_TESTS=1 HELD_THREADS_BEGIN=300:1 \
-  python3 "${INTERACTIVE_HARNESS}" --executable "${HELD}/exsh" --only interactive_terminal_stays,interactive_killed_while_stopped
+  python3 "${INTERACTIVE_HARNESS}" --executable "${HELD}/exsh" --only interactive_terminal_stays,interactive_killed_while_stopped,interactive_killed_in_substitution
 
 # ssh, sftp and scp as far as they go without a server, and dvtm built for a device.
 step bash "${ROOT}/Tests/run_ios_ssh_virtual_home_regression.sh"

@@ -2,16 +2,18 @@
 # The front ends' suites once more, with every program translated to C and
 # compiled (--native) instead of run by the VM.
 #
-# usage: run_native_tests.sh [clike] [pascal] [rea] [aether] [exsh]    (all five without a name)
+# usage: run_native_tests.sh [clike] [pascal] [rea] [aether]    (all four without a name)
+#
+# exsh takes --native too, and runs its scripts in the VM all the same (Tests/native_cache).
 #
 # Each suite gets a script in place of its front end that adds --native. A
 # program that can't be translated runs in the VM all the same, with no more
 # than a notice, so a suite could pass here and test nothing. $PSCAL_NATIVE_LOG
 # counts what ran how: one program in the VM, or none at all, fails the suite.
 #
-# PSCAL_BIN_DIR: the front ends (default build/bin). EXSH_TEST_JOBS: shell
-# scripts at a time. NATIVE_TESTS_CACHE: a folder for the compiled programs
-# that is kept, for a second run without the compiling.
+# PSCAL_BIN_DIR: the front ends (default build/bin). NATIVE_TESTS_CACHE: a
+# folder for the compiled programs that is kept, for a second run without the
+# compiling.
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BIN="$(cd "${PSCAL_BIN_DIR:-$ROOT/build/bin}" && pwd)" || exit 1
@@ -25,7 +27,7 @@ sh=/bin/sh
 for tool in "$BIN"/*; do
     name="$(basename "$tool")"
     case "$name" in
-        clike|pascal|rea|aether|exsh)
+        clike|pascal|rea|aether)
             printf '#!%s\nexec "%s" --native "$@"\n' "$sh" "$tool" > "$WORK/bin/$name"
             chmod +x "$WORK/bin/$name" ;;
         *) ln -s "$tool" "$WORK/bin/$name" ;;
@@ -35,12 +37,10 @@ done
 export HOME="$WORK/home"
 export PSCAL_NATIVE_CACHE="${NATIVE_TESTS_CACHE:-$WORK/cache}"
 # The first run of a program compiles it, which can take longer than a test may.
-export TEST_TIMEOUT="${TEST_TIMEOUT:-300}" EXSH_TEST_TIMEOUT="${EXSH_TEST_TIMEOUT:-300}"
-# Hundreds of scripts of one line would take minutes to compile and show nothing the others don't.
-export EXSH_NO_SMALL_SCRIPTS=1
+export TEST_TIMEOUT="${TEST_TIMEOUT:-300}"
 
 failed=""
-[ $# -gt 0 ] || set -- clike pascal rea aether exsh
+[ $# -gt 0 ] || set -- clike pascal rea aether
 for name in "$@"; do
     upper="$(printf '%s' "$name" | tr '[:lower:]' '[:upper:]')"
     export PSCAL_NATIVE_LOG="$WORK/$name.log"

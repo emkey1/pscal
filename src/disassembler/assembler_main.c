@@ -55,7 +55,7 @@ typedef struct {
 } BuiltinMapEntry;
 
 typedef struct {
-    uint8_t index;
+    uint16_t index;
     bool is_local;
     bool is_ref;
     bool is_set;
@@ -2165,7 +2165,7 @@ static int parsePscalasm2(const char *input_text, ParsedAsmProgram *program) {
             }
             ParsedProcedure *proc = &program->procedures[proc_idx];
             if (!proc->is_set || uv_idx < 0 || uv_idx >= proc->upvalue_count || uv_idx >= 256 ||
-                slot_idx < 0 || slot_idx > 255 ||
+                slot_idx < 0 || slot_idx > (is_local ? 32767 : 255) ||
                 (is_local != 0 && is_local != 1) ||
                 (is_ref != 0 && is_ref != 1)) {
                 fprintf(stderr, "pscalasm:%d: upvalue values out of range.\n", line_number);
@@ -2173,7 +2173,7 @@ static int parsePscalasm2(const char *input_text, ParsedAsmProgram *program) {
                 return -1;
             }
             ParsedUpvalue *uv = &proc->upvalues[uv_idx];
-            uv->index = (uint8_t)slot_idx;
+            uv->index = (uint16_t)slot_idx;
             uv->is_local = is_local != 0;
             uv->is_ref = is_ref != 0;
             uv->is_set = true;

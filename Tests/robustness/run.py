@@ -65,10 +65,18 @@ def pipe(path, kind, texts):
         return handle
 
     def read():
+        # Until a writer is there a read gives the end at once, and a compiler with sanitizers can take a while.
+        first, until = b"", time.monotonic() + 60
+        while not first and time.monotonic() < until:
+            try:
+                first = os.read(handle, 1)
+            except BlockingIOError:
+                break
+            time.sleep(0.02)
         time.sleep(1)
         os.set_blocking(handle, True)
         with os.fdopen(handle, "rb") as stream:
-            texts.append(stream.read().decode(errors="replace"))
+            texts.append((first + stream.read()).decode(errors="replace"))
     texts.append(threading.Thread(target=read, daemon=True))
     texts[0].start()
     return None

@@ -73,7 +73,7 @@ The header is written by `psb3Write()` (`cache.c`):
                  identifier's source spelling, see §2.2's TYPE entry;
                  8→9 took the second slot for the methods' table out of
                  Rea's objects, so a field's number in an older file is
-                 another field's, added INIT_FIELD_ARRAY16, and gave a PROC
+                 another field's, added INIT_FIELD_ARRAY16 and WIDE_LOCAL, and gave a PROC
                  entry the names of all the routines around it)
 [vm_ver  u16]    chunk->version (PSCAL_VM_VERSION at compile time)
 [flags   u32]    bits 0..7: the FrontendKind that compiled this chunk
@@ -383,7 +383,9 @@ plus, unless it is 0, the varint-length-prefixed names of the routines around
 it, outermost first with a line feed between (since format 9: before, only the
 name of the nearest one, and two routines `a` and `b` that each have an `x`
 with a `y` in it got both `y` into the `x` of one of them), then
-`upvalue_count × (index:u8, isLocal:u8, is_ref:u8)`, then (format 7) a
+`upvalue_count × (index:u8, isLocal:u8, is_ref:u8)` (bit 0 of `isLocal` is
+the flag; bits 1..7 are the high bits of the index, for a local slot behind
+255), then (format 7) a
 routine flags byte (bit 0: virtual method) and the routine's parameter
 nodes: `[u8 count]` and per parameter `node type (u16le), var_type (u32le),
 name count (u8), by_ref (u8)` and its type node by name (presence byte, node

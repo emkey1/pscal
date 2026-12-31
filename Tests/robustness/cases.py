@@ -4,7 +4,8 @@
 ENDS = "ends by itself"
 
 # Files that are pipes. Nobody opens the first. The second is open all the time but never read or written, so
-# a line from it never comes and it is soon full. The third is open from the start and read a second later.
+# a line from it never comes and it is soon full. The third is open from the start and read a second
+# after its writer has come.
 NOBODY, SILENT, LATE = [type(name, (), {}) for name in ("NOBODY", "SILENT", "LATE")]
 
 EXTENSIONS = {"pascal": "pas", "clike": "cl", "rea": "rea", "aether": "aether", "exsh": "sh"}

@@ -361,8 +361,6 @@ final class RuntimeAssetInstaller {
         ensureEtcFileNamed("fstab", bundleRoot: bundleRoot)
         // Ensure word lists are always present even if workspace/etc already exists.
         ensureEtcFileNamed("words", bundleRoot: bundleRoot)
-        ensureEtcFileNamed("words.short", bundleRoot: bundleRoot)
-        ensureEtcFileNamed("words.many", bundleRoot: bundleRoot)
         ensureEtcFileNamed("rc",
                            bundleRoot: bundleRoot,
                            executable: true,

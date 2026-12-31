@@ -346,7 +346,7 @@ typedef struct {
     Value* slots;                // this frame's window onto vm->stack
     Symbol* function_symbol;     // arity/locals metadata for the callee
     uint16_t slotCount;          // total slots (args + locals) reserved
-    uint8_t locals_count;        // locals only, excluding params
+    uint16_t locals_count;       // locals only, excluding params
     uint8_t upvalue_count;
     Value** upvalues;            // closure captures
     bool owns_upvalues;

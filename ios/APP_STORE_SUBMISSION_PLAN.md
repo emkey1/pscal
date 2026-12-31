@@ -47,8 +47,9 @@ Corrections to the plan below:
 - **Roboto is under the SIL Open Font License**, not Apache 2.0. dvtm is not in the app.
 - **`uptime` in the shell keeps reading `KERN_BOOTTIME`.** That `sysctl` is not on Apple's
   required-reason list; `systemUptime` is.
-- **`etc/words`** is a list of about 3,100 common English words of unknown origin, in the
-  repository since 2025-04. Low risk; replacing it with a public domain list would settle it.
+- **`etc/words`** was a list of unknown origin. Since 2026-12-31 it is made by
+  `tools/make_word_list.py`: the words of PSCAL's own documentation that are also in Webster's
+  Second International of 1934, which is in the public domain.
 - **AOK-Workstation 1.3 was approved on 2026-11-29**, two days after it was submitted. It
   was missing from all 27 EU countries until the account's trader status was declared on
   2026-11-30, which is per account, so PSCAL should only need checking (Q13).
@@ -432,11 +433,11 @@ From the code at `4b986c64`:
   (BSD-3), nextvi (ISC-style), micro and its Go runtime (MIT and BSD-3), dvtm
   (MIT/X), openrsync (ISC), yyjson (MIT), Roboto (Apache 2.0), first-party repos
   (Apache 2.0).
-- `etc/words`: check its source and licence (Unix word lists are usually public
-  domain, but some are not).
+- `etc/words`: our own, made by `tools/make_word_list.py` from our documentation and a
+  public-domain dictionary.
 
-Verdict: no GPL-only or LGPL code was found in the app. Two checks remain before
-saying so publicly: the link map for SDL_mixer's decoders, and a look at `etc/words`.
+Verdict: no GPL-only or LGPL code was found in the app. One check remains before
+saying so publicly: the link map for SDL_mixer's decoders.
 
 ### 4.2 Notices the app must show
 
@@ -495,7 +496,7 @@ Phase B: code and configuration (one release cycle, through the normal gate)
     add a build check, and add a Licences screen generated from the shipped trees as
     AOK does (`tools/gen-licences.py` builds `app/Licences.json` there).
 11. [C] Curate the bundled `Docs/`.
-12. [C] Check the link map for LGPL decoders; check `etc/words`.
+12. [C] Check the link map for LGPL decoders.
 13. [C] Run the full validation (gate, smoke loops) and one run on the newest
     simulator runtime; ship it as a TestFlight build first.
 

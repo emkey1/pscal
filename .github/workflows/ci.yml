@@ -107,7 +107,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        front-end: [pascal, clike, rea, aether, exsh]
+        front-end: [pascal, clike, rea, aether]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -120,8 +120,6 @@ jobs:
       - name: Build
         run: cmake --build build --parallel "$(nproc)"
       - name: Test
-        env:
-          EXSH_TEST_JOBS: 4
         run: Tests/run_native_tests.sh ${{ matrix.front-end }}
 
   # What the apps have for a kernel, and their shell on top of it: every tool a thread of one process. Both are built
