@@ -15,6 +15,7 @@ open points are those of their day. What holds now is in the pages that [the ind
 | [ipados_roadmap_2025-11.md](ipados_roadmap_2025-11.md) | November 2025 | The plan for the iPad app before there was one. [ios_build.md](../ios_build.md) says how it is built today. |
 | [ipados_scope.md](ipados_scope.md) | January 2026 | What to review before the first iPad release. |
 | [pascal_goto_support_plan.md](pascal_goto_support_plan.md) | 2025 | `goto` in Pascal. |
+| [project_review_2026-12-26.md](project_review_2026-12-26.md) | December 2026 | A review of the whole project: what was wrong or missing, the plan in six phases, and what each of them fixed. Its sections 2.7, 2.9 and 2.10 list what behaves differently since V.1R36, for the next release's notes. |
 | [rea_method_dispatch_runtime_2025-09.md](rea_method_dispatch_runtime_2025-09.md) | September 2025 | A bug in Rea's method calls. |
 | [rea_original_plan.md](rea_original_plan.md) | 2025 | The first design of Rea, from before there was one. The language is described in the Rea repository's `docs/`. |
 | [reflection_notes_2026-07.md](reflection_notes_2026-07.md) | July 2026 | How the work on the project went, and what was changed because of it. |
