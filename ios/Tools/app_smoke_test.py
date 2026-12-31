@@ -2505,6 +2505,7 @@ def simctl(*args: str, timeout: float = 300) -> subprocess.CompletedProcess:
             return subprocess.run(["xcrun", "simctl", *args], text=True, capture_output=True, timeout=timeout / 3)
         except subprocess.TimeoutExpired:
             print(f"warning: simctl {args[0]} did not finish in {timeout / 3:.0f} s, once more", file=sys.stderr)
+            timeout /= 3
     try:
         return subprocess.run(["xcrun", "simctl", *args], text=True, capture_output=True, timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -2597,6 +2598,7 @@ class Session:
         self.device = device
         self.booted = False
         self.installed = False
+        self.launched = False
         self.home = Path()
         self.smoke = Path()
 
@@ -2632,11 +2634,14 @@ class Session:
         # /dev/location: permission without the alert, and a place to be. The app asks for
         # neither until something reads the device (the `dev_location` test).
         simctl("privacy", udid, "grant", "location-always", self.bundle)
-        simctl("location", udid, "set", "37.330000,-122.030000")
+        self.set_location()
         container = simctl("get_app_container", udid, self.bundle, "data")
         if container.returncode:
             raise SetupError(f"no app container: {container.stderr.strip()}")
         self.set_up_home(Path(container.stdout.strip()) / "Documents/home", self.app)
+
+    def set_location(self) -> None:
+        simctl("location", self.device.udid, "set", "37.330000,-122.030000")
 
     def set_up_home(self, home: Path, resources: Path) -> None:
         self.home = home
@@ -2700,9 +2705,24 @@ class Session:
         return Run(state, seconds, self._last_step(), self._new_crashes(before, 20 if state == "died" else 2))
 
     def terminate(self) -> None:
-        simctl("terminate", self.device.udid, self.bundle)
+        if not self.launched:
+            return
+        try:
+            simctl("terminate", self.device.udid, self.bundle)
+        except SetupError as error:
+            if not self.booted:
+                raise
+            # It answers nothing more. A restart ends the app too, and keeps its files.
+            print(f"warning: {error}: restarting {self.device}", file=sys.stderr)
+            for step in ("shutdown", "boot", "bootstatus"):
+                done = simctl(step, self.device.udid)
+                if done.returncode:
+                    raise SetupError(f"could not restart {self.device}: {done.stderr.strip()}") from None
+            self.set_location()
+        self.launched = False
 
     def launch(self) -> int:
+        self.launched = True
         launched = simctl("launch", self.device.udid, self.bundle)
         if launched.returncode:
             raise SetupError(f"launch failed: {launched.stderr.strip()}")
