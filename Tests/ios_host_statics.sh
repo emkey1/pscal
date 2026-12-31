@@ -309,7 +309,6 @@ vm.c _vmIosDebugLogf.log_line
 vm.c _vmIosDebugLogf.log_line_checked
 vproc_test_app.c _gVprocTestDebug
 vproc_test_app.c _vprocTestSpawnExec.msg
-vproc_test_app.c _vprocTestSpawnExec.msg.57
 # Never written, or refused in the app (plugins).
 od_app.c _smallclueOdCommand.dash
 plugin_loader.c _g_ext_plugin_capacity
@@ -380,6 +379,8 @@ if [ -z "$shared" ]; then
 fi
 while read -r obj symbol; do
     [ -n "$symbol" ] || continue
+    # A second variable of one name in one function gets a number from the compiler, which any other change moves.
+    [[ "$symbol" =~ ^(_[^.]+\.[^.]+)\.[0-9]+$ ]] && symbol=${BASH_REMATCH[1]}
     if ! grep -qxF -- "$obj $symbol" <<< "$ALLOWED_SHARED"; then
         echo "FAIL ios_host_statics: $symbol in $obj is shared by every tab; make it PSCAL_THREAD_LOCAL, or list it with the reason"
         status=1
