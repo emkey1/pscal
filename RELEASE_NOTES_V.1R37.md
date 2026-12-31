@@ -2,7 +2,7 @@
 
 Base: `V.1R36`
 
-Status: released 2026-12-31 as tag `V.1R37`. Build 39 (version 0.1) for iPad, iPhone and Mac, made from umbrella `1e46d1aba`, is uploaded to TestFlight.
+Status: released 2026-12-31 as tag `V.1R37`. TestFlight has it as build 40, version 0.10, for iPad, iPhone and Mac, made from umbrella `6808e7639`. Build 39, uploaded first, is the same code with version 0.1.
 
 This release fixes what a review of the whole project found. The review, with everything it brought up, is in [Docs/archive/project_review_2026-12-26.md](Docs/archive/project_review_2026-12-26.md). Some programs and scripts behave differently now: see [What behaves differently](#what-behaves-differently).
 
@@ -100,7 +100,7 @@ A program or script that relied on the old behaviour needs a change. These are t
 - The app passes its smoke test of 1,386 checks three times in the iPad simulator and five times in the iPhone simulator, without a crash report. Two earlier iPad runs failed one check, which expected the size that `ssh-keygen` gave an ECDSA key before.
 - The Mac app passes its smoke test of 1,385 checks, 376 checks of Workspace and 39 scripted cases.
 - OpenSSH 10.7p2 in the apps' shell ran `ssh`, `scp`, `sftp` and `rsync` against an OpenSSH server.
-- Not tested: a server that asks `scp` for a password, and build 39 on a physical iPad, iPhone or Intel Mac.
+- Not tested: a server that asks `scp` for a password, and build 40 on a physical iPad, iPhone or Intel Mac.
 
 ## Known Issues
 - In the apps, a Pascal, CLike, Rea or Aether program that is killed keeps its memory until the app is closed.
