@@ -883,7 +883,9 @@ TESTS: List[Tuple[str, str, Union[None, str, Callable[[Optional[str]], bool]]]] 
     ("socket_tcp_numbers_are_slots", f"i=200; while [ $i -le 207 ]; do eval \"exec $i>>smoke/s3\"; i=$((i+1)); done; FILL=1 pascal smoke/tcp.pas {R}; i=200; while [ $i -le 207 ]; do eval \"exec $i>&-\"; i=$((i+1)); done", "listen 0\nno client 0\nconnect 0\nclient waiting 1\nnothing sent 0\ncan write 2\nsend 5\ndata waiting 1\nreceived hello\ndrained 0\nclose 0\npeer gone 1\nnumbers past the slots\n"),
     # A stream can't write to stdout opened for reading. Its fallback dup'ed the host number
     # through the slot shim and kept what came back: four or five descriptors a command.
-    ("read_only_stdout_keeps_nothing", f"pascal smoke/sno.pas > /dev/null; a=$(pascal smoke/sno.pas); i=0; while [ $i -lt 10 ]; do echo x 1<smoke/d.txt 2>/dev/null; pascal smoke/hello.pas 1<smoke/d.txt 2>/dev/null; i=$((i+1)); done; b=$(pascal smoke/sno.pas); if [ $((b-a)) -lt 10 ]; then echo ok {R}; else echo \"$a $b\" {R}; fi", "ok\n"),
+    # sno.pas gives the app's lowest free number, which another thread's file can move by ten at once where
+    # the numbers behind it are taken (18 to 28 in one run). Forty rounds tell that from one kept in each.
+    ("read_only_stdout_keeps_nothing", f"pascal smoke/sno.pas > /dev/null; a=$(pascal smoke/sno.pas); i=0; while [ $i -lt 40 ]; do echo x 1<smoke/d.txt 2>/dev/null; pascal smoke/hello.pas 1<smoke/d.txt 2>/dev/null; i=$((i+1)); done; b=$(pascal smoke/sno.pas); if [ $((b-a)) -lt 40 ]; then echo ok {R}; else echo \"$a $b\" {R}; fi", "ok\n"),
     # A command under timeout is a child: a thread with a vproc of its own. A real fork left
     # the shim's waitpid with no child it knew: "timeout: waitpid: No child processes", 125.
     ("timeout_echo", f"timeout 5 echo hi {R}; echo $? {A}", "hi\n0\n"),
