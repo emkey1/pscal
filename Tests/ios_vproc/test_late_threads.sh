@@ -221,6 +221,32 @@ exit 0' '143
 143
 f?'
 
+# The kill comes when the script has looked for signals and the command that follows is not there yet: that one ran on for
+# as long as it liked, or until the script was cut off after two seconds.
+start no_command_begins_after_the_kill HELD_THREADS_IN=vprocRegisterThread:200 '
+for i in 0 1 2 3 4 5 6 7 8 9 0 2 4 6 1 3 5 7; do
+    exsh -c "eval \"sleep 9\"; echo no" > /dev/null & v=$!; sleep 0.00$i; from=$EPOCHREALTIME; kill $v; wait $v; s=$?; to=$EPOCHREALTIME
+    echo $s $(((${to/./} - ${from/./}) / 1500000))
+done
+exit 0' '143 0
+143 0
+143 0
+143 0
+143 0
+143 0
+143 0
+143 0
+143 0
+143 0
+143 0
+143 0
+143 0
+143 0
+143 0
+143 0
+143 0
+143 0'
+
 # Nor when a stage begins just after the job was killed. It saw its pipe close, since the stage before it was dead, and
 # went on with what comes next.
 for held in HELD_THREADS_IN=vprocWaitIfStopped:80 HELD_THREADS_IN=vprocSetShellTask:80 "HELD_THREADS_START=30 HELD_THREADS_BEGIN=20:5"; do
