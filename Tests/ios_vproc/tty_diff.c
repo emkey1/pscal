@@ -1235,32 +1235,39 @@ typedef struct {
     int after_ms;
     int then_ms;
     const char *more;
+    long long typed; /* When the typist came to it, which on a busy machine is later than it should. */
+    long long typed_more;
 } Later;
 
 static void *typeLater(void *raw) {
     Later *later = (Later *)raw;
     sleepMs(later->after_ms);
+    later->typed = nowMs();
     (void)!write(later->fd, later->text, later->len);
     if (later->more) {
         sleepMs(later->then_ms);
+        later->typed_more = nowMs();
         (void)!write(later->fd, later->more, strlen(later->more));
     }
     return NULL;
 }
 
-/* A read of the blocking descriptor, and whether it took about the timer's time. */
+/* A read of the blocking descriptor, and whether it took about the timer's time. What the typist was late isn't the
+ * terminal's doing and doesn't count. */
 static void timedRead(const char *label, int fd, size_t want, Later *later) {
     pthread_t thread;
+    const long long start = nowMs();
     if (later) {
         pthread_create(&thread, NULL, typeLater, later);
     }
-    const long long start = nowMs();
     unsigned char got[64];
     const ssize_t n = read(fd, got, want);
-    const long long took = nowMs() - start;
+    long long took = nowMs() - start;
     int saved = errno;
     if (later) {
         pthread_join(thread, NULL);
+        const long long late = later->typed - start - later->after_ms;
+        if (n > 0 && late > 0) took -= late;
     }
     errno = saved;
     char text[128];
@@ -1346,18 +1353,24 @@ static void secVminVtime(void) {
     KEYS(&p, "2,3", "abc");
     timedRead("2,3 asks for two, three there", b, 2, NULL);
     timedRead("2,3 rest", p.s, 8, NULL);
-    /* The timer starts again at each byte. */
+    /* The timer starts again at each byte: the read ends a timer's time after the second. Where the machine typed that
+     * one so late that the first one's timer may have run out, once more. */
     setCc(p.s, KV_MIN, 3);
-    {
+    for (int try = 0;; ++try) {
         Later later = {p.m, "a", 1, 0, 200, "b"};
-        const long long start = nowMs();
         pthread_t thread;
         pthread_create(&thread, NULL, typeLater, &later);
         unsigned char got[8];
         const ssize_t n = read(b, got, sizeof(got));
-        const long long took = nowMs() - start;
+        const long long end = nowMs();
         pthread_join(thread, NULL);
-        say("3,3 restart: %zd after %s", n, took < 400 ? "one timer" : "two timers");
+        if (later.typed_more - later.typed > 260 && try < 20) {
+            while (read(p.s, got, sizeof(got)) > 0) {
+            }
+            continue;
+        }
+        say("3,3 restart: %zd after %s", n, end - later.typed_more < 250 ? "one timer" : "two timers");
+        break;
     }
     close(b);
     ptyClose(&p);

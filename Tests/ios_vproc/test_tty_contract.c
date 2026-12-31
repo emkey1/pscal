@@ -6,12 +6,14 @@
 #include <assert.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <mach/mach.h>
 #include <poll.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "common/path_truncate.h"
@@ -1501,6 +1503,56 @@ static pthread_t startOp(void *(*fn)(void *), Op *op) {
     return t;
 }
 
+/* Reads, and stays until it may go: only a thread that is there can be suspended. */
+static volatile bool gReaderMayGo;
+static void *stayingReaderMain(void *arg) {
+    readerMain(arg);
+    while (!gReaderMayGo) msleep(1);
+    return NULL;
+}
+
+/* A byte starts VTIME's timer again also for a reader that a busy machine wakes only once the timer has run out. */
+static void test_timer_of_a_late_reader(void) {
+    fakeReset();
+    Pair p = pairOpen();
+    setL(p.s, 0, ECHO_ | ISIG_ | ICANON_);
+    setCc(p.s, VMIN_, 3);
+    setCc(p.s, VTIME_, 1);
+    for (int try = 0;; ++try) {
+        assert(try < 50);
+        Op op = {.fd = p.s, .size = sizeof(op.buf)};
+        gReaderMayGo = false;
+        pthread_t reader = startOp(stayingReaderMain, &op);
+        const mach_port_t thread = pthread_mach_thread_np(reader);
+        type(&p, "a");
+        msleep(20);
+        assert(thread_suspend(thread) == KERN_SUCCESS);
+        /* Where this test is the late one, the reader is done or about to be: once more. */
+        bool waits = !op.done && pthread_mutex_trylock(&p.s->tty->lock) == 0;
+        if (waits) {
+            unlock(&p.s->tty->lock);
+            msleep(200);
+            type(&p, "b");
+        }
+        const unsigned long long from = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+        assert(thread_resume(thread) == KERN_SUCCESS);
+        while (!op.done) msleep(1);
+        const unsigned long long took = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - from;
+        gReaderMayGo = true;
+        pthread_join(reader, NULL);
+        if (!waits || op.result == 1) {
+            char rest[8];
+            nb(p.s, true);
+            (void)p.s->ops->read(p.s, rest, sizeof(rest));
+            nb(p.s, false);
+            continue;
+        }
+        assert(op.result == 2 && took > 90000000ull);
+        break;
+    }
+    pairClose(&p);
+}
+
 static void test_waiting(void) {
     fakeReset();
     Pair p = pairOpen();
@@ -1734,6 +1786,7 @@ int main(void) {
     RUN(test_numbers);
     RUN(test_hangup);
     RUN(test_waiting);
+    RUN(test_timer_of_a_late_reader);
     RUN(test_poll);
     fprintf(stderr, "tty contract: all passed\n");
     return 0;
