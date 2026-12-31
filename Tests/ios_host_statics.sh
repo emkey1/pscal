@@ -95,8 +95,10 @@ builtin_network_api.c _g_http_session_gen
 builtin_network_api.c _g_http_session_run
 obj_header.c _g_obj_canary_claimed
 # Changed only with their lock held.
+ast.c _gShellWordRegistry
+ast.c _gShellWordRegistryCount
 ast.c _gShellWordRegistryEnabled
-ast.c _gShellWordRegistryHead
+ast.c _gShellWordRegistryRoom
 shell.c _gShellCollateCache
 shell.c _gShellCollateCount
 shell.c _gShellShimCookieHead

@@ -326,6 +326,8 @@ step bash "${ROOT}/Tests/ios_vproc/test_killed_tools.sh" "${EXE}"
 step bash "${ROOT}/Tests/ios_vproc/test_late_threads.sh" "${EXE}"
 # Programs that are wrong, enormous or unlucky, each run as a tool inside the shell's process.
 step python3 "${ROOT}/Tests/robustness/run.py" --app-shell "${EXE}"
+# The time that a large script takes to begin and end.
+step python3 "${ROOT}/Tests/run_large_program_tests.py" --bin "$(dirname "${EXE}")" --only exsh-
 # Root, su, sudo and passwd: who a task is and what a normal user may not touch.
 step bash "${ROOT}/Tests/run_ios_root_regression.sh" "${EXE}"
 

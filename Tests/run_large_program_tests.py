@@ -137,6 +137,10 @@ def grow_shell_functions(n):
     return "\n".join(out + [f"f{i} {i}" for i in range(n)] + ["echo $g"])
 
 
+def grow_shell_words(n):
+    return "\n".join(["set --"] + ["[ a = b ] || set -- c d e f"] * (n // 10) + ["echo $#"])
+
+
 # Name, language, program, its size, and what it prints at a size.
 GROWTH_TESTS = [
     ("pascal-routines", "pascal", grow_pascal_routines, 3000, lambda n: n * (n - 1)),
@@ -146,6 +150,7 @@ GROWTH_TESTS = [
     ("rea-classes", "rea", grow_rea_classes, 1000, lambda n: n * (n - 1) // 2),
     ("aether-functions", "aether", grow_aether_functions, 2000, lambda n: n * (n - 1)),
     ("exsh-functions", "exsh", grow_shell_functions, 3000, lambda n: n * (n - 1) // 2 - 15),
+    ("exsh-words", "exsh", grow_shell_words, 40000, lambda n: 4),
 ]
 GROWTH_LIMIT = 7.0
 

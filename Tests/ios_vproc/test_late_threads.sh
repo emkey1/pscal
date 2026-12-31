@@ -221,6 +221,28 @@ exit 0' '143
 143
 f?'
 
+# Nor when a stage begins just after the job was killed. It saw its pipe close, since the stage before it was dead, and
+# went on with what comes next.
+for held in HELD_THREADS_IN=vprocWaitIfStopped:80 HELD_THREADS_IN=vprocSetShellTask:80 "HELD_THREADS_START=30 HELD_THREADS_BEGIN=20:5"; do
+    case $held in *Stopped*) name=no_stage_begins_after_the_kill ;; *Task*) name=no_stage_begins_after_the_kill_2 ;; *) name=no_stage_begins_after_the_kill_3 ;; esac
+    start $name "$held" '
+i=0
+while [ $i -lt 4 ]; do
+    i=$((i + 1))
+    sleep 1 | ( read x; echo no ) & v=$!; sleep 0.05; kill $v; wait $v; s=$?
+    sleep 1 | { read x; echo no; } & v=$!; sleep 0.05; kill $v; wait $v; s="$s $?"
+    { sleep 1; echo ran > f$i; } | cat & v=$!; sleep 0.15; kill $v; wait $v; s="$s $?"
+    sleep 1 | ( trap "echo bye" EXIT; read x; echo no ) | cat & v=$!; sleep 0.05; kill $v; wait $v; echo "$s $?"
+done
+sleep 1.5
+echo f?
+exit 0' '143 143 143 143
+143 143 143 143
+143 143 143 143
+143 143 143 143
+f?'
+done
+
 # These run on a thread that their starter makes, and what it is to do is on the stack of that starter.
 start killed_before_the_client_began HELD_THREADS_START=500 '
 echo one > f
