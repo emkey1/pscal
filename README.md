@@ -250,7 +250,7 @@ PSCAL also uses other submodules and vendored source trees:
   tools of the apps' shell, and `third-party/micro`, `third-party/dvtm`,
   `third-party/libgit2` and `third-party/openrsync`.
 - Vendored in-tree sources: `third-party/SDL2`, `third-party/openssl-4.1.1`,
-  `third-party/openssh-10.6p2`, `third-party/hterm` and `third-party/elvis`,
+  `third-party/openssh-10.7p2`, `third-party/hterm` and `third-party/elvis`,
   and nextvi in `components/pscal-core/third-party/nextvi`.
 
 SmallCLUE also builds by itself. For that its repository has submodules of its

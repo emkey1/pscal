@@ -60,6 +60,12 @@ int smallclueRunRsync(int argc, char **argv) {
     return 0;
 }
 
+int smallclueLsCommand(int argc, char **argv) {
+    (void)argc;
+    (void)argv;
+    return 0;
+}
+
 int pscalVprocTestChildMain(int argc, char **argv) {
     (void)argc;
     (void)argv;

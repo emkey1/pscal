@@ -343,6 +343,7 @@ step env RUN_VPROC_TESTS=1 HELD_THREADS_BEGIN=300:1 \
 step bash "${ROOT}/Tests/run_ios_ssh_virtual_home_regression.sh"
 step bash "${ROOT}/Tests/run_ios_sftp_hostname_regression.sh"
 step bash "${ROOT}/Tests/run_ios_sftp_batch_path_regression.sh"
+step bash "${ROOT}/Tests/run_ios_sftp_local_commands_regression.sh"
 step bash "${ROOT}/Tests/run_ios_scp_authprompt_regression.sh" "${EXE}"
 step bash "${ROOT}/Tests/run_ios_dvtm_sanity.sh"
 

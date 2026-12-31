@@ -118,7 +118,7 @@ begin openrsync_LICENSE.txt "openrsync" "ISC"
 text "openrsync" "${root}/third-party/openrsync/LICENSE.md"
 
 begin openssh_LICENSE.txt "OpenSSH" "BSD"
-text "OpenSSH" "${root}/third-party/openssh-10.6p2/LICENCE"
+text "OpenSSH" "${root}/third-party/openssh-10.7p2/LICENCE"
 
 begin openssl_LICENSE.txt "OpenSSL" "Apache 2.0"
 text "OpenSSL" "${root}/third-party/openssl-4.1.1/LICENSE.txt"

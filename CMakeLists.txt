@@ -421,7 +421,7 @@ endif()
 file(WRITE "${CMAKE_BINARY_DIR}/pscal_install_root.txt" "${PSCAL_INSTALL_ROOT}\n")
 
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/generated/openssh")
-configure_file(third-party/openssh-10.6p2/config_pscal_ios.h
+configure_file(third-party/openssh-10.7p2/config_pscal_ios.h
     "${CMAKE_BINARY_DIR}/generated/openssh/config.h" COPYONLY)
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/generated/openrsync")
 configure_file(third-party/openrsync/config_pscal.h
@@ -1509,7 +1509,7 @@ if(PSCAL_PLATFORM_IOS)
         -include ${CMAKE_SOURCE_DIR}/src/smallclue/src/app_hooks.h)
 endif()
 
-set(PSCAL_OPENSSH_ROOT third-party/openssh-10.6p2)
+set(PSCAL_OPENSSH_ROOT third-party/openssh-10.7p2)
 # smallclue's bridge header includes this tree's hooks by this name, so it names no version.
 set_property(SOURCE src/smallclue/src/openssh_app.c APPEND PROPERTY COMPILE_DEFINITIONS
     "PSCAL_OPENSSH_HOOKS_HEADER=\"${CMAKE_SOURCE_DIR}/${PSCAL_OPENSSH_ROOT}/pscal_runtime_hooks.h\"")
@@ -1579,6 +1579,7 @@ set(PSCAL_OPENSSH_COMMON_SOURCES
         ${PSCAL_OPENSSH_ROOT}/ssh-ed25519.c
         ${PSCAL_OPENSSH_ROOT}/ssh-ecdsa.c
         ${PSCAL_OPENSSH_ROOT}/ssh-mldsa-eddsa.c
+        ${PSCAL_OPENSSH_ROOT}/ssh-mldsa-ecdsa.c
         ${PSCAL_OPENSSH_ROOT}/ssh-sk.c
         ${PSCAL_OPENSSH_ROOT}/ssh-rsa.c
         ${PSCAL_OPENSSH_ROOT}/sshbuf.c
@@ -1721,8 +1722,8 @@ endif()
 set(_pscal_openssh_include_dirs
     "${CMAKE_BINARY_DIR}/generated/openssh"
     "${PSCAL_OPENSSH_COMPAT_INCLUDE_DIR}"
-    "${CMAKE_SOURCE_DIR}/third-party/openssh-10.6p2"
-    "${CMAKE_SOURCE_DIR}/third-party/openssh-10.6p2/openbsd-compat")
+    "${CMAKE_SOURCE_DIR}/third-party/openssh-10.7p2"
+    "${CMAKE_SOURCE_DIR}/third-party/openssh-10.7p2/openbsd-compat")
 if(PSCAL_OPENSSH_RPC_TYPES_INCLUDE_DIR)
     list(APPEND _pscal_openssh_include_dirs "${PSCAL_OPENSSH_RPC_TYPES_INCLUDE_DIR}")
 endif()
@@ -1792,7 +1793,7 @@ set_property(SOURCE ${PSCAL_OPENRSYNC_SOURCES}
     APPEND PROPERTY INCLUDE_DIRECTORIES
     "${CMAKE_BINARY_DIR}/generated/openrsync"
     "${CMAKE_SOURCE_DIR}/third-party/openrsync"
-    "${CMAKE_SOURCE_DIR}/third-party/openssh-10.6p2")
+    "${CMAKE_SOURCE_DIR}/third-party/openssh-10.7p2")
 set_property(SOURCE ${PSCAL_OPENRSYNC_SOURCES}
     APPEND PROPERTY COMPILE_OPTIONS
     "-include${CMAKE_BINARY_DIR}/generated/openrsync/config.h"

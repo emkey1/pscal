@@ -329,7 +329,7 @@ list_writable() {
 # run keeps is PSCAL_SSH_THREAD_LOCAL. These go by file: openrsync has a log.c and a misc.c too,
 # and the archive names both alike. ssh-keygen runs alone, and moduli is only part of it.
 list_writable_openssh() {
-    local dir="$BUILD_DIR/CMakeFiles/pscal_core_static.dir/third-party/openssh-10.6p2"
+    local dir="$BUILD_DIR/CMakeFiles/pscal_core_static.dir/third-party/openssh-10.7p2"
     [ -d "$dir" ] || return 0
     find "$dir" -name '*.c.o' ! -name 'ssh-keygen.c.o' ! -name 'moduli.c.o' | sort | while read -r object; do
         nm -m "$object" 2>/dev/null | awk -v obj="$(basename "$object")" '
@@ -416,7 +416,7 @@ fi
 
 # libc's environment is the whole app's, and a capture of it for a command crashed when a client's
 # unsetenv shifted it. Through pscal_ios_shim.h a client reads and changes the one it was given.
-openssh_objects="$BUILD_DIR/CMakeFiles/pscal_core_static.dir/third-party/openssh-10.6p2"
+openssh_objects="$BUILD_DIR/CMakeFiles/pscal_core_static.dir/third-party/openssh-10.7p2"
 if [ -d "$openssh_objects" ]; then
     while read -r object; do
         if nm -u "$object" 2>/dev/null | grep -xE '_(getenv|setenv|unsetenv|putenv|environ)' > /dev/null; then
