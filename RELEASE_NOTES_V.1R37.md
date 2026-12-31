@@ -52,9 +52,10 @@ This release fixes what a review of the whole project found. The review, with ev
 - A long loop in a script no longer grows in memory.
 - New commands: `mktemp`, `truncate`, `xxd`, `hexdump`, `strings`, `join`, `shuf`, `column`, `sha512sum`, `nice`, `tsort`, `factor`, `nproc` and others. `patch` has `-R` and `--dry-run`.
 - `--help` and `--version` work the same in every program.
+- The smallclue program for Linux, one file without libraries, no longer crashes on Ubuntu 26.04 when an account isn't in the machine's own files.
 
 ## What behaves differently
-A program or script that relied on the old behaviour needs a change.
+A program or script that relied on the old behaviour needs a change. These are the changes most likely to matter; the review lists all of them in its [sections 2.7, 2.9 and 2.10](Docs/archive/project_review_2026-12-26.md).
 
 **Every language**
 - Bytecode saved by V.1R36 or earlier (`.bc`, `.pbc`) must be compiled again.
@@ -94,7 +95,12 @@ A program or script that relied on the old behaviour needs a change.
 - OpenSSL 4.1.1, curl 8.24.0, libgit2 2.0.0, SDL2 2.32.10, SDL2_image 2.8.12, SDL2_mixer 2.8.2 and SDL2_ttf 2.24.0 are each upstream's latest of their line.
 
 ## Validation
-To be filled in.
+- The host suites pass: 46 on Linux on ARM and 53 on a Mac. GitHub runs them on x86-64 as well, and every night with the sanitizers.
+- The apps' shell passes its suite of 265 steps, also with threads that begin slowly.
+- The app passes its smoke test of 1,386 checks three times in the iPad simulator and five times in the iPhone simulator, without a crash report. Two earlier iPad runs failed one check, which expected the size that `ssh-keygen` gave an ECDSA key before.
+- The Mac app passes its smoke test of 1,385 checks, 376 checks of Workspace and 39 scripted cases.
+- OpenSSH 10.7p2 in the apps' shell ran `ssh`, `scp`, `sftp` and `rsync` against an OpenSSH server.
+- Not tested: a server that asks `scp` for a password, and build 39 on a physical iPad, iPhone or Intel Mac.
 
 ## Known Issues
 - In the apps, a Pascal, CLike, Rea or Aether program that is killed keeps its memory until the app is closed.
